@@ -20,5 +20,11 @@ Load this playbook when `portify doctor` detects PC-only SDKs (Steamworks, Win32
 - **Pattern:** Bundle a clean-room preload script (`win32_wrap.rb`) that redefines `Win32API` with safe no-op stubs before game scripts execute. Preserve `Save*.rvdata2` and `Config.rvdata2` across ZIP re-imports.
 
 ### 4. RPG Maker MV / MZ (Capacitor / WebView Shell)
-- **Symptom:** Node.js `fs` / `nw.gui` desktop calls or Windows backslash ZIP entries from PowerShell.
-- **Pattern:** Serve extracted assets over Capacitor's local bridge (`https://localhost/`), shim `nw.App` / `fs` calls to app-private storage, validate exact case-sensitive boot filenames, and reject/normalize `\` ZIP paths.
+- **Symptom:** Node.js `fs` / `nw.gui` desktop calls, broken video playback, 404 audio on mobile, broken plugin filenames with `+`, or Windows backslash ZIP entries from PowerShell.
+- **Pattern:** Serve extracted assets over a local loopback VFS server (`https://localhost/` or `http://127.0.0.1:<port>/`), shim `nw.App` / `fs` calls to app-private storage, validate exact case-sensitive boot filenames, and reject/normalize `\` ZIP paths.
+- **Four Battle-Tested Gotchas (Mandatory Checks):**
+  1. **HTTP `206 Partial Content` + `ConnectionResetException` Handling:** Local loopback VFS servers serving `<video>` `.mp4` cutscenes **must** implement `Range` / `206 Partial Content` byte-range responses and catch/swallow `IOException` / `ConnectionResetException` on worker threads. Chromium routinely resets sockets mid-stream during video buffering/seeking; unhandled socket resets will crash the app.
+  2. **RFC 3986 Path Decoding (`Uri.decode` vs `URLDecoder.decode`):** Never use `java.net.URLDecoder.decode()` on request paths—it converts `+` into a space, breaking RPG Maker MV plugins with `+` in their filenames (e.g., `QM+CollisionMap.js`, `QM+Followers.js`). Use `android.net.Uri.decode()` (RFC 3986) instead.
+  3. **Mobile `.ogg`-Only Audio Trap:** `AudioManager.audioFileExt()` hardcodes `.m4a` whenever `Utils.isMobileDevice()` returns `true`, causing 100% audio 404s on PC-exported MV games that only ship `.ogg` files. Override `AudioManager.audioFileExt()` to return `.ogg` when `.m4a` assets are absent.
+  4. **Pre-Plugin `window.process` Shim:** Plugins such as `SRD_TranslationEngine.js` read `process.versions['node-webkit']` at script-load time *before* checking `Utils.isNwjs()`. Inject `window.process = { versions: { 'node-webkit': '0.0.0' } };` before `js/plugins.js` loads to prevent silent boot crashes.
+  5. **Canvas Touch Override (`DisableMouse.js`):** Some PC RPG Maker games ship `DisableMouse.js` or similar plugins that block canvas taps; ensure your touch overlay injects virtual keyboard/gamepad events rather than relying solely on canvas clicks.

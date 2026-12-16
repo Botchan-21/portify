@@ -7,7 +7,7 @@
   "required": ["schema_version", "command", "lane", "timestamp", "passed", "checks", "digest_sha256"],
   "properties": {
     "schema_version": { "type": "string", "const": "1.0" },
-    "command": { "type": "string", "enum": ["doctor", "validate", "verify", "pivot"] },
+    "command": { "type": "string", "enum": ["doctor", "validate", "verify", "pivot", "trace"] },
     "lane": { "type": "string", "enum": ["static", "headless", "adb", "avd", "pc", "parity"] },
     "timestamp": { "type": "string" },
     "repo_commit": { "type": "string" },

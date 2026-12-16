@@ -1,0 +1,12 @@
+{
+  "rgssVersion": 3,
+  "preloadScript": ["win32_wrap.rb"],
+  "smoothScaling": 0,
+  "vsync": true,
+  "frameSkip": false,
+  "fixedAspectRatio": true,
+  "solidFonts": false,
+  "subImageFix": true,
+  "enableBlitting": false,
+  "midiSoundFont": ""
+}

@@ -1,0 +1,181 @@
+# portify Tutorial — End-to-End Guide (v0.2.0)
+
+This tutorial walks you through setting up **`portify`** on Windows, Linux, or macOS, running the demo project, starting a new game port with starter shell templates, verifying 16 KB alignment & ADB devices, tracing verified control hooks, and pairing `portify` with an AI coding agent.
+
+---
+
+## 1. Prerequisites & Installation
+
+**Required:**
+- **Node.js 20+** (`node -v`) — zero npm dependencies needed.
+
+**Optional (for native Android verification):**
+- Android SDK (`adb`, `zipalign` in `build-tools/`) and Android NDK r28+ (`llvm-objdump`).
+  `portify` automatically probes `PATH`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `%LOCALAPPDATA%\Android\Sdk` (Windows), `~/Android/Sdk` (Linux), and `~/Library/Android/sdk` (macOS) for `.exe` / Unix binaries.
+
+```bash
+git clone https://github.com/Botchan-21/portify.git
+cd portify
+
+# Optional: expose `portify` globally in your shell
+npm link
+```
+
+*(If you skip `npm link`, replace `portify` with `node /path/to/portify/bin/portify.mjs` in all commands below.)*
+
+---
+
+## 2. Two-Minute Demo Run
+
+Test every command immediately against the bundled demo project:
+
+```bash
+portify doctor   --project examples/demo-port
+portify validate --project examples/demo-port
+portify verify   --project examples/demo-port --lane headless
+portify pivot    --project examples/demo-port --to android-arm64
+portify report   --project examples/demo-port --out examples/demo-port/portify-dashboard.html
+```
+
+Open `examples/demo-port/portify-dashboard.html` in any desktop or mobile browser:
+- **Tab 1 (Multi-Path & Packaging):** Compare all 6 porting paths, packaging mode (`decoupled-shell` vs `bundled-standalone`), original branding config, and gated milestones.
+- **Tab 2 (PAL & Pivot Delta):** Inspect audited layer portability (`agnostic`, `adapt`, `platform_specific`, `unknown`), assumptions, and `arm64-v8a` dependencies.
+- **Tab 3 (Controls Simulator):**
+  - Switch **State** (`gameplay`, `aiming`, `inventory`, `dialog`) and **Device** (`16:9`, `20:9`, `Foldable`).
+  - Upload a game screenshot via **Screenshot BG**.
+  - Drag/resize controls in **Edit** mode; watch automatic warnings for `<48 dp`, overlap, or safe-area violations.
+  - Switch to **Multi-Touch Test** mode to test Pointer Events directly on a touchscreen.
+  - Click **Export controls.json** to download the tuned layout for your APK.
+- **Tab 4 (Test Lanes & Receipts):** Inspect cryptographic SHA-256 receipts and the 8-point Android pre-release torture checklist.
+
+---
+
+## 3. Starting a New Game Port from Scratch
+
+### Step 1 — Initialize Your Port Workspace (With Optional Starter Shell)
+```bash
+portify init \
+  --dir ./my-game-port \
+  --id my-game \
+  --from windows-x64 \
+  --to android-arm64 \
+  --path engine-runtime-swap \
+  --mode decoupled-shell \
+  --template rpgmv
+```
+
+- `--path`: `static-recomp` | `decomp-reimpl` | `engine-runtime-swap` | `engine-rebuild` | `embedded-emulator` | `pivot-delta`
+- `--mode`: `decoupled-shell` (APK shell + user supplies own game files) | `bundled-standalone` (self-contained APK)
+- `--template` *(optional)*: `rpgmv` (RPG Maker MV/MZ WebView shell), `godot4` (Godot 4 decoupled loader + C11 Steam stub), or `mkxpz` (RGSS3 shell + `win32_wrap.rb`).
+
+### Step 2 — Run Deterministic Feasibility Audit (`portify doctor --source`)
+Point `--source` at your legally acquired game folder so `doctor` scans the real files automatically:
+
+```bash
+portify doctor --project ./my-game-port --source "D:\Games\MyGame"
+```
+
+`doctor --source` automatically detects:
+- Engine signature (RPG Maker MV/MZ/VX Ace, Godot `.pck`/embedded `GDPC`, Unity `Managed/`, native C/C++)
+- RPG Maker MV `.ogg`-only audio trap (`.ogg` present without `.m4a`)
+- Plugins with `+` in filenames (`QM+CollisionMap.js` → warns against `URLDecoder.decode`)
+- `DisableMouse.js` and `SRD_TranslationEngine.js`
+- Encrypted `.rpgmvp` / `.rpgmvo` assets
+- PC SDK blockers (`steam_api64.dll`, `Win32API`) and S3TC `.dds` textures
+
+If `doctor` returns **`INFEASIBLE`**, stop and reconsider your path before writing platform code.
+
+### Step 3 — Configure Original Branding & Validate
+In `port-plan.json`, set:
+- `packaging.app_name`: exact original game title (never `"Android App"` or `"Unity Player"`)
+- `packaging.icon_source`: original game icon source (extracted/staged into mipmap/adaptive icons at build time)
+- `packaging.shell_dir`: relative path to your clean Android shell folder (e.g., `"shell"` or `"android-app"`)
+
+Then validate contracts and generate your dashboard:
+```bash
+portify validate --project ./my-game-port
+portify report   --project ./my-game-port
+```
+
+---
+
+## 4. Verifying 16 KB Page Alignment, Clean-Shell APK & ADB
+
+### Headless Verification (Scoped Shell + Direct APK ZIP Inspection)
+```bash
+portify verify \
+  --project ./my-game-port \
+  --lane headless \
+  --shell-dir ./my-game-port/shell \
+  --so-dir ./my-game-port/shell/app/src/main/jniLibs/arm64-v8a \
+  --apk ./my-game-port/shell/app/build/outputs/apk/release/app-release.apk
+```
+
+This deterministically verifies:
+1. All JSON contracts (`port-plan`, `port-profile`, `controls`).
+2. Original APK branding (`app_name` and `icon_source`).
+3. Clean-shell hygiene on `--shell-dir` **and** directly inside the `--apk` ZIP entries (ensuring zero `.iso`, `.pck`, `.rgss3a`, `.rpgmvp`, etc. leaked into a `decoupled-shell` APK).
+4. 16 KB ELF `LOAD` alignment (`2**14` via `llvm-objdump`) and APK alignment (`zipalign -v -c -P 16 4`).
+
+### Real Device Verification via ADB (Multi-Device Safe)
+```bash
+# Auto-selects the single physical phone if an emulator is also running,
+# or pass --serial explicitly:
+portify verify --project ./my-game-port --lane adb --serial <DEVICE_SERIAL>
+```
+
+---
+
+## 5. Verifying Runtime Control Hooks (`portify trace`)
+
+Never auto-switch touch layouts from guessed symbol names. Emit `PortifyTrace` log lines from your game/shim when states change (e.g., `PortifyTrace: STATE gameplay`, `PortifyTrace: Scene_Boot -> Scene_Title -> Scene_Map`), play through each state on your phone, then run:
+
+```bash
+# Inspect deduplicated transitions from live ADB logcat:
+portify trace --project ./my-game-port --serial <DEVICE_SERIAL>
+
+# Or inspect a saved log file and approve matching states in controls.json:
+portify trace --project ./my-game-port --log ./portify-trace.log --approve
+```
+
+With `--approve`, `portify trace` marks matching states in `controls.json` as `"hook_verified": true` and writes a SHA-256 `receipts/gate-trace.json`.
+
+---
+
+## 6. Chained Pivots (`Console -> PC -> Android` or `Android -> PC`)
+
+Once `port-profile.json` records verified facts and evidence from your first port:
+
+```bash
+portify pivot --project ./my-game-port --to windows-x64
+portify report --project ./my-game-port
+```
+
+`portify` checks `baseline.repo_commit` staleness, calculates audited direct reuse strictly from verified layers, and updates the dashboard's **PAL & Pivot Delta** tab.
+
+---
+
+## 7. Ready-to-Use AI Agent Prompt
+
+Copy-paste this prompt into Claude Code, Cursor, Codex, or Antigravity when starting a new port:
+
+```text
+You are porting a game using the `portify` gated porting skill.
+First, read `<PATH_TO_PORTIFY>/SKILL.md` and follow every invariant strictly.
+
+Project Context:
+- Port workspace: `./`
+- Game title: [ORIGINAL GAME TITLE]
+- Source game directory: [PATH TO LEGALLY OWNED GAME FILES / SOURCE]
+- Route: [e.g., windows-x64 -> android-arm64]
+- Preferred path (verify first): [static-recomp | decomp-reimpl | engine-runtime-swap | engine-rebuild | embedded-emulator | pivot-delta]
+- Packaging mode: [decoupled-shell | bundled-standalone]
+- Android rules: sideload arm64-v8a APK only, 16 KB page-size aligned, original game app_name and icon (never generic placeholders), no Google Play AAB/PAD.
+
+Mandatory Gated Workflow:
+1. Run `node <PATH_TO_PORTIFY>/bin/portify.mjs doctor --project . --source "<SOURCE_DIR>"` to audit engine, shaders/DXBC traps, textures/S3TC, `.ogg`-only traps, `+` plugin filenames, PC SDKs, and arm64 deps.
+2. Populate `port-plan.json` (including `app_name`, `icon_source`, `shell_dir`), `port-profile.json` (verified facts + evidence only), and initial `controls.json`.
+3. Run `validate` and `report` to generate `./portify-dashboard.html`.
+4. STOP after Phase 1 (`doctor`) and present the feasibility verdict, blockers, recommended path, and dashboard path for my approval before writing platform code.
+5. Maintain `HANDOFF.md` (with Proven Results and Ruled-Out List) and `MEMORY.md`, load only relevant playbooks from `<PATH_TO_PORTIFY>/references/`, and verify touch states via `portify trace` before flipping `hook_verified: true`.
+```

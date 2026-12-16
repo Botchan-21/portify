@@ -32,17 +32,18 @@ You are executing a **strict, artifact-first, gated game porting pipeline**. Do 
    - Never wire `controls.json` states based solely on guessed function/variable names. Follow the 4-stage verification flow (Static → Runtime Trace → Human Confirmation → `portify_push_state` / `portify_pop_state`).
 5. **Memory & Handoff Discipline:**
    - Maintain `HANDOFF.md` (proven results + **ruled-out list** so future sessions never repeat failed experiments) and `MEMORY.md` using templates in `templates/`.
-6. **Legal & Asset Hygiene:**
-   - Never commit copyrighted game assets, ROMs, ISOs, decrypted executables, or proprietary engine runtime binaries into clean-shell repositories. For `decoupled-shell` ports, `portify verify` must confirm zero commercial assets are bundled.
+6. **Legal, Asset & Branding Hygiene:**
+   - Never commit copyrighted game assets, ROMs, ISOs, decrypted executables, or proprietary engine runtime binaries into clean-shell repositories. For `decoupled-shell` ports, `portify verify` must confirm zero commercial assets are bundled in the shell directory and built APK.
+   - Output APKs **must** use the game's original title (`packaging.app_name`) and original icon (`packaging.icon_source`, extracted/staged at build time)—never generic `"Android App"` or `"Unity Player"` placeholders.
 
 ---
 
 ## Stage-by-Stage Execution Protocol
 
 ### Stage 0 — Initialize or Inspect Workspace
-If starting fresh, initialize the porting metadata scaffold:
+If starting fresh, initialize the porting metadata scaffold (optionally including a starter shell template: `rpgmv`, `godot4`, or `mkxpz`):
 ```bash
-node <portify-dir>/bin/portify.mjs init --dir <project-dir> --id <game-id> --from <src> --to <dst> --path <path>
+node <portify-dir>/bin/portify.mjs init --dir <project-dir> --id <game-id> --from <src> --to <dst> --path <path> [--template rpgmv|godot4|mkxpz]
 ```
 If an existing `port-profile.json` exists and the user wants to port to a new platform, run:
 ```bash
@@ -50,9 +51,9 @@ node <portify-dir>/bin/portify.mjs pivot --project <project-dir> --to <new-targe
 ```
 
 ### Stage 1 — Feasibility & Discovery (`portify doctor`)
-Run the deterministic scanner first:
+Run the deterministic scanner first (pass `--source <game-dir>` to automatically scan the actual game files for engine type, `.ogg`-only audio traps, `+` plugin filenames, `DisableMouse.js`, `SRD_TranslationEngine.js`, `.rpgmvp`, `steam_api64.dll`, and `.dds` S3TC textures):
 ```bash
-node <portify-dir>/bin/portify.mjs doctor --project <project-dir>
+node <portify-dir>/bin/portify.mjs doctor --project <project-dir> [--source <game-dir>]
 ```
 Check for:
 - Code origin (`source`, `decompiled`, `static_recomp`, `binary_only`) and license.
@@ -81,14 +82,16 @@ Execute phases sequentially, loading only the relevant playbook from `references
 - **Logic-to-Control Hooks & Simulator:** read `references/logic-to-control.md`
 - **Multi-Lane Testing & 8-Point Torture Suite:** read `references/testing-lanes.md`
 
-### Stage 4 — Independent Verification (`portify verify`)
+### Stage 4 — Independent Verification (`portify verify` & `portify trace`)
 Run deterministic verification lanes:
 ```bash
-node <portify-dir>/bin/portify.mjs verify --project <project-dir> --lane headless
-# When an Android device is attached:
-node <portify-dir>/bin/portify.mjs verify --project <project-dir> --lane adb --apk <path/to/app.apk>
+node <portify-dir>/bin/portify.mjs verify --project <project-dir> --lane headless --shell-dir <shell-dir> --apk <path/to/app.apk>
+# When an Android device is attached (use --serial if multiple devices/emulators are connected):
+node <portify-dir>/bin/portify.mjs verify --project <project-dir> --lane adb [--serial <device-id>]
+# Capture and verify runtime PortifyTrace state transitions before flipping hook_verified: true:
+node <portify-dir>/bin/portify.mjs trace --project <project-dir> [--serial <device-id> | --log <trace.log>] [--approve]
 ```
-Verify 16 KB page alignment (`llvm-objdump` align `2**14`, `zipalign -P 16`), zero hardcoded `4096` traps, controls hygiene (`>=48 dp`, no overlaps, within safe area), and clean asset separation.
+Verify 16 KB page alignment (`llvm-objdump` align `2**14`, `zipalign -P 16`), zero hardcoded `4096` traps, original APK branding (`app_name` & `icon_source`), controls hygiene (`>=48 dp`, no overlaps, within safe area), and clean asset separation in both `--shell-dir` and the built `--apk`.
 
 ### Stage 5 — Interactive Dashboard & Controls Simulator (`portify report`)
 Generate the standalone single-file HTML report:

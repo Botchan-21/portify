@@ -1,6 +1,8 @@
-# portify (v0.1.0)
+# portify (v0.2.0)
 
 **Gated, schema-validated AI Agent Skill and deterministic CLI pipeline for cross-platform game porting** — spanning Console → Android, Console → PC, PC → Android, and chained pivots (e.g., Console → PC → Android or Mobile → PC).
+
+> **New to `portify`?** Read the full step-by-step **[Tutorial & AI Agent Prompt Guide (`docs/TUTORIAL.md`)](./docs/TUTORIAL.md)**.
 
 Inspired by the artifact-first verification philosophy of [`tt-a1i/archify`](https://github.com/tt-a1i/archify), `portify` separates **LLM architectural reasoning** (`SKILL.md` + progressive-disclosure playbooks) from **deterministic CLI verification** (`bin/portify.mjs` + JSON Schemas + cryptographic gate receipts + an offline single-file interactive HTML dashboard & touch-control simulator).
 

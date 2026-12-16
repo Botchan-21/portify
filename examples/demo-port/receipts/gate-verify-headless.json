@@ -2,8 +2,8 @@
   "schema_version": "1.0",
   "command": "verify",
   "lane": "headless",
-  "timestamp": "2026-12-16T07:53:00.199Z",
-  "repo_commit": "untracked",
+  "timestamp": "2026-12-16T08:52:22.602Z",
+  "repo_commit": "b364488",
   "passed": true,
   "checks": [
     {
@@ -22,9 +22,14 @@
       "message": "controls.json valid (all targets >= 48dp, all actions declared)"
     },
     {
+      "id": "verify.apk-branding",
+      "status": "pass",
+      "message": "Original APK branding configured: app_name='Demo Action RPG', icon_source='Extracted from original PS2/PC icon asset at build time'"
+    },
+    {
       "id": "verify.clean-shell-assets",
       "status": "pass",
-      "message": "Zero commercial/binary game archives bundled in decoupled-shell workspace"
+      "message": "Zero commercial/binary game archives bundled in scoped shell dir (.)"
     },
     {
       "id": "verify.16kb-elf",
@@ -38,5 +43,5 @@
     }
   ],
   "artifacts": [],
-  "digest_sha256": "625d4856c1ec2c5e8123a975aaf499c5429b1e83260edd57c58ce93d3f8e528e"
+  "digest_sha256": "56f43bfe3b6ad838af6300e49cfc779a981e631a7d354a8ff492286b65e0f397"
 }

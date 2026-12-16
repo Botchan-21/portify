@@ -24,6 +24,7 @@
 3. **Multi-GB APK Caution:** APKs several gigabytes in size risk installation failures and expensive updates. Always test on target hardware; prefer `decoupled-shell` for large asset payloads.
 4. **Mode Switching Is Not a Single Flag:** Importer flows, asset integrity validation, save preservation during re-import, and update paths each require dedicated verification tests.
 5. **ZIP Entry Hygiene:** Validate imported archives against zip-slip (`../`) **and** Windows PowerShell backslash entry names (`\`), rejecting or normalizing unsafe paths before extraction.
+6. **Original Game Branding (APK Name & Icon):** Output APKs **must** display the original game's title (`packaging.app_name` → `res/values/strings.xml`) and the original game's icon (`packaging.icon_source` → adaptive/mipmap launcher icons extracted from the game's original assets/executable at build time). Never ship generic placeholders such as `"Android App"`, `"Unity Player"`, or the default green Android robot icon. For public `decoupled-shell` repositories, generate/stage the original icon locally during the build pipeline rather than committing copyrighted artwork into git.
 
 ### Mandatory 16 KB Page Size Verification
 This is a **device compatibility requirement**, not merely a Play Store rule. Android NDK r28+ aligns to 16 KB by default.
