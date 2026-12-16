@@ -76,14 +76,13 @@ portify doctor --project ./my-game-port --source "D:\Games\MyGame"
 ```
 
 `doctor --source` automatically detects:
-- Engine signature (RPG Maker MV/MZ/VX Ace, Godot `.pck`/embedded `GDPC`, Unity `Managed/`, native C/C++)
-- RPG Maker MV `.ogg`-only audio trap (`.ogg` present without `.m4a`)
-- Plugins with `+` in filenames (`QM+CollisionMap.js` → warns against `URLDecoder.decode`)
-- `DisableMouse.js` and `SRD_TranslationEngine.js`
-- Encrypted `.rpgmvp` / `.rpgmvo` assets
+- Engine signature (RPG Maker MV/MZ/VX Ace, Godot `.pck`/embedded `GDPC`, Unity `Managed/` + exact Unity version from `mainData`/`globalgamemanagers`, native C/C++)
+- **Unity Binary Probe:** Flags Unity `< 2017.4` (no `arm64-v8a` runtime → proposes explicit Gate 1 constraint relaxation to `android-armv7-legacy`), Unity `< 2022.3.56` (no native 16 KB alignment), `SubProgram` shader targets (`gles` vs `d3d9`/`d3d11` DXBC-only), `MovieTexture` `.ogv`, `UnityRaw` bundles, and x86/x64 `Plugins/*.dll`
+- **Stale-Contract Guard:** Warns if `port-plan.json` in the workspace belongs to a different game than `--source`
+- RPG Maker MV `.ogg`-only audio trap (`.ogg` present without `.m4a`), `+` plugin filenames (`QM+CollisionMap.js`), `DisableMouse.js`, `SRD_TranslationEngine.js`, and encrypted `.rpgmvp`
 - PC SDK blockers (`steam_api64.dll`, `Win32API`) and S3TC `.dds` textures
 
-If `doctor` returns **`INFEASIBLE`**, stop and reconsider your path before writing platform code.
+If `doctor` returns **`CONDITIONAL`** due to a legacy engine constraint (e.g., Unity 4.5.4f1 lacking `arm64-v8a`), review the Gate 1 relaxation options before deciding between strict `arm64-v8a + 16 KB` (`embedded-emulator`) or explicit `android-armv7-legacy` (32-bit, 4 KB, legacy personal sideload). If `doctor` returns **`INFEASIBLE`**, stop and reconsider your path before writing platform code.
 
 ### Step 3 — Configure Original Branding & Validate
 In `port-plan.json`, set:

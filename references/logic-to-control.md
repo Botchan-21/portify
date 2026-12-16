@@ -16,7 +16,14 @@ AI may propose candidate game states, but **only verified runtime hooks may swit
 
 - States form a **stack** (`gameplay -> inventory -> confirm_dialog`).
 - Unknown states fall back to a safe generic layout.
-- For `binary_only` ports without hooks, expose a manual layout switcher (`Full`, `Dialog`, `Menu`, etc.).
+- For `binary_only` ports or Phase 1–2 builds where native state hooks are not yet wired (`hook_verified: false`), ship a **Manual Layout Switcher** so the game is immediately playable without guessing broken state hooks.
+
+### Manual Layout Switcher UX Checklist (Unverified Runtime Tier)
+- Place a compact, low-opacity switcher pill (e.g., `Full | Dialog | Menu`) anchored inside the top safe area, clear of notches and gameplay HUD.
+- Keep touch target `>= 48 dp` tall (or a single `>= 48 dp` gear/cycle button that opens a quick preset bar).
+- Release all active virtual inputs immediately when the user switches layout presets (anti-sticky-input).
+- Automatically hide the switcher pill alongside touch controls when a physical Bluetooth/USB gamepad is active.
+- Log candidate state transitions via `PortifyTrace` in parallel so `portify trace --approve` can upgrade the port to verified hooks later.
 
 ## 2. Genre-Aware Control Strategy (Avoid Generic Gamepad Clutter)
 - **Console Action/RPG → Mobile:** Context-aware buttons (e.g., show Reload/Interact only in valid state), direct touch in menus/inventory, optional `FF>>` hold button.

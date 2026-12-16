@@ -12,7 +12,7 @@
     "source_platform": { "type": "string", "minLength": 1 },
     "target_platform": {
       "type": "string",
-      "enum": ["android-arm64", "windows-x64", "linux-x64", "linux-arm64", "macos-arm64"]
+      "enum": ["android-arm64", "android-armv7-legacy", "windows-x64", "linux-x64", "linux-arm64", "macos-arm64"]
     },
     "selected_path": {
       "type": "string",
@@ -41,11 +41,21 @@
       "required": ["mode", "distribution"],
       "properties": {
         "mode": { "type": "string", "enum": ["decoupled-shell", "bundled-standalone"] },
-        "distribution": { "type": "string", "enum": ["android-sideload-apk-arm64", "pc-portable", "pc-appimage", "pc-installer"] },
+        "distribution": { "type": "string", "enum": ["android-sideload-apk-arm64", "android-sideload-apk-armv7-legacy", "pc-portable", "pc-appimage", "pc-installer"] },
         "package_name": { "type": "string" },
         "app_name": { "type": "string", "minLength": 1, "description": "Must match the original game title (never generic 'Android App' or 'Unity Player')." },
         "icon_source": { "type": "string", "description": "Original game icon source (e.g. extracted from game executable/assets at build time)." },
         "shell_dir": { "type": "string", "description": "Relative path to the clean shell project directory for verify.clean-shell-assets scoping." },
+        "constraint_relaxation": {
+          "type": "object",
+          "description": "Explicit user-approved relaxation (e.g. arm64+16KB -> android-armv7-legacy 4KB for legacy Unity 4/5 personal sideloads).",
+          "properties": {
+            "relaxed_from": { "type": "string" },
+            "approved_by_user": { "type": "boolean" },
+            "reason": { "type": "string" },
+            "caveats": { "type": "array", "items": { "type": "string" } }
+          }
+        },
         "min_sdk": { "type": "integer", "minimum": 21 },
         "target_sdk": { "type": "integer", "minimum": 28 },
         "page_size_16kb": { "type": "boolean" },

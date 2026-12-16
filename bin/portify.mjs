@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * portify CLI (v0.2.0)
+ * portify CLI (v0.3.0)
  * Deterministic, gated game porting pipeline:
  *   init | doctor | validate | verify | trace | pivot | report
  */
@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORTIFY_ROOT = path.resolve(__dirname, "..");
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 const IS_WIN = process.platform === "win32";
 
 const VALID_PATHS = [
@@ -28,6 +28,7 @@ const VALID_PATHS = [
 ];
 const VALID_TARGETS = [
   "android-arm64",
+  "android-armv7-legacy",
   "windows-x64",
   "linux-x64",
   "linux-arm64",
@@ -36,6 +37,7 @@ const VALID_TARGETS = [
 const VALID_PACKAGING_MODES = ["decoupled-shell", "bundled-standalone"];
 const VALID_DISTRIBUTIONS = [
   "android-sideload-apk-arm64",
+  "android-sideload-apk-armv7-legacy",
   "pc-portable",
   "pc-appimage",
   "pc-installer",
@@ -411,8 +413,60 @@ function validateContracts(projectDir) {
   return { checks, plan: planRes.data, profile: profileRes.data, controls: controlsRes.data };
 }
 
+function readHeadBytes(filePath, maxBytes) {
+  const fd = fs.openSync(filePath, "r");
+  try {
+    const stat = fs.fstatSync(fd);
+    const len = Math.min(stat.size, maxBytes);
+    const buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, 0);
+    return buf;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function parseUnityVerTuple(verStr) {
+  const m = verStr.match(/^(\d+)\.(\d+)\.(\d+)/);
+  if (!m) return null;
+  return [parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10)];
+}
+
+function verLt(a, b) {
+  for (let i = 0; i < 3; i++) {
+    if (a[i] !== b[i]) return a[i] < b[i];
+  }
+  return false;
+}
+
+function inspectPeArch(dllPath) {
+  try {
+    const buf = readHeadBytes(dllPath, 1024);
+    if (buf.length < 64 || buf.readUInt16LE(0) !== 0x5a4d) return null;
+    const peOff = buf.readUInt32LE(60);
+    if (peOff + 6 > buf.length || buf.toString("ascii", peOff, peOff + 4) !== "PE\0\0") return null;
+    const machine = buf.readUInt16LE(peOff + 4);
+    if (machine === 0x014c) return "x86";
+    if (machine === 0x8664) return "x64";
+    if (machine === 0xaa64) return "arm64";
+    return `0x${machine.toString(16)}`;
+  } catch {
+    return null;
+  }
+}
+
+function tokenizeName(str) {
+  return String(str || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter((t) => t.length >= 3 && !["game", "port", "android", "data", "demo", "the"].includes(t));
+}
+
 /**
  * Deterministic source-root scanner for `portify doctor --source <game-dir>`.
+ * Supports RPG Maker MV/MZ/VX Ace, Godot, Native C/C++, and deep Unity binary probing.
  */
 function scanSourceGameDir(sourceDir) {
   const checks = [];
@@ -430,7 +484,15 @@ function scanSourceGameDir(sourceDir) {
   if (lowerRels.some((r) => r.endsWith("js/rmmz_core.js"))) engines.push("RPG Maker MZ");
   if (lowerRels.some((r) => r.endsWith("game.rgss3a"))) engines.push("RPG Maker VX Ace (RGSS3)");
   if (lowerRels.some((r) => r.endsWith(".pck"))) engines.push("Godot (.pck)");
-  if (lowerRels.some((r) => r.includes("managed/assembly-csharp.dll"))) engines.push("Unity Mono");
+  const isUnity = lowerRels.some(
+    (r) =>
+      r.includes("managed/assembly-csharp.dll") ||
+      r.endsWith("/maindata") ||
+      r === "maindata" ||
+      r.endsWith("/globalgamemanagers") ||
+      r === "globalgamemanagers"
+  );
+  if (isUnity) engines.push("Unity Mono");
   if (lowerRels.some((r) => r.endsWith("cmakelists.txt"))) engines.push("Native C/C++ (CMake)");
 
   checks.push({
@@ -438,6 +500,105 @@ function scanSourceGameDir(sourceDir) {
     status: "pass",
     message: engines.length ? `Detected engine(s) in source: ${engines.join(", ")} (${files.length} files scanned)` : `Scanned ${files.length} files (custom/unknown engine)`,
   });
+
+  // --- Deep Unity Binary Probe ---
+  if (isUnity) {
+    // 1. Unity version from mainData / globalgamemanagers
+    const metaIdx = lowerRels.findIndex(
+      (r) => r.endsWith("/globalgamemanagers") || r === "globalgamemanagers" || r.endsWith("/maindata") || r === "maindata"
+    );
+    if (metaIdx !== -1) {
+      const head = readHeadBytes(files[metaIdx], 4096).toString("latin1");
+      const vm = head.match(/\b(\d+\.\d+\.\d+[abfp]\d+)\b/);
+      if (vm) {
+        const verStr = vm[1];
+        const tup = parseUnityVerTuple(verStr);
+        checks.push({
+          id: "doctor.unity-version",
+          status: "pass",
+          message: `Detected Unity version ${verStr} from ${rels[metaIdx]}`,
+        });
+        if (tup && verLt(tup, [2017, 4, 0])) {
+          checks.push({
+            id: "doctor.unity-arm64-gap",
+            status: "warn",
+            message: `Unity ${verStr} (< 2017.4) has NO arm64-v8a Android runtime. Gate 1 Constraint Relaxation: Option A = keep arm64-v8a + 16 KB (embedded-emulator); Option B = explicitly relax to android-armv7-legacy (32-bit, 4 KB, legacy devices only) to unlock engine-runtime-swap.`,
+          });
+        } else if (tup && verLt(tup, [2022, 3, 56])) {
+          checks.push({
+            id: "doctor.unity-16kb-gap",
+            status: "warn",
+            message: `Unity ${verStr} (< 2022.3.56f1) lacks native 16 KB page alignment in stock Android player binaries.`,
+          });
+        }
+      }
+    }
+
+    // 2. Shader SubProgram probe in sharedassets0.assets / resources.assets / mainData (bounded to 2 MB per file)
+    const shaderCandidates = files.filter((f, idx) =>
+      /(sharedassets0\.assets|resources\.assets|maindata)$/i.test(lowerRels[idx])
+    );
+    let sawPcShader = false;
+    let sawGlesShader = false;
+    for (const sf of shaderCandidates) {
+      const chunk = readHeadBytes(sf, 2 * 1024 * 1024).toString("latin1");
+      if (/SubProgram\s+"(d3d9|d3d11|d3d11_9x)/i.test(chunk) || /\bDXBC\b/.test(chunk)) sawPcShader = true;
+      if (/SubProgram\s+"(gles|gles3|vulkan)/i.test(chunk)) sawGlesShader = true;
+    }
+    if (sawPcShader && !sawGlesShader) {
+      checks.push({
+        id: "doctor.unity-dxbc-only",
+        status: "warn",
+        message: "PC-only Unity shaders detected (d3d9/d3d11/DXBC, 0 GLES subprograms). Evaluate Unity Shader Fallback & Runtime Remapping (unity_builtin_extra + selective GLES injection + dnlib shim) in references/asset-shader-pipeline.md.",
+      });
+    } else if (sawGlesShader) {
+      checks.push({
+        id: "doctor.unity-shaders",
+        status: "pass",
+        message: "Detected mobile GLES/GLES3/Vulkan shader SubPrograms in Unity assets.",
+      });
+    }
+
+    // 3. MovieTexture (.ogv) & UnityRaw bundles
+    const ogvCount = lowerRels.filter((r) => r.endsWith(".ogv")).length;
+    if (ogvCount > 0) {
+      checks.push({
+        id: "doctor.unity-movietexture-ogv",
+        status: "warn",
+        message: `Detected ${ogvCount} .ogv MovieTexture video(s) — Unity Android does not support desktop MovieTexture; convert to H.264 .mp4 + Handheld/VideoPlayer shim.`,
+      });
+    }
+    let unityRawCount = 0;
+    for (let i = 0; i < files.length; i++) {
+      if (/\.(unity3d|assetbundle|bundle)$/i.test(lowerRels[i])) {
+        const hdr = readHeadBytes(files[i], 16).toString("ascii");
+        if (hdr.startsWith("UnityRaw")) unityRawCount++;
+      }
+    }
+    if (unityRawCount > 0) {
+      checks.push({
+        id: "doctor.unity-raw-bundles",
+        status: "warn",
+        message: `Detected ${unityRawCount} UnityRaw AssetBundle(s) — verify compression/memory budget and streaming loader on Android.`,
+      });
+    }
+
+    // 4. Native desktop Plugins/*.dll PE architecture inspection
+    const pluginDlls = [];
+    for (let i = 0; i < files.length; i++) {
+      if (lowerRels[i].includes("plugins/") && lowerRels[i].endsWith(".dll")) {
+        const arch = inspectPeArch(files[i]);
+        if (arch) pluginDlls.push(`${path.basename(files[i])} (${arch})`);
+      }
+    }
+    if (pluginDlls.length > 0) {
+      checks.push({
+        id: "doctor.unity-native-plugins",
+        status: "warn",
+        message: `Native desktop DLLs in Plugins/: ${pluginDlls.slice(0, 8).join(", ")} — require ARM replacement or clean stubbing.`,
+      });
+    }
+  }
 
   // RPG Maker MV/MZ traps
   const oggCount = lowerRels.filter((r) => r.endsWith(".ogg") || r.endsWith(".rpgmvo")).length;
@@ -528,14 +689,19 @@ function cmdInit(args) {
     })),
     packaging: {
       mode,
-      distribution: to === "android-arm64" ? "android-sideload-apk-arm64" : "pc-portable",
+      distribution:
+        to === "android-arm64"
+          ? "android-sideload-apk-arm64"
+          : to === "android-armv7-legacy"
+          ? "android-sideload-apk-armv7-legacy"
+          : "pc-portable",
       package_name: `id.portify.${id.replace(/[^a-z0-9]/gi, "").toLowerCase()}`,
       app_name: id,
       icon_source: "Extract original game icon from game executable/assets at build time",
       shell_dir: templateKey ? "shell" : ".",
-      min_sdk: 26,
-      target_sdk: 35,
-      page_size_16kb: true,
+      min_sdk: to === "android-armv7-legacy" ? 21 : 26,
+      target_sdk: to === "android-armv7-legacy" ? 28 : 35,
+      page_size_16kb: to === "android-arm64",
       offline_by_design: true,
       cooker_location: mode === "decoupled-shell" ? "pc-companion-pack" : "pc-build-time",
     },
@@ -672,11 +838,18 @@ function cmdDoctor(args) {
     const incompatDeps = (profile.dependencies || []).filter((d) => d.arm64 === "incompatible");
     const unverifiedDeps = (profile.dependencies || []).filter((d) => d.arm64 === "unverified");
     if (incompatDeps.length > 0 && plan.target_platform === "android-arm64") {
-      feasibility = "infeasible";
+      feasibility = "conditional";
       checks.push({
         id: "doctor.arm64-deps",
-        status: "fail",
-        message: `Incompatible arm64 dependencies: ${incompatDeps.map((d) => d.name).join(", ")}`,
+        status: "warn",
+        message: `Incompatible arm64 dependencies (${incompatDeps.map((d) => d.name).join(", ")}). Gate 1 Constraint Relaxation: keep arm64-v8a (embedded-emulator) OR explicitly relax target_platform to 'android-armv7-legacy' (32-bit, 4 KB, legacy devices only).`,
+      });
+    } else if (incompatDeps.length > 0 && plan.target_platform === "android-armv7-legacy") {
+      if (feasibility === "feasible") feasibility = "conditional";
+      checks.push({
+        id: "doctor.arm64-deps",
+        status: "warn",
+        message: `Legacy 32-bit relaxation active (android-armv7-legacy); arm64-incompatible deps (${incompatDeps.map((d) => d.name).join(", ")}) permitted for 32-bit sideload only.`,
       });
     } else if (unverifiedDeps.length > 0) {
       if (feasibility === "feasible") feasibility = "conditional";
@@ -690,9 +863,22 @@ function cmdDoctor(args) {
     }
   }
 
-  // Optional --source deterministic game scanner
+  // Optional --source deterministic game scanner + Stale-Contract Guard
   if (args.source) {
-    const srcChecks = scanSourceGameDir(path.resolve(args.source));
+    const resolvedSrc = path.resolve(args.source);
+    if (plan) {
+      const planTokens = new Set([...tokenizeName(plan.game_id), ...tokenizeName(plan.game_title)]);
+      const srcTokens = tokenizeName(path.basename(resolvedSrc));
+      if (planTokens.size > 0 && srcTokens.length > 0 && !srcTokens.some((t) => planTokens.has(t))) {
+        if (feasibility === "feasible") feasibility = "conditional";
+        checks.push({
+          id: "doctor.stale-contract",
+          status: "warn",
+          message: `Possible stale workspace contracts: port-plan.json ('${plan.game_id}') does not match --source folder ('${path.basename(resolvedSrc)}'). Run 'portify init' in a fresh folder for a new game.`,
+        });
+      }
+    }
+    const srcChecks = scanSourceGameDir(resolvedSrc);
     checks.push(...srcChecks);
     if (srcChecks.some((c) => c.status === "warn") && feasibility === "feasible") {
       feasibility = "conditional";
@@ -787,8 +973,11 @@ function cmdVerify(args) {
   const { checks, plan } = validateContracts(projectDir);
 
   if (lane === "headless") {
+    const isAndroidTarget = plan && (plan.target_platform === "android-arm64" || plan.target_platform === "android-armv7-legacy");
+    const isLegacy32 = plan && plan.target_platform === "android-armv7-legacy";
+
     // 1. Original APK branding check (app_name + icon_source)
-    if (plan && plan.target_platform === "android-arm64") {
+    if (isAndroidTarget) {
       const appName = (plan.packaging?.app_name || "").trim();
       const iconSource = (plan.packaging?.icon_source || "").trim();
       if (!appName || GENERIC_APP_NAMES.has(appName.toLowerCase())) {
@@ -810,6 +999,14 @@ function cmdVerify(args) {
           message: `Original APK branding configured: app_name='${appName}', icon_source='${iconSource}'`,
         });
       }
+    }
+
+    if (isLegacy32) {
+      checks.push({
+        id: "verify.legacy-armv7-relaxation",
+        status: "warn",
+        message: "Target is android-armv7-legacy (32-bit, 4 KB page size). Incompatible with 64-bit-only and 16 KB-only devices.",
+      });
     }
 
     // 2. Scoped clean-shell commercial asset check (--shell-dir or packaging.shell_dir)

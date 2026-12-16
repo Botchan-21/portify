@@ -39,6 +39,16 @@ Console microcode/bytecode        -> platform-specific translator
 - Precision: Default `highp` for positions, large UVs, and depth. Drop to `mediump` only for colors after visual A/B verification on **both Mali and Adreno**.
 - Cache pipelines with `VkPipelineCache` or `glGetProgramBinary`, keyed by `(GPU model, driver version, shader version)`. Pre-warm recorded pipelines on loading screens.
 
+### Unity DXBC/D3D9-Only Shader Fallback & Runtime Remapping
+When a PC Unity 4/5/2017+ game ships compiled `d3d9`/`d3d11` (DXBC) shaders with zero `gles`/`gles3` subprograms, evaluate two tiers instead of treating it as an automatic dead end:
+1. **Salvageable via Selective GLES Injection + Runtime Remapping (Recommended Middle Ground):**
+   - Replace `unity_builtin_extra` with the matching Android Unity runtime's built-in shader bundle.
+   - Inject/patch ~20–30 core GLES/GLES3 `SubProgram` blocks into `sharedassets0.assets` (Diffuse, Bumped Diffuse, Cutout, Transparent, Particle, UI/Sprites, Skybox).
+   - Patch `Assembly-CSharp.dll` (via `dnlib`) to install a runtime shader-remapping hook (`Shader.Find` / material traversal on scene load) that maps unsupported custom PC shaders to mobile-compatible built-in fallbacks.
+   - Validate visually on device (watch for pink/magenta materials, inverted normals, or missing fog/post-FX).
+2. **Truly Blocked (Requires Full Translation or `embedded-emulator`):**
+   - Games relying heavily on custom DX11 compute shaders, geometry/tessellation shaders, or gameplay-critical custom post-processing pipelines that break gameplay visibility when remapped to standard mobile fallbacks.
+
 ## 4. Audio & Video
 - Music → Vorbis or Opus (preserve loop points in metadata).
 - Short SFX → PCM or ADPCM.

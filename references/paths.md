@@ -16,12 +16,14 @@ Load this playbook during **Stage 1 (`doctor`)** and **Stage 2 (`port-plan.json`
 - **Architecture:** Decouple original assets into read-only VFS roots or `.otr`/`.o2r` archives; isolate all OS/GPU/input calls behind a single SDL3 PAL.
 
 ### 3. `engine-runtime-swap` (Target-Native Engine Player Shell)
-- **When to use:** PC game built on a portable commercial/open engine (Godot 4, Unity Mono, RPG Maker MV/MZ, RPG Maker VX Ace / RGSS3) where you can supply a native Android `arm64-v8a` engine runtime without rebuilding game logic from source.
+- **When to use:** PC game built on a portable commercial/open engine (Godot 4, Unity Mono, RPG Maker MV/MZ, RPG Maker VX Ace / RGSS3) where you can supply a native Android engine runtime without rebuilding game logic from source.
 - **Architecture:**
   - Bundle the clean target engine shell (or support a sandbox preview mode if proprietary Unity binaries must be supplied locally).
   - Stub PC-only SDKs using `references/stubbing-kit.md`.
   - Import user-owned `.pck`, `Game.rgss3a`, `Data/`, or ZIP archives atomically via SAF, transcoding incompatible S3TC textures if present.
-  - **Hard Blocker Check:** If Unity PC ships DXBC-only compiled shaders without GLSL/SPIR-V/source, flag `infeasible` or `conditional` immediately.
+  - **Unity 4/5 Packaging Reality:** `libunity.so` in legacy Unity 4/5 natively expects `assets/bin/Data/`. Separate **Git Repo Hygiene** (never commit copyrighted assets—always non-negotiable) from **Local APK Packaging**: for personal sideloads, building a **local `bundled-standalone` APK** (or using OBB / external data-path mount for `decoupled-shell`) is explicitly valid.
+  - **Unity Version & Constraint Relaxation:** Unity `< 2017.4` has no `arm64-v8a` runtime; Unity `< 2022.3.56f1` lacks native 16 KB alignment. Present a `CONDITIONAL` Gate 1 choice: keep strict `arm64-v8a + 16 KB` (`embedded-emulator`) OR obtain explicit user approval to relax to `android-armv7-legacy` (32-bit, 4 KB, legacy devices only).
+  - **DXBC/D3D9-Only Shader Check (Not Binary!):** Do **not** blindly mark DXBC/D3D9-only Unity games as `infeasible`. Evaluate whether the game is salvageable via **Unity Shader Fallback & Runtime Remapping** (`references/asset-shader-pipeline.md`) before falling back to `embedded-emulator`.
 
 ### 4. `engine-rebuild` (Engine Migration / Source Rebuild)
 - **When to use:** Full source + assets are available (owned IP / open-source) and the original engine/SDK is obsolete or lacks `arm64-v8a` support.

@@ -1,14 +1,18 @@
-# portify Technical Specification (v0.1)
+# portify Technical Specification (v0.3)
 
 `portify` is designed as a **gated porting pipeline**: verify feasibility first, establish one Virtual File System (VFS) and one Platform Abstraction Layer (PAL), cook heavy assets on PC, and prove every engineering claim with deterministic tests and receipts.
 
-**Primary Android distribution target:** Sideloaded `arm64-v8a` APK (as of December 16, 2026).
+**Primary Android distribution target:** Sideloaded `arm64-v8a` APK (as of December 16, 2026), with an explicit user-approved **`android-armv7-legacy`** (32-bit, 4 KB) constraint-relaxation option for legacy engines lacking 64-bit runtimes (e.g., Unity 4 / early Unity 5).
 
 ---
 
 ## 0. Distribution & Core Architecture Decisions
 
-- **No Google Play Store distribution.** AAB, Play Asset Delivery (PAD), split packs, and Play Store binary size caps are excluded from `port-plan.json`. Android output is strictly a sideloaded **`arm64-v8a` APK**.
+- **No Google Play Store distribution.** AAB, Play Asset Delivery (PAD), split packs, and Play Store binary size caps are excluded from `port-plan.json`. Default Android output is a sideloaded **`arm64-v8a` APK** (`android-sideload-apk-arm64`).
+- **Explicit Constraint Relaxation (`android-armv7-legacy`):** When a strict `arm64-v8a + 16 KB` constraint blocks the best-performing native path (for example, Unity `< 2017.4` has no `arm64-v8a` runtime), `portify doctor` outputs **`CONDITIONAL`** rather than silently breaking rules or blindly forcing a heavy emulator. At Gate 1, the user explicitly chooses:
+  - **Option A (Strict):** Keep `arm64-v8a + 16 KB` → fall back to `embedded-emulator`.
+  - **Option B (Explicit Relaxation):** Approve `android-armv7-legacy` (`android-sideload-apk-armv7-legacy`, 4 KB page size, incompatible with 64-bit-only and 16 KB-only devices) → unlock `engine-runtime-swap`.
+- **Git Repo Hygiene vs. Local APK Packaging:** Keeping proprietary game assets out of Git repositories is **always non-negotiable**. However, for legacy Unity 4/5 runtimes whose `libunity.so` natively expects `assets/bin/Data/`, building a **local `bundled-standalone` APK** on the user's own machine for personal sideloading (never committed to Git or redistributed) is a pragmatic, explicitly supported workflow alongside `decoupled-shell`.
 - **Two Output Packaging Modes:**
 
 | Aspect | `decoupled-shell` | `bundled-standalone` |
