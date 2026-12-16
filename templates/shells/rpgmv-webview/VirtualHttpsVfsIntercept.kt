@@ -26,17 +26,30 @@ class VirtualHttpsVfsIntercept(
     gameRoot: File,
     val virtualHost: String = "appassets.portify.local"
 ) {
-    private val canonicalRoot: File = gameRoot.canonicalFile
-    private val canonicalPrefix: String = canonicalRoot.path + File.separator
+    private val baseCanonicalRoot: File = gameRoot.canonicalFile
+    @Volatile private var canonicalRoot: File = resolveEffectiveRoot(baseCanonicalRoot)
+    @Volatile private var canonicalPrefix: String = canonicalRoot.path + File.separator
     @Volatile private var lowercaseIndex: Map<String, File> = buildIndex(canonicalRoot)
 
     val entryUrl: String get() = "https://$virtualHost/index.html"
 
+    private fun resolveEffectiveRoot(root: File): File {
+        val wwwDir = File(root, "www")
+        return if (!File(root, "index.html").isFile && File(wwwDir, "index.html").isFile) {
+            wwwDir.canonicalFile
+        } else {
+            root
+        }
+    }
+
     /**
-     * Rebuild lowercase VFS index after atomic SAF ZIP import/update.
+     * Rebuild lowercase VFS index after atomic SAF ZIP import/update (auto-resolves MV `www/` root if unflattened).
      */
     fun reloadIndex() {
-        lowercaseIndex = buildIndex(canonicalRoot)
+        val nextRoot = resolveEffectiveRoot(baseCanonicalRoot)
+        canonicalRoot = nextRoot
+        canonicalPrefix = nextRoot.path + File.separator
+        lowercaseIndex = buildIndex(nextRoot)
     }
 
     private fun buildIndex(root: File): Map<String, File> {

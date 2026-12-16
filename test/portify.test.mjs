@@ -947,3 +947,69 @@ test("v2.1.0: init & portify recipe generate schema-valid recipegame.json for po
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+
+test("v2.2.0: 16KB ELF congruence, lossless Shift-JIS cooker, SafPackImporter manifest/StatFs & source-aware portify recipe", async () => {
+  const { inspectElfFile } = await import("../lib/archive-elf.mjs");
+  const { normalizeCrlfBuffer } = await import("../templates/cooker/cook-manifest.mjs");
+  const { root, proj } = makeTempProject("gm-source-test", ["--from", "windows-x64", "--path", "engine-runtime-swap"]);
+  try {
+    // 1. Incongruent 16KB ELF64 (p_align=16384, p_vaddr=0x5000, p_offset=0x4000) MUST FAIL
+    const badElf = path.join(root, "incongruent.so");
+    const eb = Buffer.alloc(256);
+    eb.write("\x7fELF", 0, "binary");
+    eb[4] = 2;
+    eb[5] = 1;
+    eb[6] = 1;
+    eb.writeUInt16LE(183, 18);
+    eb.writeBigUInt64LE(64n, 32);
+    eb.writeUInt16LE(56, 54);
+    eb.writeUInt16LE(1, 56);
+    eb.writeUInt32LE(1, 64);
+    eb.writeBigUInt64LE(0x4000n, 64 + 8);
+    eb.writeBigUInt64LE(0x5000n, 64 + 16);
+    eb.writeBigUInt64LE(0x4000n, 64 + 48);
+    fs.writeFileSync(badElf, eb);
+    const elfRes = inspectElfFile(badElf);
+    assert.equal(elfRes.congruent16Kb, false);
+    assert.equal(elfRes.aligned16Kb, false);
+
+    // 2. Lossless Shift-JIS CRLF normalization
+    const sjisIn = Buffer.from([0x54, 0x69, 0x74, 0x6c, 0x65, 0x3d, 0x96, 0x60, 0x8c, 0xaf, 0x0d, 0x0a]);
+    const sjisOut = normalizeCrlfBuffer(sjisIn);
+    assert.equal(sjisOut.changed, true);
+    assert.equal(sjisOut.buffer.equals(Buffer.from([0x54, 0x69, 0x74, 0x6c, 0x65, 0x3d, 0x96, 0x60, 0x8c, 0xaf, 0x0a])), true);
+
+    // 3. Source-aware `portify recipe --source` auto-infers GameMaker VM & emits remap_gmloader
+    const srcDir = path.join(root, "gm-src");
+    fs.mkdirSync(srcDir, { recursive: true });
+    const gm = Buffer.alloc(64);
+    gm.write("FORM", 0, "ascii");
+    gm.writeUInt32LE(40, 4);
+    gm.write("GEN8", 8, "ascii");
+    gm.writeUInt32LE(8, 12);
+    gm[17] = 17;
+    gm.write("CODE", 24, "ascii");
+    gm.writeUInt32LE(4, 28);
+    gm.writeUInt32LE(12, 32);
+    fs.writeFileSync(path.join(srcDir, "data.win"), gm);
+
+    const rRec = runCli(["recipe", "--project", proj, "--source", srcDir]);
+    assert.equal(rRec.status, 0, rRec.stdout + rRec.stderr);
+    const rec = JSON.parse(fs.readFileSync(path.join(proj, "recipegame.json"), "utf8"));
+    assert.equal(rec.shell.shell_type, "gamemaker-runner");
+    assert.ok(rec.steps.some((s) => s.op === "remap_gmloader"), "Must emit remap_gmloader step");
+
+    // 4. SafPackImporter.kt & VirtualHttpsVfsIntercept.kt contract verification
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+    const safKt = fs.readFileSync(path.join(repoRoot, "templates/shells/godot4-decoupled/SafPackImporter.kt"), "utf8");
+    assert.match(safKt, /StatFs/, "SafPackImporter must check StatFs free disk space");
+    assert.match(safKt, /cooked-manifest\.json/, "SafPackImporter must verify cooked-manifest.json");
+    assert.match(safKt, /www\/save/, "SafPackImporter must preserve nested www/save");
+
+    const vfsKt = fs.readFileSync(path.join(repoRoot, "templates/shells/rpgmv-webview/VirtualHttpsVfsIntercept.kt"), "utf8");
+    assert.match(vfsKt, /resolveEffectiveRoot/, "VirtualHttpsVfsIntercept must auto-resolve www/ root");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

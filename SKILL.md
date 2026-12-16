@@ -108,8 +108,10 @@ node <portify-dir>/bin/portify.mjs matrix --project <project-dir>
 node <portify-dir>/bin/portify.mjs runtime match --project <project-dir> --source <game-dir>
 # Audit dumped/override mobile shaders (gmloader-next hot-override pattern):
 node <portify-dir>/bin/portify.mjs shader-audit --project <project-dir> --dir <shader_overrides>
-# Run atomic PC Asset Cooker with content-addressed manifest & LF table normalization:
+# Run atomic PC Asset Cooker with content-addressed manifest & lossless LF table normalization:
 node <portify-dir>/bin/portify.mjs cook --project <project-dir> --source <game-dir> --out <cooked-dir> --profile tier-4gb-mid
+# Generate source-aware recipegame.json for companion browser PWA (https://botchan-21.github.io/portify-pack/):
+node <portify-dir>/bin/portify.mjs recipe --project <project-dir> --source <game-dir>
 # Compile controls.json -> LF-only gptokeyb2 INI for linux-arm64 handheld pivots:
 node <portify-dir>/bin/portify.mjs export-controls --project <project-dir> --format gptokeyb2
 # Initialize & deterministically verify 3-pass localization (if translating the game):

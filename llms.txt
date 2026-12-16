@@ -20,4 +20,8 @@
 - references/testing-lanes.md: Multi-lane testing & 8-point torture checklist
 
 ## CLI Commands
-- portify init | doctor | validate | verify | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | report
+- portify init | doctor | runtime | validate | verify | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | report
+
+## Companion Browser Pack Converter
+- Live PWA: https://botchan-21.github.io/portify-pack/
+- Repo: https://github.com/Botchan-21/portify-pack

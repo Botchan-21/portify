@@ -2,34 +2,65 @@ package id.portify.godot4.template
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
+import android.os.StatFs
+import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 
 /**
- * Atomic SAF ZIP/PCK importer with:
- * - Strict zip-slip containment (canonical path + File.separator)
- * - PowerShell backslash normalization
+ * Atomic SAF ZIP/PCK importer (v2.2.0) with:
+ * - StatFs free-disk-space preflight (>= 2.1x archive size before staging/swap)
+ * - Strict zip-slip containment (canonical path + File.separator) & backslash normalization
+ * - Per-file SHA-256 verification against `cooked-manifest.json` + `shell_type` & `game_abi_version` check
  * - Empty/non-ZIP rejection BEFORE touching existing game data
- * - Recursive non-clobbering preservation of user save directories AND standalone save files
- *   (user saves ALWAYS win even when an imported PC archive ships an empty `save/` dir or default config)
+ * - Recursive non-clobbering preservation of user save directories (including nested `www/save`) & standalone save files
  * - Cross-filesystem atomic swap fallback + rollback safety
- * - SHA-256 verification
  */
 object SafPackImporter {
-    data class ImportResult(val sha256: String, val fileCount: Int, val preservedSaves: Int, val targetDir: File)
+    data class ImportResult(
+        val sha256: String,
+        val fileCount: Int,
+        val preservedSaves: Int,
+        val manifestVerified: Boolean,
+        val targetDir: File
+    )
 
-    private val PRESERVED_SAVE_DIRS = listOf("saves", "save", "userdata", "user")
+    private val PRESERVED_SAVE_DIRS = listOf("saves", "save", "www/save", "www/saves", "userdata", "user")
     private val STANDALONE_SAVE_FILE_REGEX = Regex(
         "^(save\\d+\\.(rvdata2|rvdata|rxdata|sav|lsd)|config\\.(rvdata2|ini|cfg)|.*\\.(rpgsave|rmmzsave|save))$",
         RegexOption.IGNORE_CASE
     )
 
-    fun importZipAtomic(context: Context, uri: Uri, destDir: File): ImportResult {
+    fun importZipAtomic(
+        context: Context,
+        uri: Uri,
+        destDir: File,
+        expectedShellType: String? = null,
+        expectedAbiVersion: Int? = null
+    ): ImportResult {
         val parent = destDir.parentFile ?: throw IllegalArgumentException("destDir must have a parent directory")
         if (!parent.exists()) parent.mkdirs()
+
+        // Disk-space preflight: atomic staging + backup requires ~2.1x archive payload
+        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
+            val archiveBytes = afd.length
+            if (archiveBytes > 0L) {
+                val availBytes = StatFs(parent.path).availableBytes
+                val requiredBytes = (archiveBytes * 21L) / 10L
+                if (availBytes < requiredBytes) {
+                    val needMb = (requiredBytes / (1024L * 1024L)) + 1L
+                    val haveMb = availBytes / (1024L * 1024L)
+                    throw IllegalStateException(
+                        "Insufficient storage for safe atomic import: need ~${needMb} MB free, only ${haveMb} MB available."
+                    )
+                }
+            }
+        }
 
         val staging = File(parent, "${destDir.name}.staging")
         if (staging.exists()) staging.deleteRecursively()
@@ -37,15 +68,21 @@ object SafPackImporter {
 
         val canonicalStaging = staging.canonicalFile
         val canonicalPrefix = canonicalStaging.path + File.separator
-        val digest = MessageDigest.getInstance("SHA-256")
+        val overallDigest = MessageDigest.getInstance("SHA-256")
+        val extractedHashes = HashMap<String, String>()
         var count = 0
 
         try {
             context.contentResolver.openInputStream(uri)?.use { rawIn ->
-                ZipInputStream(rawIn).use { zis ->
+                val zis = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    ZipInputStream(rawIn, StandardCharsets.UTF_8)
+                } else {
+                    ZipInputStream(rawIn)
+                }
+                zis.use { stream ->
                     val buf = ByteArray(16384)
                     while (true) {
-                        val entry = zis.nextEntry ?: break
+                        val entry = stream.nextEntry ?: break
                         val normalized = entry.name.replace('\\', '/').trimStart('/')
                         if (normalized.isEmpty() || normalized.split('/').any { it == ".." }) {
                             throw SecurityException("Unsafe ZIP entry rejected: ${entry.name}")
@@ -58,18 +95,21 @@ object SafPackImporter {
                             outFile.mkdirs()
                         } else {
                             outFile.parentFile?.mkdirs()
+                            val entryDigest = MessageDigest.getInstance("SHA-256")
                             FileOutputStream(outFile).use { fos ->
                                 while (true) {
-                                    val n = zis.read(buf)
+                                    val n = stream.read(buf)
                                     if (n <= 0) break
-                                    digest.update(buf, 0, n)
+                                    overallDigest.update(buf, 0, n)
+                                    entryDigest.update(buf, 0, n)
                                     fos.write(buf, 0, n)
                                 }
                                 fos.fd.sync()
                             }
+                            extractedHashes[normalized] = entryDigest.digest().joinToString("") { "%02x".format(it) }
                             count++
                         }
-                        zis.closeEntry()
+                        stream.closeEntry()
                     }
                 }
             } ?: throw IllegalStateException("Cannot open SAF URI: $uri")
@@ -79,8 +119,44 @@ object SafPackImporter {
                 throw IllegalArgumentException("Selected file is not a valid ZIP archive or contains 0 files; existing data and saves were not modified.")
             }
 
+            // Verify cooked-manifest.json (emitted by portify cook / portify-pack) when present
+            var manifestVerified = false
+            val manifestFile = File(canonicalStaging, "cooked-manifest.json")
+            if (manifestFile.isFile) {
+                val mf = JSONObject(manifestFile.readText(StandardCharsets.UTF_8))
+                val packShell = mf.optString("shell_type", "")
+                if (!expectedShellType.isNullOrBlank() && packShell.isNotBlank() && packShell != expectedShellType) {
+                    throw IllegalArgumentException(
+                        "Incompatible Game Pack: pack is for shell '$packShell', but this app expects '$expectedShellType'."
+                    )
+                }
+                if (expectedAbiVersion != null && !mf.isNull("game_abi_version")) {
+                    val packAbi = mf.optInt("game_abi_version", -1)
+                    if (packAbi != expectedAbiVersion) {
+                        throw IllegalArgumentException(
+                            "ABI version mismatch: pack has game_abi_version=$packAbi, shell requires $expectedAbiVersion."
+                        )
+                    }
+                }
+                val entriesObj = mf.optJSONObject("entries")
+                if (entriesObj != null) {
+                    val keys = entriesObj.keys()
+                    while (keys.hasNext()) {
+                        val rel = keys.next()
+                        val expectedHash = entriesObj.optJSONObject(rel)?.optString("source_hash", "") ?: ""
+                        if (expectedHash.length == 64) {
+                            val actualHash = extractedHashes[rel]
+                                ?: throw IllegalStateException("Corrupt Game Pack: missing manifest entry '$rel'")
+                            if (!actualHash.equals(expectedHash, ignoreCase = true)) {
+                                throw IllegalStateException("SHA-256 mismatch for '$rel' (corrupted or truncated download)")
+                            }
+                        }
+                    }
+                    manifestVerified = true
+                }
+            }
+
             // Overlay existing user save directories & standalone save files onto staging.
-            // User saves ALWAYS overwrite empty directories or factory-default save templates from the ZIP!
             var preservedSaves = 0
             if (destDir.exists() && destDir.isDirectory) {
                 for (saveDirName in PRESERVED_SAVE_DIRS) {
@@ -113,8 +189,8 @@ object SafPackImporter {
             }
             if (backup.exists()) backup.deleteRecursively()
 
-            val hex = digest.digest().joinToString("") { "%02x".format(it) }
-            return ImportResult(hex, count, preservedSaves, destDir)
+            val hex = overallDigest.digest().joinToString("") { "%02x".format(it) }
+            return ImportResult(hex, count, preservedSaves, manifestVerified, destDir)
         } catch (t: Throwable) {
             if (staging.exists()) staging.deleteRecursively()
             throw t

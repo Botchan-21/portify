@@ -253,14 +253,15 @@ if (isMain) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "portify-replay-"));
   const results = [];
   try {
-    // 0. Doc-version sync gate across package.json, CLI --version, README.md, SPEC.md
+    // 0. Doc-version sync gate across package.json, CLI --version, README.md, SPEC.md, docs/TUTORIAL.md
     const pkgVer = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
     const cliVer = run(["--version"]).stdout.trim();
     const readmeHdr = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").split(/\r?\n/)[0];
     const specHdr = fs.readFileSync(path.join(ROOT, "SPEC.md"), "utf8").split(/\r?\n/)[0];
+    const tutHdr = fs.readFileSync(path.join(ROOT, "docs", "TUTORIAL.md"), "utf8").split(/\r?\n/)[0];
     results.push({
       case: "doc-version-sync",
-      ok: cliVer === pkgVer && readmeHdr.includes(`v${pkgVer}`) && specHdr.includes(`v${pkgVer}`),
+      ok: cliVer === pkgVer && readmeHdr.includes(`v${pkgVer}`) && specHdr.includes(`v${pkgVer}`) && tutHdr.includes(`v${pkgVer}`),
       exit: 0,
       ms: 1,
     });

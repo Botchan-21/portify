@@ -39,7 +39,11 @@ class LoopbackVfsServer(private val gameRoot: File) {
         LinkedBlockingQueue(256),
         ThreadPoolExecutor.CallerRunsPolicy()
     )
-    private val canonicalRoot = gameRoot.canonicalFile
+    private val canonicalRoot = run {
+        val base = gameRoot.canonicalFile
+        val www = File(base, "www")
+        if (!File(base, "index.html").isFile && File(www, "index.html").isFile) www.canonicalFile else base
+    }
     private val canonicalPrefix = canonicalRoot.path + File.separator
     private val lowercaseIndex = HashMap<String, File>()
     private var serverSocket: ServerSocket? = null

@@ -16,7 +16,72 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 
-const COOKER_VERSION = "2.0.0";
+const COOKER_VERSION = "2.2.0";
+
+/**
+ * Lossless byte-level CRLF -> LF normalizer: preserves Shift-JIS (CP932), Windows-1252,
+ * GBK, UTF-8, and UTF-16LE/BE without ever doing a lossy UTF-8 decode/re-encode round-trip.
+ */
+export function normalizeCrlfBuffer(raw) {
+  if (!raw || raw.length < 2) return { changed: false, buffer: raw };
+  // UTF-16LE BOM
+  if (raw[0] === 0xff && raw[1] === 0xfe) {
+    let count = 0;
+    for (let i = 2; i + 3 < raw.length; i += 2) {
+      if (raw[i] === 0x0d && raw[i + 1] === 0x00 && raw[i + 2] === 0x0a && raw[i + 3] === 0x00) count++;
+    }
+    if (count === 0) return { changed: false, buffer: raw };
+    const out = Buffer.allocUnsafe(raw.length - count * 2);
+    let w = 0;
+    out[w++] = raw[0];
+    out[w++] = raw[1];
+    for (let i = 2; i < raw.length; i += 2) {
+      if (i + 3 < raw.length && raw[i] === 0x0d && raw[i + 1] === 0x00 && raw[i + 2] === 0x0a && raw[i + 3] === 0x00) {
+        continue;
+      }
+      out[w++] = raw[i];
+      if (i + 1 < raw.length) out[w++] = raw[i + 1];
+    }
+    return { changed: true, buffer: out };
+  }
+  // UTF-16BE BOM
+  if (raw[0] === 0xfe && raw[1] === 0xff) {
+    let count = 0;
+    for (let i = 2; i + 3 < raw.length; i += 2) {
+      if (raw[i] === 0x00 && raw[i + 1] === 0x0d && raw[i + 2] === 0x00 && raw[i + 3] === 0x0a) count++;
+    }
+    if (count === 0) return { changed: false, buffer: raw };
+    const out = Buffer.allocUnsafe(raw.length - count * 2);
+    let w = 0;
+    out[w++] = raw[0];
+    out[w++] = raw[1];
+    for (let i = 2; i < raw.length; i += 2) {
+      if (i + 3 < raw.length && raw[i] === 0x00 && raw[i + 1] === 0x0d && raw[i + 2] === 0x00 && raw[i + 3] === 0x0a) {
+        continue;
+      }
+      out[w++] = raw[i];
+      if (i + 1 < raw.length) out[w++] = raw[i + 1];
+    }
+    return { changed: true, buffer: out };
+  }
+  // Binary NUL guard
+  const scanLen = Math.min(raw.length, 4096);
+  for (let i = 0; i < scanLen; i++) {
+    if (raw[i] === 0x00) return { changed: false, buffer: raw };
+  }
+  let crlfCount = 0;
+  for (let i = 0; i + 1 < raw.length; i++) {
+    if (raw[i] === 0x0d && raw[i + 1] === 0x0a) crlfCount++;
+  }
+  if (crlfCount === 0) return { changed: false, buffer: raw };
+  const out = Buffer.allocUnsafe(raw.length - crlfCount);
+  let w = 0;
+  for (let i = 0; i < raw.length; i++) {
+    if (raw[i] === 0x0d && i + 1 < raw.length && raw[i + 1] === 0x0a) continue;
+    out[w++] = raw[i];
+  }
+  return { changed: true, buffer: out };
+}
 
 function sha256File(filePath) {
   const hash = crypto.createHash("sha256");
@@ -96,9 +161,9 @@ export function cookDirectory({ sourceDir, outDir, targetProfile = "tier-4gb-mid
         if (!dryRun) {
           if (isTextTable) {
             const raw = fs.readFileSync(full);
-            if (raw.includes(Buffer.from("\r\n"))) {
-              const norm = Buffer.from(raw.toString("utf8").replace(/\r\n/g, "\n"), "utf8");
-              atomicWriteBuffer(dest, norm);
+            const normRes = normalizeCrlfBuffer(raw);
+            if (normRes.changed) {
+              atomicWriteBuffer(dest, normRes.buffer);
               crlfNormalized++;
               action = "normalized_lf";
             } else {

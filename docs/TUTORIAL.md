@@ -1,4 +1,4 @@
-# portify Tutorial — End-to-End Guide (v0.7.1)
+# portify Tutorial — End-to-End Guide (v2.2.0)
 
 This tutorial walks you through setting up **`portify`** on Windows, Linux, or macOS, running the demo project, starting a new game port (using per-game folders like `ports/<game-id>` in multi-game workspaces), verifying 16 KB alignment & ADB telemetry, tracing verified control hooks, and pairing `portify` with an AI coding agent.
 
@@ -66,7 +66,17 @@ portify init \
 
 - `--path`: `static-recomp` | `decomp-reimpl` | `engine-runtime-swap` | `engine-rebuild` | `embedded-emulator` | `pivot-delta`
 - `--mode`: `decoupled-shell` (APK shell + user supplies own game files) | `bundled-standalone` (self-contained APK)
-- `--template` *(optional)*: `rpgmv` (RPG Maker MV/MZ WebView shell), `godot4` (Godot 4 decoupled loader + C11 Steam stub), or `mkxpz` (RGSS3 shell + `win32_wrap.rb`).
+- `--template` *(optional)*: `rpgmv`, `godot4`, `godot3`, `mkxpz`, `gamemaker`, `fna`, `love2d`, `renpy`, or `portmaster`.
+
+### Step 3b — Generate `recipegame.json` for `portify-pack` (End-User Browser Converter)
+For `decoupled-shell` releases, generate a source-aware `recipegame.json` so gamers can convert their legally owned copy directly on Android Chrome or Desktop at **`https://botchan-21.github.io/portify-pack/`**:
+
+```bash
+portify recipe --project ./my-game-port --source "D:\Games\MyGame"
+```
+
+Ship `<game>-shell.apk` + `recipegame.json` on GitHub Releases and share a 1-click converter link:
+`https://botchan-21.github.io/portify-pack/?recipe=<raw-recipegame.json-url>`
 
 ### Step 2 — Run Deterministic Feasibility Audit (`portify doctor --source`)
 Point `--source` at your legally acquired game folder so `doctor` scans the real files automatically:

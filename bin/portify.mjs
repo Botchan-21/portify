@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * portify CLI (v2.0.0)
+ * portify CLI (v2.2.0)
  * Deterministic, schema-validated gated game porting pipeline:
- *   init | doctor | runtime | validate | verify | shader-audit | cook | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | report
+ *   init | doctor | runtime | validate | verify | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | report
  *
  * Exit codes:
  *   0 = PASSED
@@ -88,7 +88,7 @@ import {
   auditLinuxArm64PortMasterShell,
   detectSteamEmulatorArtifacts,
 } from "../lib/tooling.mjs";
-import { cookDirectory } from "../templates/cooker/cook-manifest.mjs";
+import { cookDirectory, normalizeCrlfBuffer } from "../templates/cooker/cook-manifest.mjs";
 import { generateRecipeGame } from "../lib/recipe.mjs";
 
 export { inspectExitInfo };
@@ -96,7 +96,7 @@ export { inspectExitInfo };
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORTIFY_ROOT = path.resolve(__dirname, "..");
-const VERSION = "2.1.0";
+const VERSION = "2.2.0";
 const IS_WIN = process.platform === "win32";
 const EXEC_MAX_BUFFER = 32 * 1024 * 1024;
 
@@ -1445,7 +1445,12 @@ function cmdVerify(args) {
             unaligned.push(`${base} (${elf.error})`);
             continue;
           }
-          if (!elf.aligned16Kb) unaligned.push(`${base} (align=0x${elf.minLoadAlign.toString(16)})`);
+          if (!elf.aligned16Kb) {
+            const reason = !elf.congruent16Kb
+              ? `non-16KB congruent p_vaddr/p_offset`
+              : `align=0x${elf.minLoadAlign.toString(16)}`;
+            unaligned.push(`${base} (${reason})`);
+          }
           if (elf.hasTextrel) textrelLibs.push(base);
           if (elf.importsStatx && minSdk <= 29) statxLibs.push(base);
 
@@ -1528,10 +1533,19 @@ function cmdVerify(args) {
     if (apkPath) {
       if (!isLegacy32) required.push("verify.16kb-apk");
       const zipalignBin = resolveTool("zipalign");
-      const storedSos = (apkEntries || []).filter((e) => /^lib\/arm64-v8a\/.+\.so$/i.test(e.name) && e.method === 0);
+      const allArm64Sos = (apkEntries || []).filter((e) => /^lib\/arm64-v8a\/.+\.so$/i.test(e.name));
+      const compressedSos = allArm64Sos.filter((e) => e.method !== 0).map((e) => e.name);
+      const storedSos = allArm64Sos.filter((e) => e.method === 0);
       const badZipOffsets = storedSos.filter((e) => e.dataOffset < 0 || e.dataOffset % 16384 !== 0).map((e) => e.name);
 
-      if (zipalignBin) {
+      if (compressedSos.length > 0 && !isLegacy32) {
+        checks.push({
+          id: "verify.16kb-apk",
+          status: "fail",
+          message: `arm64-v8a .so entries are DEFLATE-compressed inside APK (fails mmap/install on Android 15+ with extractNativeLibs=false): ${compressedSos.slice(0, 6).join(", ")}`,
+          repair_hint: "Set jniLibs.useLegacyPackaging = false (store .so uncompressed) and run `zipalign -P 16 -f 4` before signing.",
+        });
+      } else if (zipalignBin) {
         try {
           execFileSync(zipalignBin, ["-v", "-c", "-P", "16", "4", apkPath], { stdio: "pipe", maxBuffer: EXEC_MAX_BUFFER });
           checks.push({
@@ -2668,6 +2682,42 @@ function cmdSelftest() {
     fs.rmSync(tmpShDir, { recursive: true, force: true });
   }
 
+  // 21. Sabotage: ELF64 with p_align=16384 but incongruent p_vaddr/p_offset (mod 16KB) -> MUST FAIL
+  const tmpIncong = path.join(os.tmpdir(), `portify-incong-${process.pid}.so`);
+  try {
+    const elfInc = Buffer.alloc(256);
+    elfInc.write("\x7fELF", 0, "binary");
+    elfInc[4] = 2;
+    elfInc[5] = 1;
+    elfInc[6] = 1;
+    elfInc.writeUInt16LE(183, 18);
+    elfInc.writeBigUInt64LE(64n, 32);
+    elfInc.writeUInt16LE(56, 54);
+    elfInc.writeUInt16LE(1, 56);
+    elfInc.writeUInt32LE(1, 64); // PT_LOAD
+    elfInc.writeBigUInt64LE(0x4000n, 64 + 8); // p_offset = 0x4000
+    elfInc.writeBigUInt64LE(0x5000n, 64 + 16); // p_vaddr = 0x5000 (incongruent mod 16KB!)
+    elfInc.writeBigUInt64LE(0x4000n, 64 + 48); // p_align = 16384
+    fs.writeFileSync(tmpIncong, elfInc);
+    const incRes = inspectElfFile(tmpIncong);
+    results.push({
+      id: "sabotage.elf64-16kb-congruence",
+      pass: incRes.valid && incRes.congruent16Kb === false && incRes.aligned16Kb === false,
+      detail: `congruent16Kb=${incRes.congruent16Kb}, aligned16Kb=${incRes.aligned16Kb}`,
+    });
+  } finally {
+    fs.rmSync(tmpIncong, { force: true });
+  }
+
+  // 22. Control: Lossless CRLF normalizer preserves Shift-JIS bytes without UTF-8 U+FFFD corruption
+  const sjisRaw = Buffer.from([0x54, 0x3d, 0x96, 0x60, 0x8c, 0xaf, 0x0d, 0x0a]);
+  const sjisNorm = normalizeCrlfBuffer(sjisRaw);
+  results.push({
+    id: "control.cooker-lossless-sjis-crlf",
+    pass: sjisNorm.changed && sjisNorm.buffer.equals(Buffer.from([0x54, 0x3d, 0x96, 0x60, 0x8c, 0xaf, 0x0a])),
+    detail: `preserved Shift-JIS bytes cleanly (${sjisNorm.buffer.length}B)`,
+  });
+
   const allPassed = results.every((r) => r.pass);
   console.log(`\n=== portify selftest (Sabotage Suite v${VERSION}) ===`);
   console.log(`Result: ${allPassed ? "PASSED" : "FAILED"} (${results.filter((r) => r.pass).length}/${results.length} caught)`);
@@ -2866,11 +2916,13 @@ function cmdRecipe(args) {
     console.error("Cannot generate recipegame.json without a valid port-plan.json");
     process.exit(1);
   }
+  const sourceScan = args.source ? scanSourceGameDir(path.resolve(args.source)) : null;
   const targetProfile = args.profile || "tier-4gb-mid";
   const webUrl = args["web-url"] || "https://botchan-21.github.io/portify-pack/";
   const recipe = generateRecipeGame({
     plan,
     profile,
+    sourceScan,
     portifyVersion: VERSION,
     targetProfile,
     webConverterUrl: webUrl,
@@ -2901,6 +2953,8 @@ function cmdRecipe(args) {
     artifacts: [outFile],
   });
   printSummary("recipe", receipt, outPath);
+  console.log(`Web Converter : ${webUrl}`);
+  console.log(`Deep-Link     : ${webUrl}?recipe=<raw-url-to-recipegame.json>\n`);
   process.exitCode = exitCodeForResult(result);
 }
 
@@ -2930,7 +2984,7 @@ Usage:
   portify verify          --project <dir> [--lane headless|adb|avd|pc|parity] [--shell-dir <dir>] [--so-dir <dir>] [--apk <file.apk>] [--bin <exe>] [--package <pkg>] [--serial <id>] [--launch] [--torture] [--wait <sec>] [--health-log <file>] [--shot <img.png>] [--ref-shot <ref.png>] [--port-shot <port.png>] [--auto-crop-bars] [--out-diff <diff.png>]
   portify shader-audit    --project <dir> [--dir <shader_dump_or_overrides>] [--no-glslang]
   portify cook            --project <dir> --source <game-assets-dir> [--out <cooked-dir>] [--profile tier-4gb-mid] [--dry-run]
-  portify recipe          --project <dir> [--out <recipegame.json>] [--profile tier-4gb-mid] [--web-url <url>]
+  portify recipe          --project <dir> [--source <game-dir-or-image>] [--out <recipegame.json>] [--profile tier-4gb-mid] [--web-url <url>]
   portify export-controls --project <dir> --format gptokeyb2 [--out <portname.ini>]
   portify visual          --project <dir> --shot <img.png> [--prev-shot <img.png>] [--checkpoint <id>] [--expects-motion]
   portify diverge         --project <dir> --ref-dir <ref_frames/> --port-dir <port_frames/> [--auto-crop-bars]
