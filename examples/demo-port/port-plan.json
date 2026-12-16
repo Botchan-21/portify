@@ -1,0 +1,69 @@
+{
+  "schema_version": "1.0",
+  "game_id": "demo-action-rpg",
+  "game_title": "Demo Action RPG (PS2 -> PC -> Android Pivot)",
+  "source_platform": "ps2",
+  "target_platform": "android-arm64",
+  "selected_path": "pivot-delta",
+  "alternative_paths": [
+    {
+      "path": "static-recomp",
+      "feasibility": "viable",
+      "effort": "high",
+      "summary": "AOT MIPS-to-C++ recompilation with split-ABI dlopen game pack.",
+      "blockers": ["Requires complete EE function map TOML and GS microcode translator"],
+      "steps": ["Extract ELF", "Build TOML funcmap", "Recompile to libgame.so", "Link SDL3 Vulkan shell"]
+    },
+    {
+      "path": "decomp-reimpl",
+      "feasibility": "recommended",
+      "effort": "medium",
+      "summary": "Direct native C++ source port using SDL3 PAL and decoupled .o2r asset archive.",
+      "blockers": [],
+      "steps": ["Audit VFS case sensitivity", "Port Vulkan renderer", "Verify 8-point torture suite"]
+    },
+    {
+      "path": "engine-runtime-swap",
+      "feasibility": "infeasible",
+      "effort": "low",
+      "summary": "Not applicable because the title uses a custom PS2 C engine rather than Godot/Unity/RPG Maker.",
+      "blockers": ["Custom proprietary console engine"]
+    },
+    {
+      "path": "embedded-emulator",
+      "feasibility": "viable",
+      "effort": "low",
+      "summary": "Fallback wrapper using libretro core + custom per-game touch overlay.",
+      "blockers": ["Higher CPU/battery overhead compared to native arm64"]
+    }
+  ],
+  "packaging": {
+    "mode": "decoupled-shell",
+    "distribution": "android-sideload-apk-arm64",
+    "package_name": "id.portify.demoactionrpg",
+    "min_sdk": 26,
+    "target_sdk": 35,
+    "page_size_16kb": true,
+    "offline_by_design": true,
+    "cooker_location": "pc-companion-pack"
+  },
+  "graphics": {
+    "backend": "vulkan",
+    "texture_target": "ktx2-uastc",
+    "shader_pipeline": "GLSL -> glslang -> SPIR-V -> Vulkan (VkPipelineCache pre-warmed)",
+    "pipeline_cache": true
+  },
+  "pal_vfs": {
+    "pal_base": "sdl3",
+    "case_insensitive_vfs": true,
+    "atomic_saves": true,
+    "thermal_scaling": true
+  },
+  "milestones": [
+    { "id": "M0", "title": "Doctor & PC Baseline Build", "gate": "portify doctor feasible + PC build passes", "status": "passed" },
+    { "id": "M1", "title": "PAL & VFS Boot", "gate": "Main menu boots on Android arm64-v8a", "status": "passed" },
+    { "id": "M2", "title": "Renderer & Shaders", "gate": "One level renders cleanly on Adreno & Mali", "status": "in_progress" },
+    { "id": "M3", "title": "Lifecycle, Saves & Cooker", "gate": "8-point torture tests + reproducible import SHA-256", "status": "pending" },
+    { "id": "M4", "title": "Verified Controls & Pivot", "gate": "Game completable via touch + port-profile.json updated", "status": "pending" }
+  ]
+}

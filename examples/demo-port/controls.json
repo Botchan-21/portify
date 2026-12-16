@@ -1,0 +1,63 @@
+{
+  "schema_version": "1.0",
+  "hook_policy": "verified-runtime-stack",
+  "runtime_rules": {
+    "lock_pointer_per_control": true,
+    "release_all_on_state_change": true,
+    "auto_hide_on_gamepad": true,
+    "min_touch_target_dp": 48
+  },
+  "actions": ["move", "aim", "attack", "dodge", "interact", "fire", "fast_forward", "menu", "confirm", "cancel"],
+  "desktop_bindings": {
+    "move": { "keyboard": ["W", "A", "S", "D"], "gamepad": "left_stick" },
+    "aim": { "mouse": "cursor_delta", "gamepad": "right_stick" },
+    "attack": { "mouse": "left_click", "gamepad": "west" },
+    "dodge": { "keyboard": ["Space"], "gamepad": "east" },
+    "interact": { "keyboard": ["E"], "gamepad": "south" },
+    "fire": { "mouse": "left_click", "gamepad": "right_trigger" },
+    "fast_forward": { "keyboard": ["Tab"], "gamepad": "right_shoulder" },
+    "menu": { "keyboard": ["Escape"], "gamepad": "start" }
+  },
+  "states": {
+    "gameplay": {
+      "hook_verified": true,
+      "hook_symbol": "GameState_EnterGameplay -> portify_push_state(PF_GAMEPLAY)",
+      "canvas_touch_enabled": false,
+      "controls": [
+        { "id": "stick_move", "label": "Move", "type": "stick", "action": "move", "anchor": "bottom-left", "x": 100, "y": 100, "size": 128 },
+        { "id": "btn_attack", "label": "ATK", "type": "button", "action": "attack", "anchor": "bottom-right", "x": 84, "y": 82, "size": 72 },
+        { "id": "btn_dodge", "label": "Dodge", "type": "button", "action": "dodge", "anchor": "bottom-right", "x": 172, "y": 64, "size": 60 },
+        { "id": "btn_interact", "label": "Use", "type": "button", "action": "interact", "anchor": "bottom-right", "x": 152, "y": 152, "size": 58 },
+        { "id": "btn_menu", "label": "Menu", "type": "button", "action": "menu", "anchor": "top-right", "x": 52, "y": 38, "size": 52 }
+      ]
+    },
+    "aiming": {
+      "hook_verified": true,
+      "hook_symbol": "Weapon_EnterAim -> portify_push_state(PF_AIMING)",
+      "canvas_touch_enabled": false,
+      "controls": [
+        { "id": "zone_look", "label": "Touch Aim", "type": "drag-zone", "action": "aim", "anchor": "right-half" },
+        { "id": "stick_strafe", "label": "Strafe", "type": "stick", "action": "move", "anchor": "bottom-left", "x": 100, "y": 100, "size": 124 },
+        { "id": "btn_fire", "label": "FIRE", "type": "button", "action": "fire", "anchor": "bottom-right", "x": 88, "y": 136, "size": 76 }
+      ]
+    },
+    "inventory": {
+      "hook_verified": true,
+      "hook_symbol": "UI_OpenInventory -> portify_push_state(PF_INVENTORY)",
+      "canvas_touch_enabled": true,
+      "controls": [
+        { "id": "direct_inv", "label": "Direct Touch Inventory", "type": "direct-touch", "action": "confirm", "anchor": "full-screen" },
+        { "id": "btn_close_inv", "label": "Close", "type": "button", "action": "cancel", "anchor": "top-right", "x": 54, "y": 38, "size": 52 }
+      ]
+    },
+    "dialog": {
+      "hook_verified": true,
+      "hook_symbol": "Dialog_Start -> portify_push_state(PF_DIALOG)",
+      "canvas_touch_enabled": true,
+      "controls": [
+        { "id": "direct_next", "label": "Tap to Advance", "type": "direct-touch", "action": "confirm", "anchor": "full-screen" },
+        { "id": "btn_ff", "label": "FF>>", "type": "button", "action": "fast_forward", "anchor": "bottom-right", "x": 64, "y": 54, "size": 58, "hold_toggle": true }
+      ]
+    }
+  }
+}

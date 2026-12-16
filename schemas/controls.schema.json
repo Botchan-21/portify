@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portify.dev/schemas/controls.schema.json",
+  "title": "portify Controls & State Layout",
+  "description": "Action-based, verified-state-driven touch and desktop control layouts in dp relative to safe area (inspired by Xbox TAK & gptokeyb2).",
+  "type": "object",
+  "required": ["schema_version", "actions", "states"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "hook_policy": {
+      "type": "string",
+      "enum": ["verified-runtime-stack", "manual-layout-switcher"]
+    },
+    "runtime_rules": {
+      "type": "object",
+      "properties": {
+        "lock_pointer_per_control": { "type": "boolean" },
+        "release_all_on_state_change": { "type": "boolean" },
+        "auto_hide_on_gamepad": { "type": "boolean" },
+        "min_touch_target_dp": { "type": "number", "minimum": 48 }
+      }
+    },
+    "actions": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "desktop_bindings": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "keyboard": { "type": "array", "items": { "type": "string" } },
+          "mouse": { "type": "string" },
+          "gamepad": { "type": "string" }
+        }
+      }
+    },
+    "states": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "required": ["controls"],
+        "properties": {
+          "hook_verified": { "type": "boolean" },
+          "hook_symbol": { "type": "string" },
+          "canvas_touch_enabled": { "type": "boolean" },
+          "controls": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "type", "action", "anchor"],
+              "properties": {
+                "id": { "type": "string", "minLength": 1 },
+                "label": { "type": "string" },
+                "type": { "type": "string", "enum": ["stick", "dpad", "button", "drag-zone", "direct-touch", "radial"] },
+                "action": { "type": "string", "minLength": 1 },
+                "anchor": {
+                  "type": "string",
+                  "enum": ["bottom-left", "bottom-right", "top-left", "top-right", "left-half", "right-half", "full-screen", "center"]
+                },
+                "x": { "type": "number" },
+                "y": { "type": "number" },
+                "size": { "type": "number", "minimum": 16 },
+                "width": { "type": "number", "minimum": 16 },
+                "height": { "type": "number", "minimum": 16 },
+                "hold_toggle": { "type": "boolean" }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

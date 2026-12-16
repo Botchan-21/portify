@@ -1,0 +1,216 @@
+# portify Technical Specification (v0.1)
+
+`portify` is designed as a **gated porting pipeline**: verify feasibility first, establish one Virtual File System (VFS) and one Platform Abstraction Layer (PAL), cook heavy assets on PC, and prove every engineering claim with deterministic tests and receipts.
+
+**Primary Android distribution target:** Sideloaded `arm64-v8a` APK (as of December 16, 2026).
+
+---
+
+## 0. Distribution & Core Architecture Decisions
+
+- **No Google Play Store distribution.** AAB, Play Asset Delivery (PAD), split packs, and Play Store binary size caps are excluded from `port-plan.json`. Android output is strictly a sideloaded **`arm64-v8a` APK**.
+- **Two Output Packaging Modes:**
+
+| Aspect | `decoupled-shell` | `bundled-standalone` |
+| :--- | :--- | :--- |
+| **Android Output** | Lightweight APK shell + SAF asset importer | Single self-contained APK containing assets |
+| **PC Output** | Native runner + local game-folder detector | Portable folder, AppImage, or installer |
+| **Asset Access** | Import via Android SAF, verify integrity, cook/stage to app storage | `AAssetManager`, stored uncompressed in APK |
+| **Best For** | Commercial games (user supplies legally owned files) | Owned IP, open-source assets, or private personal builds |
+
+### Critical Engineering Rules for Packaging
+1. **Uncompressed APK `mmap` alignment:** Assets inside an APK do **not** require 4 KB alignment to be `mmap`'d. Obtain the offset via `AAsset_openFileDescriptor64`, round the offset down to `sysconf(_SC_PAGESIZE)`, and add the remainder delta to the mapped pointer.
+2. **SAF URIs vs Paths:** Android SAF returns content URIs, not filesystem paths. A file descriptor can be passed to native code (`detachFd()` → `fdopen()`), but for archives containing thousands of small files, atomic one-time extraction/copy into app-private storage is far more practical.
+3. **Multi-GB APK Caution:** APKs several gigabytes in size risk installation failures and expensive updates. Always test on target hardware; prefer `decoupled-shell` for large asset payloads.
+4. **Mode Switching Is Not a Single Flag:** Importer flows, asset integrity validation, save preservation during re-import, and update paths each require dedicated verification tests.
+5. **ZIP Entry Hygiene:** Validate imported archives against zip-slip (`../`) **and** Windows PowerShell backslash entry names (`\`), rejecting or normalizing unsafe paths before extraction.
+
+### Mandatory 16 KB Page Size Verification
+This is a **device compatibility requirement**, not merely a Play Store rule. Android NDK r28+ aligns to 16 KB by default.
+
+```bash
+# For NDK r27 and earlier, add linker flag:
+# -Wl,-z,max-page-size=16384
+
+llvm-objdump -p libgame.so | grep LOAD    # Must report align 2**14
+zipalign -v -c -P 16 4 game.apk           # Must report "Verification successful"
+adb shell getconf PAGE_SIZE               # Target 16 KB device/emulator: 16384
+```
+
+- Audit **every `.so`**, including third-party prebuilts.
+- Scan source code for hardcoded `4096` assumptions in custom allocators, JITs, and `mmap` calls.
+
+### Android Developer Verification Context (Indonesia & Global)
+Since September 30, 2026, Indonesia entered the first phase of Android developer verification (covering participating stores; direct APK sideloading is not yet blocked, with broader global expansion planned for 2027).
+- Unregistered builds remain installable via ADB or advanced sideload flows.
+- Limited-distribution hobbyist accounts exist without ID/fee (device limits vary; verify current official terms when registering).
+- **Lock `packageName` and the release signing key from day one and back up the keystore.** Losing the signing key breaks in-place upgrades and endangers user saves.
+
+---
+
+## 1. Six Porting Paths
+
+`portify` explicitly models six distinct porting strategies:
+
+1. **`static-recomp`** — Binary-to-C++ ahead-of-time recompilation (e.g., N64Recomp, PS2Recomp, PSP Recomp) paired with a split-ABI runtime (`lib<game>_runtime.so` in APK shell + user-built `lib<game>_code.so` loaded via `dlopen` with explicit `GAME_ABI_VERSION` and SHA-256 validation).
+2. **`decomp-reimpl`** — Matching/non-matching decompilation or clean-room native engine reimplementation (C/C++/Rust) reading original disc/archive formats directly.
+3. **`engine-runtime-swap`** — Running an existing game's data on a target-native build of the **same engine runtime** (Godot 4 `.pck`/`GDPC`, Unity Mono player + IL `StubPatcher`, RPG Maker MV Capacitor shell, RGSS3 `mkxp-z`), replacing PC-only SDKs (Steamworks, Win32 P/Invoke) with clean stubs.
+4. **`engine-rebuild`** — Migrating or rebuilding game logic and assets on a modern cross-platform engine.
+5. **`embedded-emulator`** — Curated emulator / libretro core wrapper with per-game performance configs, shader caches, and custom touch/controller overlays.
+6. **`pivot-delta`** — Chained porting from an already-verified `port-profile.json` (e.g., `Console → PC → Android` or `Android → PC`), reusing proven `agnostic` layers and isolating only target deltas.
+
+---
+
+## 2. Asset, Texture, and Shader Pipeline
+
+`portify` includes an **Asset Cooker** contract. Heavy transcoding belongs on PC during build/packaging; the phone only imports, verifies, and extracts (unless running a resumable on-device fallback).
+
+| Packaging Mode | Where Cooking Happens |
+| :--- | :--- |
+| `bundled-standalone` | On PC during APK build |
+| `decoupled-shell` (recommended) | PC companion pack builder creates an Android-ready asset pack from user's files, imported on phone |
+| `decoupled-shell` (no-PC fallback) | Incremental, resumable first-boot cooking on phone (safe against interruption) |
+
+### Texture Transcoding Baseline
+Mobile GPUs generally do not support BC1–BC7 (S3TC/BPTC). ETC2 is mandatory on OpenGL ES 3.0; ASTC is widespread but **must be queried at runtime**.
+
+| Source Format | Primary Target | Fallback |
+| :--- | :--- | :--- |
+| BC1 (RGB / 1-bit alpha) | ASTC 6x6 | ETC2 RGB8 / RGB8A1 |
+| BC2, BC3 | ASTC 6x6 or 5x5 | ETC2 RGBA8 |
+| BC4, BC5 (masks, normals) | ASTC 4x4 or 5x5 | EAC R11 / RG11 |
+| BC6H (HDR) | ASTC HDR (if supported) | RGBA16F |
+| BC7 | ASTC 4x4 | ETC2 RGBA8 |
+| UI & Pixel Art | Uncompressed RGBA8 | — |
+
+- These block sizes are starting points—always validate visually.
+- Transcoding BC → ASTC is double-lossy; prefer original uncompressed source assets when available.
+- Preserve sRGB flags, mipmaps, and premultiplied alpha.
+- For a single universal pack across heterogeneous GPUs, use **KTX2 with UASTC** transcoded at load time via `KTX-Software`.
+
+### Shader Pipeline
+```text
+HLSL source  -> DXC     -> SPIR-V -> Vulkan (direct)
+                                  -> SPIRV-Cross -> GLSL ES 3.x
+GLSL desktop -> glslang -> SPIR-V -> (same targets)
+Console bytecode / microcode      -> platform-specific translator
+```
+
+- **DXBC-Only Blocker Check:** If a PC Unity/DX game ships only compiled DXBC shaders with no source/SPIR-V/GLSL, `portify doctor` must flag this immediately as a critical blocker.
+- Pick **one graphics backend first**: GLES 3.0 is simpler for legacy titles; Vulkan is preferred for modern renderers.
+- Safe GLES 3.0 minimum assumptions: **16 KB UBO per block** and **16 fragment texture units**.
+- Default to `highp` for positions, large UVs, and depth. Drop to `mediump` only for colors, and A/B test on both **Mali** and **Adreno**.
+- **Pipeline Caching:** Use `VkPipelineCache` (Vulkan) or `glGetProgramBinary` (GLES). Key the cache by `(GPU model, driver version, shader version)` and invalidate on mismatch. Record pipeline states during test runs and pre-warm during loading screens to eliminate shader compilation stutter.
+
+### Audio & Video
+- Music → Vorbis or Opus; short SFX → PCM or ADPCM; video → H.264 for hardware decoding.
+- **Loop points must be preserved as explicit metadata.**
+
+### Cooker Integrity Contract
+- Every cooked artifact records `{ source_hash, cooker_version, target_profile }`. Rebuild only changed entries.
+- Write extracted/cooked files to `.tmp` and atomically `rename()` so interrupted runs never leave corrupt caches.
+- Check available disk space before starting.
+
+---
+
+## 3. Lifecycle, Filesystem, and Hardware (PAL + VFS)
+
+All OS quirks are isolated inside the **PAL** (SDL3 recommended) and **VFS**, never leaked into game logic.
+
+### Surface Recreation State Machine
+`onPause` and surface destruction are **separate events** on Android:
+
+```text
+RUNNING    -> PAUSED     : freeze simulation & audio, trigger atomic auto-save
+PAUSED     -> NO_SURFACE : release swapchain + surface; keep CPU-side assets alive
+NO_SURFACE -> PAUSED     : recreate surface; if GPU context lost, re-upload GPU resources
+PAUSED     -> RUNNING    : reset delta time (prevent physics spike), resume audio
+```
+
+- **Vulkan:** Handle `VK_ERROR_OUT_OF_DATE_KHR` and `VK_ERROR_SURFACE_LOST_KHR`.
+- **GLES:** Handle `EGL_CONTEXT_LOST`; retain enough CPU metadata/data to recreate textures, buffers, and framebuffers.
+- **Atomic Saves:** Background processes can be killed at any moment. Write to `.tmp`, call `fsync()`, then `rename()`.
+- **No UI Thread Blocking:** Never run asset import, cooking, or heavy loading on the Android UI thread (prevents ANR).
+
+### Virtual File System (VFS)
+- Build a lowercase path index at startup using `/` separators.
+- **Fail the build** on case collisions (e.g., `Hero.PNG` and `hero.png`).
+- Separate roots for `assets` (read-only), `saves`, `config`, and `cache` (cache is disposable; saves are preserved across ZIP re-imports and APK updates).
+- Validate archive paths strictly against path traversal (`../`).
+
+### Display, Aspect Ratio, and Thermal Management
+- Query `DisplayCutout` and window insets: pin HUD and touch controls to the **safe area**, while the 3D/2D game world may render full-bleed.
+- Support `16:9` through `21:9` plus near-square foldables. Decide per game: expand horizontal FOV or letterbox/pillarbox.
+- Set `android:appCategory="game"` and handle dynamic window resize events.
+- Monitor thermal state via `AThermal` (API 30+) or ADPF. Scale **render resolution first** (`100% → 85% → 70%`), then **FPS** (`60 → 40 → 30`), with hysteresis to prevent oscillation.
+- Decouple fixed-timestep physics from render FPS; patch frame-tied legacy game loops.
+- Optional **Auto Device Profiling** (`Build.SOC_MODEL`, RAM, CPU cores, refresh rate, Vulkan driver) to pick sensible first-run defaults.
+
+### Mandatory 8-Point Pre-Release Torture Checklist
+- [ ] Lock and unlock screen 20 consecutive times
+- [ ] Switch apps during loading and while saving
+- [ ] Incoming phone call / notification during active gameplay
+- [ ] Hot-plug and unplug Bluetooth gamepad and headset
+- [ ] Enable Android Developer Option *"Don't keep activities"*
+- [ ] Kill process via `adb shell am kill` and verify save integrity
+- [ ] Play 30 minutes continuously while logging FPS and thermal state
+- [ ] Test on at least one **Adreno**, one **Mali**, and one **16 KB page-size** device/emulator
+
+---
+
+## 4. `port-profile.json` for Chained Pivots
+
+- **`port-profile.json`** records **verified facts with evidence**.
+- **`port-plan.json`** records **proposed strategy and milestones**.
+- Reuse percentages are **never hand-estimated**; they are computed from audited layer statuses against the new target.
+
+### Layer Portability States
+| Status | Meaning During Pivot |
+| :--- | :--- |
+| `agnostic` | Reusable directly once replay/unit tests pass on the new target |
+| `adapt` | Interface stays stable; backend implementation is adapted |
+| `platform_specific` | Must be rewritten for the new target |
+| `unknown` | Must be audited before planning |
+
+### `portify pivot` Workflow
+1. Validate schema and compare `baseline.repo_commit` against `HEAD`. If the repo moved, mark prior evidence as **stale**.
+2. Diff recorded assumptions (endianness, pointer width, alignment, graphics API, VFS, input) against the new target.
+3. Emit a per-layer **delta report** with risks and concrete work items.
+4. Run the same deterministic replay test on both old and new targets.
+5. Append the new port entry to `ports[]` history (never overwrite prior history).
+
+---
+
+## 5. Logic-to-Control Pipeline & HTML Simulator
+
+AI may propose candidate game states, but **only runtime-verified hooks may drive control layouts**. Function or variable names alone are never accepted as proof.
+
+| Stage | Method | Output |
+| :--- | :--- | :--- |
+| 1. Static Analysis | Inspect state enums, state machines, input polling, menu entry points | Candidate states |
+| 2. Runtime Trace | Log candidate transitions while playing each game mode | Real runtime correlation |
+| 3. Human Confirmation | Match logged events with actual on-screen states | Verified state table |
+| 4. Explicit Hook | Call `portify_push_state(PF_*)` / `portify_pop_state(PF_*)` at transitions | Source of truth |
+
+- States form a **stack** (`gameplay → inventory → confirm_dialog`). Unknown states fall back to a safe generic layout. For `binary_only` ports without hooks, expose a manual layout switcher.
+- **`controls.json`** defines abstract `actions` (never raw hardware buttons) and `dp` coordinates relative to the safe area, plus optional `desktop_bindings` for bidirectional (`PC ↔ Mobile`) parity.
+- Supported control types: `stick`, `dpad`, `button`, `drag-zone`, `direct-touch`, and `radial`, plus per-state `canvas_touch_enabled` toggle.
+- **APK Runtime Input Rules:**
+  1. Lock each pointer ID to one control until pointer-up.
+  2. Release all active inputs on state transitions (prevents stuck buttons).
+  3. Automatically hide touch overlays when a physical gamepad is active.
+- **Single-File HTML Simulator:** Reads the exact same `controls.json`, offers `16:9` / `20:9` / `foldable` + notch presets, game screenshot background upload, state switcher, drag-and-resize editing, automatic `<48 dp` / overlap / safe-area warnings, multi-touch testing via Pointer Events, and direct JSON export.
+
+---
+
+## 6. Phased Gated Execution Order
+
+Start with a small open-source game lacking an Android port. Every phase must produce a passing receipt before proceeding:
+
+1. **Phase 1 (`doctor`):** Feasibility report. *Gate:* Builds cleanly on PC (or declares `infeasible`).
+2. **Phase 2 (`PAL + VFS`):** Platform layer & VFS ready. *Gate:* Main menu boots on Android.
+3. **Phase 3 (`Renderer`):** Shaders & textures ported. *Gate:* One playable level renders accurately on both Adreno and Mali.
+4. **Phase 4 (`Lifecycle + Save`):** Surface state machine & atomic saves. *Gate:* All 8 torture tests pass.
+5. **Phase 5 (`Cooker + Importer`):** Deterministic asset pipeline. *Gate:* Repeated imports produce identical SHA-256 manifests.
+6. **Phase 6 (`Controls + Simulator`):** Verified state hooks & touch layout. *Gate:* Game is completable via touch controls.
+7. **Phase 7 (`Profile + Pivot`):** Extract `port-profile.json` and validate pivot to a second target.

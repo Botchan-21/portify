@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>portify — Interactive Porting Dashboard & Controls Simulator</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --panel2: #1f2630; --border: #30363d;
+    --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff; --ok: #3fb950;
+    --warn: #d29922; --err: #f85149; --purple: #bc8cff;
+  }
+  [data-theme="light"] {
+    --bg: #f6f8fa; --panel: #ffffff; --panel2: #f0f3f6; --border: #d0d7de;
+    --text: #1f2328; --muted: #656d76; --accent: #0969da; --ok: #1a7f37;
+    --warn: #9a6700; --err: #cf222e; --purple: #8250df;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.45; }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 20px; background: var(--panel); border-bottom: 1px solid var(--border); }
+  header h1 { margin: 0; font-size: 18px; display: flex; align-items: center; gap: 10px; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid var(--border); background: var(--panel2); }
+  .badge.ok { color: var(--ok); border-color: var(--ok); }
+  .badge.warn { color: var(--warn); border-color: var(--warn); }
+  .badge.err { color: var(--err); border-color: var(--err); }
+  .badge.accent { color: var(--accent); border-color: var(--accent); }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 20px; background: var(--panel); border-bottom: 1px solid var(--border); }
+  .tab-btn { background: transparent; color: var(--muted); border: 1px solid transparent; padding: 8px 14px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 13px; }
+  .tab-btn.active { color: var(--text); background: var(--panel2); border-color: var(--accent); }
+  main { padding: 18px 20px; max-width: 1320px; margin: 0 auto; }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+  .card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .card h3 { margin: 0 0 8px; font-size: 15px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  button, select, input[type="number"] { background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font-size: 13px; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; }
+  .sim-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; background: var(--panel); padding: 12px; border-radius: 10px; border: 1px solid var(--border); }
+  .sim-wrap { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+  .device-frame { position: relative; background: #05070a; border: 6px solid #2b323c; border-radius: 24px; overflow: hidden; user-select: none; touch-action: none; background-size: cover; background-position: center; }
+  .safe-area { position: absolute; border: 1.5px dashed rgba(88, 166, 255, 0.55); pointer-events: none; }
+  .notch { position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 18px; height: 96px; background: #000; border-radius: 0 12px 12px 0; border: 1px solid #30363d; pointer-events: none; z-index: 20; }
+  .ctrl-node { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #fff; border: 2px solid rgba(255,255,255,0.75); background: rgba(88,166,255,0.32); cursor: grab; user-select: none; touch-action: none; z-index: 10; }
+  .ctrl-node.circle { border-radius: 50%; }
+  .ctrl-node.rect { border-radius: 10px; }
+  .ctrl-node.zone { border-style: dashed; background: rgba(188,140,255,0.16); border-color: rgba(188,140,255,0.75); }
+  .ctrl-node.active-touch { background: rgba(63,185,80,0.55); border-color: #3fb950; transform: scale(0.96); }
+  .ctrl-node.selected-edit { outline: 2px solid #d29922; outline-offset: 2px; }
+  .ctrl-node.has-warn { border-color: #f85149; background: rgba(248,81,73,0.32); }
+  .warn-box { background: rgba(248,81,73,0.12); border: 1px solid var(--err); border-radius: 8px; padding: 10px 12px; font-size: 13px; margin-top: 10px; }
+  .ok-box { background: rgba(63,185,80,0.12); border: 1px solid var(--ok); border-radius: 8px; padding: 10px 12px; font-size: 13px; margin-top: 10px; }
+  .checklist label { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 13px; cursor: pointer; }
+  code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+  .steps-flow { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .step-chip { font-size: 11px; background: var(--panel2); border: 1px solid var(--border); padding: 3px 8px; border-radius: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>portify <span id="hdr-game" class="badge accent">No Project</span> <span id="hdr-route" class="badge"></span></h1>
+    <div class="muted" id="hdr-meta">Standalone Interactive Porting Dashboard &amp; Controls Simulator</div>
+  </div>
+  <div style="display:flex; gap:8px; align-items:center;">
+    <button id="btn-theme">Toggle Theme</button>
+  </div>
+</header>
+
+<nav class="tabs">
+  <button class="tab-btn active" data-tab="paths">1. Multi-Path &amp; Packaging</button>
+  <button class="tab-btn" data-tab="profile">2. PAL &amp; Pivot Delta</button>
+  <button class="tab-btn" data-tab="simulator">3. Controls Simulator</button>
+  <button class="tab-btn" data-tab="testing">4. Test Lanes &amp; Receipts</button>
+</nav>
+
+<main>
+  <!-- TAB 1 -->
+  <section id="tab-paths" class="tab-panel active">
+    <div class="grid" style="margin-bottom:14px;">
+      <div class="card">
+        <h3>Distribution &amp; Packaging Mode <span id="pkg-mode-badge" class="badge accent"></span></h3>
+        <div id="pkg-details" class="muted"></div>
+      </div>
+      <div class="card">
+        <h3>Graphics, Cooker &amp; PAL</h3>
+        <div id="gfx-details" class="muted"></div>
+      </div>
+    </div>
+    <h2 style="font-size:15px; margin:12px 0 8px;">Porting Path Explorer (Click a Path to Inspect)</h2>
+    <div id="paths-grid" class="grid"></div>
+    <div class="card" style="margin-top:14px;">
+      <h3>Gated Milestones</h3>
+      <table id="milestones-table">
+        <thead><tr><th>ID</th><th>Milestone</th><th>Verification Gate</th><th>Status</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- TAB 2 -->
+  <section id="tab-profile" class="tab-panel">
+    <div class="grid" style="margin-bottom:14px;">
+      <div class="card">
+        <h3>Verified Baseline &amp; Reuse Audit</h3>
+        <div id="profile-summary" class="muted"></div>
+      </div>
+      <div class="card">
+        <h3>Port Chain History</h3>
+        <div id="port-history" class="muted"></div>
+      </div>
+    </div>
+    <div class="card" style="margin-bottom:14px;">
+      <h3>Layer Portability Matrix</h3>
+      <table id="layers-table">
+        <thead><tr><th>Layer</th><th>API</th><th>Portability</th><th>Evidence</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="grid">
+      <div class="card">
+        <h3>Verified Assumptions</h3>
+        <ul id="assumptions-list" class="muted" style="padding-left:18px; margin:0;"></ul>
+      </div>
+      <div class="card">
+        <h3>Dependencies (arm64-v8a)</h3>
+        <ul id="deps-list" class="muted" style="padding-left:18px; margin:0;"></ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3 -->
+  <section id="tab-simulator" class="tab-panel">
+    <div class="sim-toolbar">
+      <label>State: <select id="sim-state"></select></label>
+      <label>Device:
+        <select id="sim-device">
+          <option value="800x450">16:9 Phone (800x450 dp)</option>
+          <option value="900x405">20:9 Tall Phone (900x405 dp)</option>
+          <option value="640x560">Foldable (640x560 dp)</option>
+        </select>
+      </label>
+      <label>Mode:
+        <select id="sim-mode">
+          <option value="edit">Edit (Drag &amp; Resize)</option>
+          <option value="play">Multi-Touch Test (Pointer Events)</option>
+        </select>
+      </label>
+      <label>Screenshot BG: <input type="file" id="sim-bg" accept="image/*" style="max-width:190px;" /></label>
+      <button id="btn-export-controls" class="primary">Export controls.json</button>
+    </div>
+
+    <div class="sim-wrap">
+      <div>
+        <div id="device-frame" class="device-frame">
+          <div class="notch"></div>
+          <div id="safe-area" class="safe-area"></div>
+        </div>
+        <div id="sim-state-meta" class="muted" style="margin-top:8px;"></div>
+        <div id="sim-warnings"></div>
+      </div>
+      <div class="card" style="min-width:280px; flex:1;">
+        <h3>Selected Control Inspector</h3>
+        <div id="ctrl-inspector" class="muted">Click any control on the device preview to adjust size or coordinates (in dp relative to safe area).</div>
+        <hr style="border:0; border-top:1px solid var(--border); margin:12px 0;" />
+        <h3>Active Pointer Events</h3>
+        <div id="pointer-log" class="muted">Switch to Multi-Touch Test mode and tap/drag controls (works on mobile touchscreen too).</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4 -->
+  <section id="tab-testing" class="tab-panel">
+    <div class="grid" style="margin-bottom:14px;">
+      <div class="card">
+        <h3>Five Verification Lanes</h3>
+        <ul class="muted" style="padding-left:18px; margin:0;">
+          <li><strong>headless:</strong> Schemas, 16 KB ELF/APK alignment, hardcoded <code>4096</code> scan, clean-shell asset check</li>
+          <li><strong>adb:</strong> Real Android device install, <code>logcat</code>, <code>gfxinfo</code>, <code>screencap</code>, Airtest</li>
+          <li><strong>avd:</strong> Multi-aspect emulator matrix &amp; 16 KB AVD images (Maestro/CI)</li>
+          <li><strong>pc:</strong> Native Windows/Linux launch, focus/alt-tab, Mouse+KB &amp; gamepad</li>
+          <li><strong>parity:</strong> Deterministic replay + OpenCV/SSIM visual diff vs reference</li>
+        </ul>
+      </div>
+      <div class="card checklist">
+        <h3>Mandatory 8-Point Pre-Release Torture Checklist</h3>
+        <label><input type="checkbox" /> Lock &amp; unlock screen 20 consecutive times</label>
+        <label><input type="checkbox" /> Switch apps during loading and while saving</label>
+        <label><input type="checkbox" /> Incoming call / notification during active gameplay</label>
+        <label><input type="checkbox" /> Hot-plug &amp; unplug Bluetooth gamepad and headset</label>
+        <label><input type="checkbox" /> Enable Developer Option "Don't keep activities"</label>
+        <label><input type="checkbox" /> Kill process via <code>adb shell am kill</code> and verify save</label>
+        <label><input type="checkbox" /> Play 30 minutes continuously logging FPS &amp; thermal state</label>
+        <label><input type="checkbox" /> Verify on Adreno, Mali, and a 16 KB page-size device/emulator</label>
+      </div>
+    </div>
+    <h2 style="font-size:15px; margin:12px 0 8px;">Cryptographic Gate Receipts</h2>
+    <div id="receipts-grid" class="grid"></div>
+  </section>
+</main>
+
+<script>
+const PORTIFY_DATA = /*__PORTIFY_DATA__*/null;
+
+const ALL_PATHS = [
+  { path: "static-recomp", label: "Static Recompilation", desc: "AOT binary-to-C++ translation + split-ABI dlopen runtime + TOML function maps." },
+  { path: "decomp-reimpl", label: "Decomp / Native Reimpl", desc: "Matching/non-matching decomp or clean-room C++/Rust engine with decoupled assets." },
+  { path: "engine-runtime-swap", label: "Engine Runtime Swap", desc: "Target-native Godot/Unity/RPG Maker shell + PC SDK stubs + atomic SAF ZIP importer." },
+  { path: "engine-rebuild", label: "Engine Rebuild", desc: "Rebuild or migrate owned source & assets onto a modern cross-platform engine." },
+  { path: "embedded-emulator", label: "Embedded Emulator", desc: "Curated emulator/libretro wrapper with per-game profile & custom touch overlay." },
+  { path: "pivot-delta", label: "Pivot Delta (Chained)", desc: "Pivot from an audited port-profile.json (e.g. Console->PC->Android or Mobile->PC)." }
+];
+
+const state = {
+  data: PORTIFY_DATA || { plan: null, profile: null, controls: null, receipts: [] },
+  selectedState: null,
+  selectedCtrlId: null,
+  activePointers: new Map(),
+};
+
+document.getElementById("btn-theme").onclick = () => {
+  const cur = document.documentElement.getAttribute("data-theme");
+  document.documentElement.setAttribute("data-theme", cur === "light" ? "dark" : "light");
+};
+
+document.querySelectorAll(".tab-btn").forEach((btn) => {
+  btn.onclick = () => {
+    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
+    btn.classList.add("active");
+    document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+  };
+});
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function renderHeader() {
+  const plan = state.data.plan;
+  if (!plan) return;
+  document.getElementById("hdr-game").textContent = plan.game_title || plan.game_id;
+  document.getElementById("hdr-route").textContent = `${plan.source_platform} -> ${plan.target_platform} (${plan.selected_path})`;
+  document.getElementById("hdr-meta").textContent = `portify v${state.data.portify_version || "0.1.0"} • Generated ${state.data.generated_at || ""}`;
+}
+
+function renderPaths() {
+  const plan = state.data.plan;
+  if (!plan) return;
+  document.getElementById("pkg-mode-badge").textContent = plan.packaging.mode;
+  document.getElementById("pkg-details").innerHTML = `
+    <div><strong>Distribution:</strong> <code>${esc(plan.packaging.distribution)}</code></div>
+    <div><strong>Package Name:</strong> <code>${esc(plan.packaging.package_name || "TBD")}</code></div>
+    <div><strong>16 KB Page Size:</strong> ${plan.packaging.page_size_16kb ? '<span class="badge ok">Enforced</span>' : '<span class="badge warn">Not Set</span>'}</div>
+    <div><strong>Cooker Location:</strong> <code>${esc(plan.packaging.cooker_location || "pc-build-time")}</code></div>
+    <div><strong>Offline by Design:</strong> ${plan.packaging.offline_by_design ? "Yes (INTERNET stripped)" : "No"}</div>
+  `;
+  document.getElementById("gfx-details").innerHTML = `
+    <div><strong>Graphics Backend:</strong> <code>${esc(plan.graphics.backend)}</code></div>
+    <div><strong>Texture Target:</strong> <code>${esc(plan.graphics.texture_target || "astc/etc2")}</code></div>
+    <div><strong>Shader Pipeline:</strong> ${esc(plan.graphics.shader_pipeline || "SPIR-V")}</div>
+    <div><strong>PAL Base:</strong> <code>${esc(plan.pal_vfs?.pal_base || "sdl3")}</code> • Atomic Saves: ${plan.pal_vfs?.atomic_saves ? "Yes" : "No"} • Thermal Scaling: ${plan.pal_vfs?.thermal_scaling ? "Yes" : "No"}</div>
+  `;
+
+  const altMap = new Map((plan.alternative_paths || []).map((a) => [a.path, a]));
+  const grid = document.getElementById("paths-grid");
+  grid.innerHTML = "";
+  for (const item of ALL_PATHS) {
+    const isSel = item.path === plan.selected_path;
+    const alt = altMap.get(item.path);
+    const feas = isSel ? "recommended" : (alt?.feasibility || "unassessed");
+    const badgeCls = isSel ? "ok" : feas === "infeasible" ? "err" : feas === "viable" ? "accent" : "warn";
+    const card = document.createElement("div");
+    card.className = "card" + (isSel ? " selected" : "");
+    card.innerHTML = `
+      <h3>${esc(item.label)} <span class="badge ${badgeCls}">${isSel ? "SELECTED" : esc(feas)}</span></h3>
+      <div class="muted">${esc(alt?.summary || item.desc)}</div>
+      ${alt?.blockers?.length ? `<div class="muted" style="margin-top:6px; color:var(--err);">Blockers: ${esc(alt.blockers.join("; "))}</div>` : ""}
+      ${alt?.steps?.length ? `<div class="steps-flow">${alt.steps.map((s) => `<span class="step-chip">${esc(s)}</span>`).join("")}</div>` : ""}
+    `;
+    grid.appendChild(card);
+  }
+
+  const tbody = document.querySelector("#milestones-table tbody");
+  tbody.innerHTML = (plan.milestones || []).map((m) => {
+    const cls = m.status === "passed" ? "ok" : m.status === "blocked" ? "err" : m.status === "in_progress" ? "accent" : "";
+    return `<tr><td><code>${esc(m.id)}</code></td><td>${esc(m.title)}</td><td class="muted">${esc(m.gate)}</td><td><span class="badge ${cls}">${esc(m.status)}</span></td></tr>`;
+  }).join("");
+}
+
+function renderProfile() {
+  const pr = state.data.profile;
+  if (!pr) return;
+  const counts = { agnostic: 0, adapt: 0, platform_specific: 0, unknown: 0 };
+  for (const l of pr.layers || []) counts[l.portability] = (counts[l.portability] || 0) + 1;
+  const total = (pr.layers || []).length || 1;
+  const reuseStr = counts.unknown > 0
+    ? `<span class="badge warn">Audit Required (${counts.unknown} unknown)</span>`
+    : `<span class="badge ok">${Math.round((counts.agnostic / total) * 100)}% Direct Reuse (${counts.agnostic}/${total} agnostic)</span>`;
+
+  document.getElementById("profile-summary").innerHTML = `
+    <div><strong>Code Origin:</strong> <code>${esc(pr.game.code_origin)}</code> • <strong>License:</strong> <code>${esc(pr.game.license)}</code></div>
+    <div><strong>Baseline Commit:</strong> <code>${esc(pr.baseline.repo_commit)}</code></div>
+    <div style="margin-top:6px;"><strong>Audited Reuse:</strong> ${reuseStr}</div>
+  `;
+  document.getElementById("port-history").innerHTML = (pr.ports || []).map((p) =>
+    `<div><code>${esc(p.from)} -> ${esc(p.to)}</code> <span class="badge ${p.status === "verified" ? "ok" : "accent"}">${esc(p.status)}</span> ${esc(p.recorded_at || "")}</div>`
+  ).join("");
+
+  document.querySelector("#layers-table tbody").innerHTML = (pr.layers || []).map((l) => {
+    const cls = l.portability === "agnostic" ? "ok" : l.portability === "adapt" ? "accent" : l.portability === "unknown" ? "warn" : "err";
+    return `<tr><td><strong>${esc(l.name)}</strong></td><td><code>${esc(l.api || "-")}</code></td><td><span class="badge ${cls}">${esc(l.portability)}</span></td><td class="muted">${esc((l.evidence || []).join(", ") || "None")}</td></tr>`;
+  }).join("");
+
+  document.getElementById("assumptions-list").innerHTML = (pr.assumptions || []).map((a) =>
+    `<li><code>${esc(a.claim)}</code> — <span class="badge ${a.verified ? "ok" : "warn"}">${a.verified ? "verified" : "unverified"}</span></li>`
+  ).join("") || "<li>None recorded</li>";
+
+  document.getElementById("deps-list").innerHTML = (pr.dependencies || []).map((d) => {
+    const cls = d.arm64 === "verified" || d.arm64 === "stubbed" ? "ok" : d.arm64 === "incompatible" ? "err" : "warn";
+    return `<li><strong>${esc(d.name)}</strong> ${esc(d.version || "")} — <span class="badge ${cls}">arm64: ${esc(d.arm64)}</span></li>`;
+  }).join("") || "<li>None declared</li>";
+}
+
+function getDeviceSpec() {
+  const [w, h] = document.getElementById("sim-device").value.split("x").map(Number);
+  const scale = Math.min(1, (window.innerWidth - 70) / w);
+  const insetL = 24, insetR = 16, insetT = 12, insetB = 16;
+  return { w, h, scale, insetL, insetR, insetT, insetB };
+}
+
+function computeControlRect(ctrl, spec) {
+  const sw = spec.w - spec.insetL - spec.insetR;
+  const sh = spec.h - spec.insetT - spec.insetB;
+  if (ctrl.anchor === "full-screen") return { x: spec.insetL, y: spec.insetT, w: sw, h: sh, isZone: true };
+  if (ctrl.anchor === "right-half") return { x: spec.insetL + sw / 2, y: spec.insetT, w: sw / 2, h: sh, isZone: true };
+  if (ctrl.anchor === "left-half") return { x: spec.insetL, y: spec.insetT, w: sw / 2, h: sh, isZone: true };
+
+  const cw = ctrl.width || ctrl.size || 64;
+  const ch = ctrl.height || ctrl.size || 64;
+  const ox = ctrl.x ?? 80;
+  const oy = ctrl.y ?? 80;
+  let cx = spec.insetL + ox, cy = spec.insetT + oy;
+  if (ctrl.anchor === "bottom-left") { cx = spec.insetL + ox; cy = spec.h - spec.insetB - oy; }
+  if (ctrl.anchor === "bottom-right") { cx = spec.w - spec.insetR - ox; cy = spec.h - spec.insetB - oy; }
+  if (ctrl.anchor === "top-left") { cx = spec.insetL + ox; cy = spec.insetT + oy; }
+  if (ctrl.anchor === "top-right") { cx = spec.w - spec.insetR - ox; cy = spec.insetT + oy; }
+  if (ctrl.anchor === "center") { cx = spec.w / 2 + (ctrl.x || 0); cy = spec.h / 2 + (ctrl.y || 0); }
+  return { x: cx - cw / 2, y: cy - ch / 2, w: cw, h: ch, isZone: false };
+}
+
+function renderSimulator() {
+  const ctrlsData = state.data.controls;
+  if (!ctrlsData || !ctrlsData.states) return;
+  const sel = document.getElementById("sim-state");
+  const stateNames = Object.keys(ctrlsData.states);
+  if (!state.selectedState || !ctrlsData.states[state.selectedState]) {
+    state.selectedState = stateNames[0];
+  }
+  if (sel.options.length !== stateNames.length) {
+    sel.innerHTML = stateNames.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+  }
+  sel.value = state.selectedState;
+
+  const spec = getDeviceSpec();
+  const frame = document.getElementById("device-frame");
+  frame.style.width = Math.round(spec.w * spec.scale) + "px";
+  frame.style.height = Math.round(spec.h * spec.scale) + "px";
+
+  const safe = document.getElementById("safe-area");
+  safe.style.left = Math.round(spec.insetL * spec.scale) + "px";
+  safe.style.top = Math.round(spec.insetT * spec.scale) + "px";
+  safe.style.width = Math.round((spec.w - spec.insetL - spec.insetR) * spec.scale) + "px";
+  safe.style.height = Math.round((spec.h - spec.insetT - spec.insetB) * spec.scale) + "px";
+
+  frame.querySelectorAll(".ctrl-node").forEach((n) => n.remove());
+
+  const stDef = ctrlsData.states[state.selectedState];
+  const warnings = [];
+  const rects = [];
+
+  document.getElementById("sim-state-meta").innerHTML = `
+    Hook: <span class="badge ${stDef.hook_verified ? "ok" : "warn"}">${stDef.hook_verified ? "Verified" : "Unverified"} (${esc(stDef.hook_symbol || "none")})</span>
+    • Canvas Tap: <span class="badge">${stDef.canvas_touch_enabled ? "Enabled (Direct Touch)" : "Disabled (Overlay Only)"}</span>
+  `;
+
+  for (const ctrl of stDef.controls || []) {
+    const r = computeControlRect(ctrl, spec);
+    const ctrlWarns = [];
+    if (!r.isZone) {
+      if (Math.min(r.w, r.h) < 48) ctrlWarns.push(`${ctrl.id}: size ${Math.round(Math.min(r.w, r.h))}dp < 48dp minimum`);
+      if (r.x < spec.insetL || r.y < spec.insetT || r.x + r.w > spec.w - spec.insetR || r.y + r.h > spec.h - spec.insetB) {
+        ctrlWarns.push(`${ctrl.id}: extends outside safe area`);
+      }
+      for (const prev of rects) {
+        if (!prev.r.isZone && !(r.x + r.w <= prev.r.x || prev.r.x + prev.r.w <= r.x || r.y + r.h <= prev.r.y || prev.r.y + prev.r.h <= r.y)) {
+          ctrlWarns.push(`${ctrl.id} overlaps with ${prev.id}`);
+        }
+      }
+    }
+    warnings.push(...ctrlWarns);
+    rects.push({ id: ctrl.id, r });
+
+    const el = document.createElement("div");
+    const isCircle = ["button", "stick", "radial"].includes(ctrl.type);
+    el.className = "ctrl-node " + (r.isZone ? "zone rect" : isCircle ? "circle" : "rect") +
+      (ctrlWarns.length ? " has-warn" : "") + (state.selectedCtrlId === ctrl.id ? " selected-edit" : "");
+    el.style.left = Math.round(r.x * spec.scale) + "px";
+    el.style.top = Math.round(r.y * spec.scale) + "px";
+    el.style.width = Math.round(r.w * spec.scale) + "px";
+    el.style.height = Math.round(r.h * spec.scale) + "px";
+    el.innerHTML = `<span>${esc(ctrl.label || ctrl.id)}</span><span style="font-size:9px; opacity:0.8;">${esc(ctrl.action)}</span>`;
+
+    el.addEventListener("pointerdown", (ev) => {
+      ev.preventDefault();
+      el.setPointerCapture(ev.pointerId);
+      const mode = document.getElementById("sim-mode").value;
+      if (mode === "play") {
+        el.classList.add("active-touch");
+        state.activePointers.set(ev.pointerId, `${ctrl.id} -> ${ctrl.action}`);
+        updatePointerLog();
+      } else {
+        state.selectedCtrlId = ctrl.id;
+        renderInspector(ctrl);
+        if (r.isZone) return;
+        const startX = ev.clientX, startY = ev.clientY;
+        const origX = ctrl.x ?? 80, origY = ctrl.y ?? 80;
+        const onMove = (mv) => {
+          const dx = (mv.clientX - startX) / spec.scale;
+          const dy = (mv.clientY - startY) / spec.scale;
+          if (ctrl.anchor.includes("right")) ctrl.x = Math.round(origX - dx); else ctrl.x = Math.round(origX + dx);
+          if (ctrl.anchor.includes("bottom")) ctrl.y = Math.round(origY - dy); else ctrl.y = Math.round(origY + dy);
+          renderSimulator();
+          renderInspector(ctrl);
+        };
+        const onUp = () => {
+          el.removeEventListener("pointermove", onMove);
+          el.removeEventListener("pointerup", onUp);
+        };
+        el.addEventListener("pointermove", onMove);
+        el.addEventListener("pointerup", onUp);
+      }
+    });
+    el.addEventListener("pointerup", (ev) => {
+      el.classList.remove("active-touch");
+      state.activePointers.delete(ev.pointerId);
+      updatePointerLog();
+    });
+    el.addEventListener("pointercancel", (ev) => {
+      el.classList.remove("active-touch");
+      state.activePointers.delete(ev.pointerId);
+      updatePointerLog();
+    });
+
+    frame.appendChild(el);
+  }
+
+  document.getElementById("sim-warnings").innerHTML = warnings.length
+    ? `<div class="warn-box"><strong>Ergonomics Warnings (${warnings.length}):</strong><br/>${warnings.map(esc).join("<br/>")}</div>`
+    : `<div class="ok-box">All controls in state <code>${esc(state.selectedState)}</code> pass >=48 dp, overlap, and safe-area checks.</div>`;
+}
+
+function updatePointerLog() {
+  const entries = [...state.activePointers.entries()].map(([id, txt]) => `Pointer #${id}: <code>${esc(txt)}</code>`);
+  document.getElementById("pointer-log").innerHTML = entries.length ? entries.join("<br/>") : "No active touches (all inputs cleanly released).";
+}
+
+function renderInspector(ctrl) {
+  const box = document.getElementById("ctrl-inspector");
+  box.innerHTML = `
+    <div><strong>ID:</strong> <code>${esc(ctrl.id)}</code> • <strong>Type:</strong> <code>${esc(ctrl.type)}</code></div>
+    <div><strong>Action:</strong> <code>${esc(ctrl.action)}</code> • <strong>Anchor:</strong> <code>${esc(ctrl.anchor)}</code></div>
+    <div style="display:flex; gap:8px; margin-top:8px; flex-wrap:wrap;">
+      <label>X (dp) <input id="inp-x" type="number" value="${ctrl.x ?? 80}" style="width:74px;" /></label>
+      <label>Y (dp) <input id="inp-y" type="number" value="${ctrl.y ?? 80}" style="width:74px;" /></label>
+      <label>Size (dp) <input id="inp-s" type="number" min="24" max="240" value="${ctrl.size ?? 64}" style="width:74px;" /></label>
+    </div>
+  `;
+  document.getElementById("inp-x").oninput = (e) => { ctrl.x = Number(e.target.value); renderSimulator(); };
+  document.getElementById("inp-y").oninput = (e) => { ctrl.y = Number(e.target.value); renderSimulator(); };
+  document.getElementById("inp-s").oninput = (e) => { ctrl.size = Number(e.target.value); renderSimulator(); };
+}
+
+document.getElementById("sim-state").onchange = (e) => {
+  state.selectedState = e.target.value;
+  state.activePointers.clear(); // Enforce anti-sticky-input rule on state transition
+  updatePointerLog();
+  renderSimulator();
+};
+document.getElementById("sim-device").onchange = renderSimulator;
+document.getElementById("sim-bg").onchange = (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => { document.getElementById("device-frame").style.backgroundImage = `url(${reader.result})`; };
+  reader.readAsDataURL(file);
+};
+document.getElementById("btn-export-controls").onclick = () => {
+  const blob = new Blob([JSON.stringify(state.data.controls, null, 2) + "\n"], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "controls.json";
+  a.click();
+};
+
+function renderReceipts() {
+  const grid = document.getElementById("receipts-grid");
+  const receipts = state.data.receipts || [];
+  if (!receipts.length) {
+    grid.innerHTML = `<div class="card muted">No gate receipts found yet. Run <code>portify doctor</code> or <code>portify verify</code>.</div>`;
+    return;
+  }
+  grid.innerHTML = receipts.map((r) => `
+    <div class="card">
+      <h3>${esc(r.command)} (${esc(r.lane)}) <span class="badge ${r.passed ? "ok" : "err"}">${r.passed ? "PASSED" : "FAILED"}</span></h3>
+      <div class="muted" style="margin-bottom:6px;">
+        File: <code>${esc(r.file)}</code> • Commit: <code>${esc(r.repo_commit || "-")}</code><br/>
+        SHA-256: <code>${esc((r.digest_sha256 || "").slice(0, 20))}...</code>
+      </div>
+      <ul style="padding-left:18px; margin:0; font-size:12px;">
+        ${(r.checks || []).map((c) => `<li><span class="badge ${c.status === "pass" ? "ok" : c.status === "fail" ? "err" : "warn"}">${esc(c.status)}</span> <strong>${esc(c.id)}</strong>: ${esc(c.message)}</li>`).join("")}
+      </ul>
+    </div>
+  `).join("");
+}
+
+renderHeader();
+renderPaths();
+renderProfile();
+renderSimulator();
+renderReceipts();
+</script>
+</body>
+</html>

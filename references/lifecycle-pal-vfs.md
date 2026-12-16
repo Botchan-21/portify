@@ -1,0 +1,37 @@
+# Lifecycle, PAL, VFS, and Hardware Playbook
+
+Load this playbook during **Phase 2 (PAL & VFS)** and **Phase 4 (Lifecycle & Save)**.
+
+## 1. Platform Abstraction Layer (PAL)
+- Base native C/C++ ports on **SDL3** whenever possible (handles windowing, Vulkan/GLES surface creation, multi-touch, gamepad, audio, and core Android lifecycle).
+- Keep all OS-specific code inside `pal/` — zero raw `#ifdef __ANDROID__` sprinkled through simulation code.
+
+## 2. Android Surface Recreation State Machine
+`onPause` and surface destruction are independent events. Model them explicitly:
+
+```text
+RUNNING    -> PAUSED     : stop simulation & audio, trigger atomic auto-save
+PAUSED     -> NO_SURFACE : destroy swapchain + surface; keep CPU-side assets resident
+NO_SURFACE -> PAUSED     : recreate surface; if GPU context lost, re-upload GPU resources
+PAUSED     -> RUNNING    : reset delta time (avoid physics spike), resume audio
+```
+
+- **Vulkan:** Handle `VK_ERROR_OUT_OF_DATE_KHR` and `VK_ERROR_SURFACE_LOST_KHR`.
+- **GLES:** Handle `EGL_CONTEXT_LOST` and retain CPU-side descriptors/buffers needed to rebuild GPU objects.
+- **Atomic Saves:** Write to `<save>.tmp`, call `fsync()`, then `rename()`. Never write directly over a live save file.
+- **UI Thread Discipline:** Never run ZIP extraction, texture transcoding, or heavy asset loads on the Android UI thread (prevents ANR).
+
+## 3. Virtual File System (VFS) & Packaging Access
+- Build a lowercase path index at startup using `/` separators.
+- Fail builds immediately on case collisions (`Hero.PNG` vs `hero.png`).
+- Separate roots: `assets` (read-only), `saves`, `config`, `cache`. Preserve `saves` across ZIP re-imports and in-place APK upgrades.
+- Reject archive entries containing `../` (zip-slip) or raw Windows backslashes (`\`).
+- For uncompressed APK assets: obtain offset via `AAsset_openFileDescriptor64`, round down to `sysconf(_SC_PAGESIZE)`, and add the remainder to the `mmap` pointer.
+- For SAF imports: `detachFd()` + `fdopen()` works for single large files, but for thousands of small files perform a one-time atomic staging copy into app-private storage.
+
+## 4. Display, Cutouts, Thermal & 16 KB Alignment
+- Read `DisplayCutout` and window insets; anchor HUD & touch controls inside the **safe area**, while the game world may render full-bleed.
+- Support `16:9` through `21:9` and near-square foldables; set `android:appCategory="game"`.
+- Monitor thermal state (`AThermal` API 30+ / ADPF). Step down render resolution first (`100% -> 85% -> 70%`), then FPS (`60 -> 40 -> 30`) with hysteresis.
+- Decouple fixed-timestep physics from render FPS.
+- Verify **16 KB page alignment** on every `.so` (`llvm-objdump -p <lib>.so | grep LOAD` → `2**14`), APK (`zipalign -v -c -P 16 4`), and audit source for hardcoded `4096`.

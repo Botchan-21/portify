@@ -1,0 +1,41 @@
+{
+  "schema_version": "1.0",
+  "game": {
+    "id": "demo-action-rpg",
+    "title": "Demo Action RPG",
+    "code_origin": "decompiled",
+    "license": "MIT-clean-room"
+  },
+  "baseline": {
+    "repo_commit": "untracked",
+    "toolchain": { "ndk": "r28", "sdl": "3.2", "ktx": "4.3" }
+  },
+  "ports": [
+    { "from": "ps2", "to": "windows-x64", "path": "decomp-reimpl", "status": "verified", "recorded_at": "2026-11-18" },
+    { "from": "windows-x64", "to": "android-arm64", "path": "pivot-delta", "status": "in_progress", "recorded_at": "2026-12-16" }
+  ],
+  "layers": [
+    { "name": "game_logic", "api": "c++17", "portability": "agnostic", "evidence": ["tests/replay_01.log"] },
+    { "name": "renderer", "api": "vulkan", "portability": "adapt", "evidence": ["tests/shader_spirv_ok.log"], "notes": "Add mobile ASTC/KTX2 transcode + surface recreation" },
+    { "name": "window_input", "api": "sdl3", "portability": "platform_specific", "evidence": ["controls.json"], "notes": "Add safe-area touch overlay + verified state hooks" },
+    { "name": "audio", "api": "sdl3_audio", "portability": "agnostic", "evidence": ["tests/audio_loop_check.log"] },
+    { "name": "vfs_saves", "api": "custom_vfs", "portability": "adapt", "evidence": ["tests/vfs_case_audit.log"], "notes": "Wire SAF ZIP importer + atomic fsync saves" }
+  ],
+  "assumptions": [
+    { "claim": "little_endian", "verified": true, "evidence": "static_assert(std::endian::native == std::endian::little)" },
+    { "claim": "64bit_pointer_clean", "verified": true, "evidence": "arm64-v8a -Werror=pointer-to-int-cast" },
+    { "claim": "no_hardcoded_4096_page", "verified": true, "evidence": "portify doctor scan" }
+  ],
+  "dependencies": [
+    { "name": "SDL3", "version": "3.2.0", "arm64": "verified" },
+    { "name": "KTX-Software", "version": "4.3.2", "arm64": "verified" },
+    { "name": "Steamworks", "version": "1.58", "arm64": "stubbed" }
+  ],
+  "patches": [
+    { "id": "fix-fixed-timestep", "reason": "Decoupled 30 FPS physics loop from render frame rate" }
+  ],
+  "assets": {
+    "manifest": "assets.manifest.json",
+    "profiles": ["bcn-desktop", "ktx2-uastc-mobile"]
+  }
+}

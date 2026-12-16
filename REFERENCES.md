@@ -1,0 +1,90 @@
+# Reference Repositories & Architectural Attribution
+
+`portify` does not invent game porting practices from scratch. Every schema, verification gate, and playbook in this repository synthesizes proven engineering patterns from open-source tools and real-world cross-platform game ports.
+
+> **Audit Note:** External third-party repositories listed below are referenced for architectural patterns and public documentation. Always audit upstream licenses and code directly before vendoring any code into a downstream port.
+
+---
+
+## 1. Agent Skill Architecture & Interactive Artifacts
+
+### [`tt-a1i/archify`](https://github.com/tt-a1i/archify)
+- **What we learned:** Separating LLM reasoning (`SKILL.md` + typed JSON candidate specification) from deterministic local CLI execution (`validate`, `deliver`, browser/real checks, and cryptographic `finalize` receipts) eliminates flaky AI outputs.
+- **How it is applied in `portify`:**
+  - `SKILL.md` enforces progressive disclosure and artifact-first contracts (`port-plan.json`, `port-profile.json`, `controls.json`).
+  - `bin/portify.mjs` acts as the independent deterministic validator and receipt generator (`receipts/*.json` with SHA-256 digests).
+  - `assets/dashboard.template.html` compiles all JSON contracts into a single offline-ready interactive HTML artifact.
+
+---
+
+## 2. Logic-to-Control & Context-Aware Input UX
+
+### [`microsoft/xbox-game-streaming-tools`](https://github.com/microsoft/xbox-game-streaming-tools) (Touch Adaptation Kit / TAK)
+- **What we learned:** TAK's `context.json` + `layout.json` (v4.0) schema binds live game-state variables (`enableReload`, `isInventoryOpen`, `currentWeaponMode`) directly to touch control visibility and layouts rather than forcing a static virtual gamepad.
+- **How it is applied in `portify`:**
+  - `schemas/controls.schema.json` separates abstract `actions[]` from per-state control definitions (`states.<stateName>[]`), driven by explicit runtime hooks (`portify_push_state` / `portify_pop_state`).
+  - The HTML simulator (`assets/dashboard.template.html`) lets developers switch game states live and validate layout ergonomics (`>=48 dp`, overlap, safe area) before writing native UI code.
+
+### [`PortsMaster/gptokeyb2`](https://github.com/PortsMaster/gptokeyb2) & [`PortMaster`](https://portmaster.games)
+- **What we learned:** `gptokeyb2` uses Finite State Machine (FSM) input configurations to dynamically switch control layers (Gamepad ↔ Mouse/Keyboard), and PortMaster standardizes port metadata (`port.json`) and multi-architecture launch scripts.
+- **How it is applied in `portify`:**
+  - Bidirectional `desktop_bindings` + touch states in `controls.json` support both `PC → Mobile` and `Mobile → PC` pivots.
+  - Standardized manifest & launcher packaging concepts inform the `embedded-emulator` and `decoupled-shell` paths.
+
+### [`diasurgical/DevilutionX`](https://github.com/diasurgical/DevilutionX) & `OpenMW-Android`
+- **What we learned:** Decoupling touch layout configuration from the graphics renderer, supporting direct-touch interaction for isometric/RPG menus and inventory, and providing radial/hotkey bars for complex PC titles.
+- **How it is applied in `portify`:**
+  - `controls.schema.json` supports `direct-touch`, `drag-zone`, `radial`, and `canvas_touch_enabled` per state, preventing clunky virtual D-pad navigation in mouse-driven menus.
+
+---
+
+## 3. Static Recompilation, HLE Runtimes & Asset Pipelines
+
+### [`N64Recomp/N64Recomp`](https://github.com/N64Recomp/N64Recomp), [`hedge-dev/XenonRecomp`](https://github.com/hedge-dev/XenonRecomp), & [`ran-j/PS2Recomp`](https://github.com/ran-j/PS2Recomp)
+- **What we learned:** Ahead-of-time binary-to-C++ recompilation relies on disciplined `.toml` configuration maps (function boundaries, indirect jumps, data sections, syscall shims) rather than magic one-click conversion.
+- **How it is applied in `portify`:**
+  - `references/paths.md` codifies the `static-recomp` workflow around config maps, runtime shims, and split-ABI native libraries.
+
+### [`Kenix3/libultraship`](https://github.com/Kenix3/libultraship)
+- **What we learned:** Clean-room HLE runtime abstraction (modern Vulkan/GLES/DX/Metal rendering + SDL input/audio) combined with strict **asset decoupling** (`.otr`/`.o2r` archives) separates executable code from copyrighted assets and enables multi-platform portability.
+- **How it is applied in `portify`:**
+  - Directly shapes `decoupled-shell` packaging and the VFS root separation (`assets`, `saves`, `config`, `cache`) in `SPEC.md`.
+
+### [`KhronosGroup/KTX-Software`](https://github.com/KhronosGroup/KTX-Software)
+- **What we learned:** KTX2 containers with UASTC allow shipping one high-quality universal texture pack that transcodes at load time to the host GPU's optimal format (ASTC, ETC2, or BC7).
+- **How it is applied in `portify`:**
+  - Forms the universal-pack recommendation inside `references/asset-shader-pipeline.md`.
+
+---
+
+## 4. Android Porting Shells, SAF Importers & Community Ports
+
+### `Shipwright-Android`, `Zelda64Recomp-Android`, `Goemon64Recomp-Android`, & `lf2-port`
+- **What we learned:**
+  - `Shipwright-Android`: Clean ROM import and asset extraction UX on Android.
+  - `Zelda64Recomp-Android`: Touch layout presets and in-app drag/resize control editing.
+  - `Goemon64Recomp-Android`: Vulkan rendering on Android paired with file-picker asset import.
+  - `lf2-port`: Android SAF import workflows and optional GitHub Releases update checks.
+- **How it is applied in `portify`:**
+  - Embedded in `references/lifecycle-pal-vfs.md`, `references/logic-to-control.md`, and the priority feature matrix in `SPEC.md`.
+
+---
+
+## 5. Multi-Engine Field Patterns (`Botchan-21` Porting Ecosystem)
+
+Insights distilled from nine real-world Android `arm64-v8a` ports spanning PSP, PS2, PS1, Godot 4, Unity Mono (5.5 & 2022.3), RPG Maker MV, and RPG Maker VX Ace (RGSS3):
+
+1. **`engine-runtime-swap` as a First-Class Path:** Five of the nine ports succeeded by pairing a target-native build of the game's original engine runtime with clean PC-SDK stubs and an atomic SAF ZIP importer rather than rebuilding from source.
+2. **Split-ABI `dlopen` Recomp Architecture (`persona2-psp-android`, `persona1-psp-android`):** Keeping the APK shell 100% clean (`libp2_runtime.so` + SDL3 Vulkan + 16 KB alignment) while loading user-built recompiled game code (`lib*_game.so`) via `dlopen` gated by an explicit `GAME_ABI_VERSION` and SHA-256 manifest, plus auto device profiling (`Build.SOC_MODEL`) and `Full`/`Dialog` touch presets.
+3. **Gated `HANDOFF.md` + `ruled-out list` Discipline (`mister-mosquito-port`, `kios-adventure-port`):** Structured Gate 0/1/2 progression and explicit *proven results* vs *ruled-out hypotheses* prevent AI coding agents from repeating failed debugging loops across sessions (`templates/HANDOFF.template.md`).
+4. **PC-to-Android SDK Stubbing Kit (`Laceys-Flash-Games-Android`, `kios-adventure-port`, `blacksouls2-android`, `needy-streamer-android`):** Standardized C11 GDExtension Steam stubs (Godot), C# `dnlib` IL patchers (Unity Mono), Ruby `win32_wrap.rb` preloads (RGSS3), and `libmono-native` file I/O save redirection (`references/stubbing-kit.md`).
+5. **Real-World Blocker Checks in `portify doctor`:** Early detection of DXBC-only compiled Unity shaders, S3TC/DXT textures inside `.pck`/`.assets` packs, 32-bit-only engine modules / TEXTREL, and Windows PowerShell backslash ZIP entries (`Coffin-Android`).
+
+---
+
+## 6. Automated Game Testing & Visual Parity
+
+### [`AirtestProject/Airtest`](https://github.com/AirtestProject/Airtest) (+ `Poco`), [`mobile-dev-inc/Maestro`](https://github.com/mobile-dev-inc/Maestro), & OpenCV/SSIM Parity
+- **What we learned:** OpenGL/Vulkan games do not expose standard Android View trees. Automated testing requires ADB input/capture (`adb exec-out screencap -p`), image template matching (`Airtest`), declarative CI emulator flows (`Maestro` / `android-emulator-runner`), and SSIM/pixel-diff parity checks against golden reference frames.
+- **How it is applied in `portify`:**
+  - Defines the 5 testing lanes (`headless`, `adb`, `avd`, `pc`, `parity`) in `references/testing-lanes.md` and `bin/portify.mjs verify`.

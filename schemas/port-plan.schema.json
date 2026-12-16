@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portify.dev/schemas/port-plan.schema.json",
+  "title": "portify Port Plan",
+  "description": "Proposed multi-path porting strategy, dual-output packaging mode, asset cooker config, and gated milestones.",
+  "type": "object",
+  "required": ["schema_version", "game_id", "source_platform", "target_platform", "selected_path", "packaging", "graphics", "milestones"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "game_id": { "type": "string", "minLength": 1 },
+    "game_title": { "type": "string" },
+    "source_platform": { "type": "string", "minLength": 1 },
+    "target_platform": {
+      "type": "string",
+      "enum": ["android-arm64", "windows-x64", "linux-x64", "linux-arm64", "macos-arm64"]
+    },
+    "selected_path": {
+      "type": "string",
+      "enum": ["static-recomp", "decomp-reimpl", "engine-runtime-swap", "engine-rebuild", "embedded-emulator", "pivot-delta"]
+    },
+    "alternative_paths": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "feasibility", "summary"],
+        "properties": {
+          "path": {
+            "type": "string",
+            "enum": ["static-recomp", "decomp-reimpl", "engine-runtime-swap", "engine-rebuild", "embedded-emulator", "pivot-delta"]
+          },
+          "feasibility": { "type": "string", "enum": ["recommended", "viable", "experimental", "infeasible"] },
+          "effort": { "type": "string", "enum": ["low", "medium", "high", "very-high"] },
+          "summary": { "type": "string" },
+          "blockers": { "type": "array", "items": { "type": "string" } },
+          "steps": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "packaging": {
+      "type": "object",
+      "required": ["mode", "distribution"],
+      "properties": {
+        "mode": { "type": "string", "enum": ["decoupled-shell", "bundled-standalone"] },
+        "distribution": { "type": "string", "enum": ["android-sideload-apk-arm64", "pc-portable", "pc-appimage", "pc-installer"] },
+        "package_name": { "type": "string" },
+        "min_sdk": { "type": "integer", "minimum": 21 },
+        "target_sdk": { "type": "integer", "minimum": 28 },
+        "page_size_16kb": { "type": "boolean" },
+        "offline_by_design": { "type": "boolean" },
+        "cooker_location": { "type": "string", "enum": ["pc-build-time", "pc-companion-pack", "on-device-resumable"] }
+      }
+    },
+    "graphics": {
+      "type": "object",
+      "required": ["backend"],
+      "properties": {
+        "backend": { "type": "string", "enum": ["vulkan", "gles3", "opengl", "dx11", "dx12", "metal", "software"] },
+        "texture_target": { "type": "string", "enum": ["astc", "etc2", "ktx2-uastc", "bcn", "rgba8"] },
+        "shader_pipeline": { "type": "string" },
+        "pipeline_cache": { "type": "boolean" }
+      }
+    },
+    "pal_vfs": {
+      "type": "object",
+      "properties": {
+        "pal_base": { "type": "string", "enum": ["sdl3", "sdl2", "godot", "unity", "mkxp-z", "capacitor", "custom"] },
+        "case_insensitive_vfs": { "type": "boolean" },
+        "atomic_saves": { "type": "boolean" },
+        "thermal_scaling": { "type": "boolean" }
+      }
+    },
+    "milestones": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "gate", "status"],
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "gate": { "type": "string" },
+          "status": { "type": "string", "enum": ["pending", "in_progress", "passed", "blocked"] }
+        }
+      }
+    }
+  }
+}

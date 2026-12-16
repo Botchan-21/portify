@@ -1,0 +1,114 @@
+# portify (v0.1.0)
+
+**Gated, schema-validated AI Agent Skill and deterministic CLI pipeline for cross-platform game porting** — spanning Console → Android, Console → PC, PC → Android, and chained pivots (e.g., Console → PC → Android or Mobile → PC).
+
+Inspired by the artifact-first verification philosophy of [`tt-a1i/archify`](https://github.com/tt-a1i/archify), `portify` separates **LLM architectural reasoning** (`SKILL.md` + progressive-disclosure playbooks) from **deterministic CLI verification** (`bin/portify.mjs` + JSON Schemas + cryptographic gate receipts + an offline single-file interactive HTML dashboard & touch-control simulator).
+
+> **Legal Notice:** `portify` contains zero copyrighted game assets, ROMs, ISOs, decrypted executables, or proprietary engine runtimes. For commercial games, users must always supply their own legally acquired game files.
+
+---
+
+## Core Philosophy
+
+1. **Gated Pipeline, Never Blind Editing:** An AI agent cannot advance from Phase `N` to Phase `N+1` without a passing machine-readable receipt from `portify verify` or `portify doctor`. `portify doctor` is explicitly allowed to conclude **`infeasible`**.
+2. **One VFS, One PAL:** All OS quirks (surface recreation, case-insensitive path lookup, atomic saves, safe-area cutouts, thermal throttling) live in a single Platform Abstraction Layer (SDL3-first) and Virtual File System—never scattered across game code.
+3. **Six First-Class Porting Paths:**
+   - `static-recomp` — Ahead-of-time binary-to-C++ recompilation + split-ABI `dlopen` runtime
+   - `decomp-reimpl` — Decompilation or native clean-room engine reimplementation
+   - `engine-runtime-swap` — Swapping/wrapping the same engine runtime on the target (Godot, Unity Mono, RPG Maker MV/VX Ace) with SDK stubs & asset importers
+   - `engine-rebuild` — Rebuilding or migrating assets/scripts on a target-capable engine
+   - `embedded-emulator` — Curated emulator/libretro wrapper with per-game profiles & custom overlays
+   - `pivot-delta` — Chained porting from an existing verified `port-profile.json` (e.g., Console → PC → Android, or Android → PC)
+4. **Dual Output Packaging Modes:**
+   - `decoupled-shell` — Clean APK shell / PC runner + SAF/file importer + integrity check (legal/clean-room default for commercial games)
+   - `bundled-standalone` — Self-contained APK (`arm64-v8a`) or portable PC build for owned IP / open-source assets
+5. **Verified Logic-to-Control UX:** AI proposes candidate game states, but only **runtime-verified state hooks** (`portify_push_state` / `portify_pop_state`) drive adaptive touch/desktop layouts defined in a shared `controls.json` tested inside the interactive HTML simulator.
+6. **Multi-Lane Verification:** Deterministic checks across `headless` (16 KB page alignment, hardcoded `4096` scans, shader/symbol checks), `adb` (real device logcat/gfxinfo/screencap), `avd`, `pc`, and `parity` (reference emulator/visual diff).
+
+---
+
+## Repository Structure
+
+```text
+portify/
+├── README.md                       # Overview & quickstart
+├── SPEC.md                         # Complete technical specification
+├── SKILL.md                        # Canonical Agent Skill entry point (progressive disclosure)
+├── REFERENCES.md                   # Reference repositories & exact architectural mapping
+├── package.json                    # Zero-dependency Node.js ESM CLI
+├── bin/
+│   └── portify.mjs                 # Deterministic CLI: init | doctor | validate | verify | pivot | report
+├── schemas/
+│   ├── port-plan.schema.json       # Multi-path strategy, dual-output packaging, milestones, cooker
+│   ├── port-profile.schema.json    # Facts + evidence per layer, assumptions, pivot history
+│   ├── controls.schema.json        # Action-based state stack, dp safe-area, TAK/FSM inspired
+│   └── receipt.schema.json         # Cryptographic gate receipts
+├── references/                     # Modular playbooks loaded on demand
+│   ├── paths.md                    # 6 porting paths & selection matrix
+│   ├── asset-shader-pipeline.md    # Asset Cooker, ASTC/ETC2/KTX2, SPIR-V, audio/video
+│   ├── lifecycle-pal-vfs.md        # SDL3 PAL, surface state machine, atomic saves, VFS, thermal
+│   ├── logic-to-control.md         # Static+runtime tracing, verified hooks, anti-sticky-input
+│   ├── stubbing-kit.md             # PC-to-Android SDK stubbing catalog (Godot, Unity, RGSS3, Mono)
+│   └── testing-lanes.md            # Headless, ADB, AVD, Parity, 8-point pre-release torture tests
+├── templates/
+│   ├── HANDOFF.template.md         # 2-screen AI handoff with proven results & ruled-out list
+│   └── MEMORY.template.md          # Curated project memory template
+├── assets/
+│   └── dashboard.template.html     # Offline single-file interactive HTML (4 tabs + Controls Simulator)
+└── examples/
+    └── demo-port/                  # Sample project demonstrating all schemas & dashboard output
+```
+
+---
+
+## Quickstart
+
+Requires **Node.js 20+** (zero external npm dependencies required for the core CLI).
+
+```bash
+# 1. Inspect the demo project with portify doctor
+node ./bin/portify.mjs doctor --project ./examples/demo-port
+
+# 2. Validate all JSON contracts (port-plan, port-profile, controls, receipts)
+node ./bin/portify.mjs validate --project ./examples/demo-port
+
+# 3. Run static/headless verification gates (16 KB page checks, hardcoded 4096 scan, controls hygiene)
+node ./bin/portify.mjs verify --project ./examples/demo-port --lane headless
+
+# 4. Generate the standalone interactive HTML dashboard & controls simulator
+node ./bin/portify.mjs report --project ./examples/demo-port --out ./examples/demo-port/portify-dashboard.html
+
+# 5. Initialize a new porting workspace
+node ./bin/portify.mjs init --dir ./my-game-port --id my-game --from ps2 --to android-arm64 --path static-recomp
+```
+
+Open the generated `portify-dashboard.html` in any desktop or mobile browser to explore:
+- **Tab 1 — Path & Packaging Explorer:** Compare all 6 porting paths and `decoupled-shell` vs `bundled-standalone`.
+- **Tab 2 — PAL & Pivot Delta Matrix:** Inspect layer portability (`agnostic`, `adapt`, `platform_specific`, `unknown`), assumptions, and dependencies.
+- **Tab 3 — Interactive Controls Simulator:** Live drag-and-resize editor reading the exact `controls.json` schema, with 16:9 / 20:9 / Foldable + notch presets, automatic `<48 dp` / overlap / safe-area warnings, multi-touch Pointer Events testing, and one-click JSON export.
+- **Tab 4 — Test Lanes & Gate Receipts:** Inspect verification receipts, SHA-256 hashes, and the 8-point Android torture test checklist.
+
+---
+
+## Reference Repositories & Architectural Attribution
+
+`portify` synthesizes battle-tested patterns from open-source agent tooling, console recompilation/HLE frameworks, touch adaptation standards, and real-world cross-platform game ports. See [`REFERENCES.md`](./REFERENCES.md) for the complete breakdown.
+
+| Reference Repository | Domain | How It Is Applied in `portify` |
+| :--- | :--- | :--- |
+| [`tt-a1i/archify`](https://github.com/tt-a1i/archify) | Agent Skill Architecture | Artifact-first JSON contracts, deterministic CLI validation, standalone interactive HTML output, cryptographic gate receipts |
+| [`microsoft/xbox-game-streaming-tools`](https://github.com/microsoft/xbox-game-streaming-tools) (TAK) | Context-Aware Touch UX | `controls.json` state-driven layouts, action abstraction, dynamic visibility per verified game state |
+| [`PortsMaster/gptokeyb2`](https://github.com/PortsMaster/gptokeyb2) & [`PortMaster`](https://portmaster.games) | Input FSM & Port Packaging | Finite State Machine input layers for PC ↔ Mobile/Handheld pivots and standardized port manifests |
+| [`N64Recomp/N64Recomp`](https://github.com/N64Recomp/N64Recomp) & [`ran-j/PS2Recomp`](https://github.com/ran-j/PS2Recomp) | Static Recompilation | TOML function-map / indirect-jump / syscall-shim config workflow in the `static-recomp` path |
+| [`Kenix3/libultraship`](https://github.com/Kenix3/libultraship) | HLE Runtime & Asset Decoupling | Clean separation of native runtime executable from user-supplied asset archives (`.otr`/`.o2r` pattern) |
+| [`KhronosGroup/KTX-Software`](https://github.com/KhronosGroup/KTX-Software) | Texture Pipeline | KTX2 / UASTC multi-GPU texture cooking & runtime transcoding strategy |
+| [`AirtestProject/Airtest`](https://github.com/AirtestProject/Airtest) & [`mobile-dev-inc/Maestro`](https://github.com/mobile-dev-inc/Maestro) | Automated Game Testing | Image-based assertions & ADB/AVD CI testing lanes for OpenGL/Vulkan games without native View trees |
+| `Shipwright-Android`, `Zelda64Recomp-Android`, `Goemon64Recomp-Android`, `lf2-port` | Android Porting Shell Patterns | SAF ZIP/ROM import flows, on-device touch layout editors, Vulkan Android wrappers, GitHub Releases update checks |
+| [`diasurgical/DevilutionX`](https://github.com/diasurgical/DevilutionX) & `OpenMW-Android` | PC-to-Mobile Input & Rendering | Decoupled touch layout vs renderer, direct-touch menu/inventory handling, radial action bars |
+| Battle-tested personal porting patterns (`Botchan-21` ecosystem) | Multi-Engine Android Ports | `engine-runtime-swap` path (Godot, Unity Mono, RPG Maker MV/RGSS3), Split-ABI `dlopen` recomp packs, `StubPatcher` (`dnlib`/C11/Ruby), DXBC-only shader gate, `HANDOFF.md` + `ruled-out list` discipline |
+
+---
+
+## License
+
+MIT License. See `LICENSE` or `package.json`.

@@ -1,0 +1,48 @@
+{
+  "schema_version": "1.0",
+  "command": "doctor",
+  "lane": "static",
+  "timestamp": "2026-12-16T07:52:58.711Z",
+  "repo_commit": "untracked",
+  "feasibility": "feasible",
+  "passed": true,
+  "checks": [
+    {
+      "id": "schema.port-plan",
+      "status": "pass",
+      "message": "port-plan.json valid"
+    },
+    {
+      "id": "schema.port-profile",
+      "status": "pass",
+      "message": "port-profile.json valid"
+    },
+    {
+      "id": "schema.controls",
+      "status": "pass",
+      "message": "controls.json valid (all targets >= 48dp, all actions declared)"
+    },
+    {
+      "id": "doctor.code-origin",
+      "status": "pass",
+      "message": "code_origin 'decompiled' compatible with path 'pivot-delta'"
+    },
+    {
+      "id": "doctor.arm64-deps",
+      "status": "pass",
+      "message": "All declared dependencies verified or stubbed for arm64"
+    },
+    {
+      "id": "doctor.vfs-case-collisions",
+      "status": "pass",
+      "message": "No case-sensitivity path collisions detected"
+    },
+    {
+      "id": "doctor.page-size-4096",
+      "status": "pass",
+      "message": "No hardcoded 4096 page-size assumptions detected in scanned source"
+    }
+  ],
+  "artifacts": [],
+  "digest_sha256": "a8a8b00b9f05b22c89f3e52eccd667318cb8b2a09491d0b3bfaeeb2616c49593"
+}

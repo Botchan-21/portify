@@ -1,0 +1,17 @@
+node_modules/
+.DS_Store
+*.log
+*.apk
+*.aab
+*.so
+*.zip
+*.iso
+*.bin
+*.cue
+*.pck
+*.otr
+*.o2r
+dist/
+build/
+tmp/
+examples/demo-port/portify-dashboard.html

@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portify.dev/schemas/port-profile.schema.json",
+  "title": "portify Port Profile",
+  "description": "Verified facts with evidence per layer, assumptions, dependencies, and chained pivot history.",
+  "type": "object",
+  "required": ["schema_version", "game", "baseline", "ports", "layers"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "game": {
+      "type": "object",
+      "required": ["id", "code_origin", "license"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string" },
+        "code_origin": { "type": "string", "enum": ["source", "decompiled", "static_recomp", "binary_only"] },
+        "license": { "type": "string", "minLength": 1 }
+      }
+    },
+    "baseline": {
+      "type": "object",
+      "required": ["repo_commit"],
+      "properties": {
+        "repo_commit": { "type": "string", "minLength": 4 },
+        "toolchain": { "type": "object", "additionalProperties": { "type": "string" } }
+      }
+    },
+    "ports": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["from", "to", "status"],
+        "properties": {
+          "from": { "type": "string" },
+          "to": { "type": "string" },
+          "path": { "type": "string" },
+          "status": { "type": "string", "enum": ["verified", "in_progress", "stale", "blocked"] },
+          "recorded_at": { "type": "string" }
+        }
+      }
+    },
+    "layers": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name", "portability"],
+        "properties": {
+          "name": { "type": "string" },
+          "api": { "type": "string" },
+          "portability": { "type": "string", "enum": ["agnostic", "adapt", "platform_specific", "unknown"] },
+          "evidence": { "type": "array", "items": { "type": "string" } },
+          "notes": { "type": "string" }
+        }
+      }
+    },
+    "assumptions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["claim", "verified"],
+        "properties": {
+          "claim": { "type": "string" },
+          "verified": { "type": "boolean" },
+          "evidence": { "type": "string" }
+        }
+      }
+    },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "arm64"],
+        "properties": {
+          "name": { "type": "string" },
+          "version": { "type": "string" },
+          "arm64": { "type": "string", "enum": ["verified", "stubbed", "unverified", "incompatible"] }
+        }
+      }
+    },
+    "patches": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "reason"],
+        "properties": {
+          "id": { "type": "string" },
+          "reason": { "type": "string" }
+        }
+      }
+    },
+    "assets": {
+      "type": "object",
+      "properties": {
+        "manifest": { "type": "string" },
+        "profiles": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

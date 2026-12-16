@@ -1,0 +1,31 @@
+{
+  "schema_version": "1.0",
+  "command": "validate",
+  "lane": "static",
+  "timestamp": "2026-12-16T07:52:59.443Z",
+  "repo_commit": "untracked",
+  "passed": true,
+  "checks": [
+    {
+      "id": "schema.port-plan",
+      "status": "pass",
+      "message": "port-plan.json valid"
+    },
+    {
+      "id": "schema.port-profile",
+      "status": "pass",
+      "message": "port-profile.json valid"
+    },
+    {
+      "id": "schema.controls",
+      "status": "pass",
+      "message": "controls.json valid (all targets >= 48dp, all actions declared)"
+    }
+  ],
+  "artifacts": [
+    "port-plan.json",
+    "port-profile.json",
+    "controls.json"
+  ],
+  "digest_sha256": "b68d05116a72fa44fb97f450ee13f83f7e39d04e36b6daae6c45aa8ac275a2c0"
+}

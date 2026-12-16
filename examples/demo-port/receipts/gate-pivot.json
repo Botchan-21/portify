@@ -1,0 +1,24 @@
+{
+  "schema_version": "1.0",
+  "command": "pivot",
+  "lane": "static",
+  "timestamp": "2026-12-16T07:53:00.757Z",
+  "repo_commit": "untracked",
+  "passed": true,
+  "checks": [
+    {
+      "id": "pivot.baseline-commit",
+      "status": "pass",
+      "message": "Baseline commit verified (untracked)"
+    },
+    {
+      "id": "pivot.layer-audit",
+      "status": "pass",
+      "message": "Audited direct reuse for android-arm64: 40% (2/5 agnostic, 2 adapt, 1 rewrite)"
+    }
+  ],
+  "artifacts": [
+    "port-profile.json"
+  ],
+  "digest_sha256": "7584651d1fc182e3e610ee8f08c5e02864c9305581d936ae39f8a67be6d791c3"
+}
