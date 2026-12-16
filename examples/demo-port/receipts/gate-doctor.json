@@ -1,11 +1,11 @@
 {
   "schema_version": "1.0",
-  "portify_version": "0.4.1",
-  "repo_commit": "03794c5",
+  "portify_version": "0.7.0",
+  "repo_commit": "c2ee6ea",
   "repo_dirty": true,
   "command": "doctor",
   "lane": "static",
-  "timestamp": "2026-12-16T11:18:22.539Z",
+  "timestamp": "2026-12-16T11:45:34.215Z",
   "feasibility": "feasible",
   "result": "PASSED",
   "passed": true,
@@ -14,6 +14,7 @@
     "schema.port-profile",
     "doctor.vfs-case-collisions"
   ],
+  "matched_patterns": [],
   "checks": [
     {
       "id": "schema.port-plan",
@@ -52,5 +53,5 @@
     }
   ],
   "artifacts": [],
-  "digest_sha256": "c1ec1259934ec3a20c607326727400e740d684e43616eb64866629d25d53271c"
+  "digest_sha256": "52face50b17614456d4ad92c7a9c8b6405307f13ab89977e1075cd06099fd0c6"
 }

@@ -1,4 +1,4 @@
-# portify (v0.6.0)
+# portify (v0.7.0)
 
 **Gated, schema-validated AI Agent Skill and deterministic CLI pipeline for cross-platform game porting** — spanning Console → Android, Console → PC, PC → Android, and chained pivots (e.g., Console → PC → Android or Mobile → PC).
 
@@ -38,14 +38,20 @@ portify/
 ├── SKILL.md                        # Canonical Agent Skill entry point (progressive disclosure)
 ├── REFERENCES.md                   # Reference repositories & exact architectural mapping
 ├── package.json                    # Zero-dependency Node.js ESM CLI
+├── AGENTS.md                       # Canonical multi-agent conventions (shared via CLAUDE.md & llms.txt)
+├── CLAUDE.md                       # Claude Code entry point (@AGENTS.md)
+├── llms.txt                        # Concise cold-start index for AI coding agents
 ├── bin/
-│   └── portify.mjs                 # Deterministic CLI: init | doctor | validate | verify | visual | diverge | matrix | loc | selftest | trace | pivot | report
+│   └── portify.mjs                 # Deterministic CLI: init | doctor | validate | verify | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | report
+├── scripts/
+│   └── replay-corpus.mjs           # Deterministic corpus replay & offline HTML self-containment verifier
 ├── lib/
 │   ├── visual.mjs                  # Pure-Node PNG codec, Visual Sanity Classifier, 16x9 Block-Grid SSIM, First-Divergence Finder
 │   ├── matrix.mjs                  # 8-Gate Verification Matrix, PortifyHealth parser, Stub Debt Ledger, Failure Pattern matcher
 │   └── localization.mjs            # 3-Pass Localization deterministic validator (8 rules + pixel font metrics)
 ├── patterns/
-│   └── failure-patterns.json       # Living Failure Pattern Library (Sol Trigger, Felvidek, DreadOut, Yosuga no Sora)
+│   ├── failure-patterns.json       # Living Failure Pattern Library (Sol Trigger, Felvidek, DreadOut, Yosuga no Sora)
+│   └── mobile-gpu-quirks.json      # Android 17, Adreno, Mali, Xclipse, FUSE, statx & largeHeap quirks database
 ├── schemas/
 │   ├── port-plan.schema.json       # Multi-path strategy, dual-output packaging, milestones, cooker, streaming
 │   ├── port-profile.schema.json    # Facts + evidence per layer, assumptions, pivot history

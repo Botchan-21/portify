@@ -115,7 +115,8 @@
       </div>
     </div>
     <div class="card" style="margin-bottom:14px;">
-      <h3>Layer Portability Matrix</h3>
+      <h3>Layer Portability Matrix &amp; Coverage Heatmap</h3>
+      <div id="layer-heatmap" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;"></div>
       <table id="layers-table">
         <thead><tr><th>Layer</th><th>API</th><th>Portability</th><th>Evidence</th></tr></thead>
         <tbody></tbody>
@@ -330,6 +331,14 @@ function renderProfile() {
   document.getElementById("port-history").innerHTML = (pr.ports || []).map((p) =>
     `<div><code>${esc(p.from)} -> ${esc(p.to)}</code> <span class="badge ${p.status === "verified" ? "ok" : "accent"}">${esc(p.status)}</span> ${esc(p.recorded_at || "")}</div>`
   ).join("");
+
+  const hm = document.getElementById("layer-heatmap");
+  if (hm) {
+    hm.innerHTML = (pr.layers || []).map((l) => {
+      const cls = l.portability === "agnostic" ? "ok" : l.portability === "adapt" ? "accent" : l.portability === "unknown" ? "warn" : "err";
+      return `<span class="badge ${cls}" title="${esc(l.api || "")}: ${esc(l.portability)}">${esc(l.name)} · ${esc(l.portability)}</span>`;
+    }).join("");
+  }
 
   document.querySelector("#layers-table tbody").innerHTML = (pr.layers || []).map((l) => {
     const cls = l.portability === "agnostic" ? "ok" : l.portability === "adapt" ? "accent" : l.portability === "unknown" ? "warn" : "err";

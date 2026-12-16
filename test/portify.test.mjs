@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { overall } from "../bin/portify.mjs";
 import { encodePng } from "../lib/visual.mjs";
 import { verifyLocalization, sha256Text, createLocalizationScaffold } from "../lib/localization.mjs";
+import { auditOfflineHtml } from "../scripts/replay-corpus.mjs";
 
 function makeSolidPng(w, h, r, g, b) {
   const buf = Buffer.alloc(w * h * 4);
@@ -402,4 +403,71 @@ test("v0.6.0: verifyLocalization catches all 8 deterministic rules (tokens, tags
   assert.equal(rules.has("glossary"), true, "must catch missing glossary term");
   assert.equal(rules.has("source-stale"), true, "must catch stale source_sha256");
   assert.equal(rules.has("pass-stale"), true, "must catch post-pass3 target edit");
+});
+
+test("v0.7.0: doctor catches Android 10 statx, CRLF .tsv, android:largeHeap, and Android 17 libvulkan.so with repair_hint", () => {
+  const { root, proj } = makeTempProject("quirkscan");
+  try {
+    fs.writeFileSync(path.join(proj, "fs_compat.cpp"), "int f() { return statx(0, \"a\", 0, 0, nullptr); }\n");
+    fs.writeFileSync(path.join(proj, "index.tsv"), "id\tfile\r\n1\ticon.png\r\n");
+    fs.writeFileSync(path.join(proj, "AndroidManifest.xml"), '<manifest><application android:largeHeap="true" /></manifest>\n');
+    fs.writeFileSync(path.join(proj, "libvulkan.so"), Buffer.from([0x7f, 0x45, 0x4c, 0x46]));
+
+    const res = runCli(["doctor", "--project", proj]);
+    assert.equal(res.status, 0, res.stderr);
+    const rec = JSON.parse(fs.readFileSync(path.join(proj, "receipts", "gate-doctor.json"), "utf8"));
+    const byId = new Map(rec.checks.map((c) => [c.id, c]));
+
+    assert.equal(byId.get("doctor.android10-statx")?.status, "warn");
+    assert.ok(byId.get("doctor.android10-statx")?.repair_hint);
+    assert.equal(byId.get("doctor.crlf-data-tables")?.status, "warn");
+    assert.equal(byId.get("doctor.manifest-largeheap")?.status, "warn");
+    assert.equal(byId.get("doctor.android17-libvulkan")?.status, "warn");
+    assert.match(res.stdout, /-> Fix:/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v0.7.0: patch-check verifies ordered unified patches & rejects orphaned/unpinned patches", () => {
+  const { root, proj } = makeTempProject("patchtest");
+  try {
+    const pDir = path.join(proj, "patches");
+    fs.mkdirSync(pDir, { recursive: true });
+    fs.writeFileSync(path.join(pDir, "01-fix-gs.patch"), "--- a/gs.cpp\n+++ b/gs.cpp\n@@ -1 +1 @@\n-old\n+new\n");
+
+    const planPath = path.join(proj, "port-plan.json");
+    const plan = JSON.parse(fs.readFileSync(planPath, "utf8"));
+    plan.patches = {
+      upstream_repo: "https://github.com/ran-j/PS2Recomp",
+      upstream_commit: "a1b2c3d4e5",
+      patches_dir: "patches",
+      order: ["01-fix-gs.patch"],
+    };
+    fs.writeFileSync(planPath, JSON.stringify(plan, null, 2));
+
+    const rOk = runCli(["patch-check", "--project", proj]);
+    assert.equal(rOk.status, 0, rOk.stdout);
+
+    // Add an orphaned patch not listed in order[] -> must FAIL
+    fs.writeFileSync(path.join(pDir, "02-orphan.patch"), "--- a/x\n+++ b/x\n");
+    const rBad = runCli(["patch-check", "--project", proj]);
+    assert.equal(rBad.status, 1, `Orphaned patch must FAIL, got ${rBad.status}`);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v0.7.0: generated dashboard HTML is 100% offline (zero external URLs/CSS/scripts)", () => {
+  const { root, proj } = makeTempProject("offlinehtml");
+  try {
+    const outHtml = path.join(proj, "dash.html");
+    const rep = runCli(["report", "--project", proj, "--out", outHtml]);
+    assert.equal(rep.status, 0);
+    const html = fs.readFileSync(outHtml, "utf8");
+    const leaks = auditOfflineHtml(html);
+    assert.deepEqual(leaks, [], `Offline HTML leaks found: ${leaks.join("; ")}`);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

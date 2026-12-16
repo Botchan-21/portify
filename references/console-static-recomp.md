@@ -61,3 +61,14 @@ PortifyFallback: addr=0x08F30010 count=420
 - Run `portify verify --lane parity --ref-shot ref.png --port-shot port.png --out-diff diff.png` for 16×9 **block-grid SSIM** (so a single missing character or white UI box cannot be hidden by a high global average).
 - Run `portify diverge --ref-dir ref_frames/ --port-dir port_frames/` to pinpoint the **first checkpoint** where the port diverges from reference hardware/emulator.
 - **AI Vision Triage-Only Rule:** Never use a vision LLM as the final pass/fail judge (TempGlitch benchmark shows ~54.1% accuracy on inter-frame glitch detection vs 50% random chance). Vision models may only flag *"inspect this frame"* alongside a reference image; final decisions belong to deterministic metrics + human review.
+
+## 7. Build Speed, Ordered Patch Queues & Mobile GPU Quirks (v0.7.0)
+
+- **Always Compile Recompiled C++ as `Release` Even in Debug APKs:** Keep host/UI code in Debug if needed, but always compile AOT-recompiled game partitions with `-O2`/`Release` — unoptimized (`-O0`) recompiled partitions are unplayably slow (`Black-Android`).
+- **Profile-Guided Optimization (PGO):** On hot vector/CPU recompilation paths (e.g., PS2 VU1), Clang PGO (`-fprofile-generate` → `-fprofile-use`) yields **+9% to +34% FPS** gains (`god-of-war-recomp`).
+- **Ordered Topic-Scoped Patch Queue (`portify patch-check`):** Never hack directly on a floating upstream recompiler/SDK branch. Pin `patches.upstream_commit` in `port-plan.json`, keep one `.patch` per topic in `patches/`, list them in `patches.order[]`, and verify them in CI without needing copyrighted game files (`god-of-war-recomp`).
+- **Mobile GPU & Android 17 Quirks (`patterns/mobile-gpu-quirks.json`):**
+  - **Android 17+:** APK-bundled `libvulkan.so` is ignored — name your custom Vulkan shim `libvkshim.so` and use a translucent window if opaque surfaces present black.
+  - **ARM Mali & Samsung Xclipse:** Never blit directly to the swapchain image (outputs solid black); always present via a Vulkan render pass with pre-rotation and 3-image **FIFO** (avoid `MAILBOX` touch flicker).
+  - **Qualcomm Adreno:** Emit one `VkWriteDescriptorSet` per binding (prevents green video cutscenes), promote missing `USCALED`/`SSCALED` vertex attributes to float individually (never CPU-fallback the whole draw), and pad unsupported 3-component attributes to 4 on GPU.
+  - **Env-Gated Diagnostics:** Gate verbose diagnostic dumps behind environment variables (e.g., `PORTIFY_DIAG_*`, `VITART_VK_THREAD=0`) and remove temporary logging once the bug is verified fixed.

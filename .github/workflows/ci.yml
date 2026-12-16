@@ -24,6 +24,9 @@ jobs:
       - name: Run sabotage selftest suite
         run: npm run selftest
 
+      - name: Run deterministic corpus replay & offline HTML check
+        run: npm run replay
+
       - name: Smoke test demo-port contracts & dashboard
         run: |
           node bin/portify.mjs doctor --project examples/demo-port

@@ -35,3 +35,13 @@ PAUSED     -> RUNNING    : reset delta time (avoid physics spike), resume audio
 - Monitor thermal state (`AThermal` API 30+ / ADPF). Step down render resolution first (`100% -> 85% -> 70%`), then FPS (`60 -> 40 -> 30`) with hysteresis.
 - Decouple fixed-timestep physics from render FPS.
 - Verify **16 KB page alignment** on every `.so` (`llvm-objdump -p <lib>.so | grep LOAD` → `2**14`), APK (`zipalign -v -c -P 16 4`), and audit source for hardcoded `4096`.
+
+## Production PAL Hardening (v0.7.0 — Learned from Real-World Android Ports)
+- **10-Second Hang Watchdog:** Spawn a lightweight watchdog thread that dumps a hang report (thread state, last frame/draw count, current `PortifyTrace` state) to `<game>/logs/` if `frame` does not advance for 10 seconds (`MostWanted-Android`).
+- **Tombstone Crash Harvester:** On next launch after a native crash, copy Android tombstone / exit-info traces into user-accessible `<game>/logs/` so bug reports contain actionable stacks (`MostWanted-Android`).
+- **Rolling N-Copy Save Backups + Cut-Short Recovery:** Keep the last 10 valid save snapshots alongside atomic `.tmp` + `fsync` + `rename`; automatically restore the last good backup if a truncated save is detected (`MostWanted-Android`).
+- **Custom Vulkan Driver Auto-Rollback:** If the user selects a custom Vulkan driver (Turnip/PanVK) and the process fails before reaching the first presented frame, automatically revert to the stock system driver on next boot (`GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT`).
+- **Choreographer / Monotonic Timing:** Drive frame pacing from Android `Choreographer` or `CLOCK_MONOTONIC`, never `ValueAnimator` (which freezes on a black screen if *"Animator duration scale = Off"* is enabled in Developer Options).
+- **Android `StorageManager` Volumes & Frontend Intents:** Enumerate SD card roots via `StorageManager.getStorageVolumes()` for phones that hide `/storage`, and optionally support standard `Intent` URI launching for Pegasus/Daijisho frontends (`ShaolinMonks-Android`, `melonDS-android`).
+- **No `android:largeHeap="true"`:** Never rely on `largeHeap` to mask memory leaks; enforce fixed GPU/RAM budgets and bounded parallel archive I/O (`melonDS-android`).
+- **Android 10 `statx` Seccomp Guard:** When `min_sdk <= 29`, disable Linux `statx()` in C++ filesystem dependencies (e.g. `-DBOOST_FILESYSTEM_DISABLE_STATX`) to prevent `SIGSYS` crashes (`Boost-for-Android`).

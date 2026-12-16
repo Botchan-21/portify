@@ -1,4 +1,4 @@
-# portify Tutorial — End-to-End Guide (v0.4.0)
+# portify Tutorial — End-to-End Guide (v0.7.0)
 
 This tutorial walks you through setting up **`portify`** on Windows, Linux, or macOS, running the demo project, starting a new game port (using per-game folders like `ports/<game-id>` in multi-game workspaces), verifying 16 KB alignment & ADB telemetry, tracing verified control hooks, and pairing `portify` with an AI coding agent.
 

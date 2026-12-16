@@ -71,6 +71,29 @@
           }
         }
       }
+    },
+    "lost_lift_isolation": {
+      "type": "boolean",
+      "default": true,
+      "description": "Ensure a touch pointer whose ACTION_UP event is lost can never hijack or drag another stick/control."
+    },
+    "gyro_mode": {
+      "type": "string",
+      "enum": ["none", "phone_only", "controller_only", "dual_source"],
+      "description": "dual_source uses phone gyro during touch play and DS4/DualSense gyro when a controller is active."
+    },
+    "hardware_quirk_mappings": {
+      "type": "array",
+      "description": "Remappings for console-specific hardware inputs (e.g. DualSense/DS microphone blow -> standard button).",
+      "items": {
+        "type": "object",
+        "required": ["hardware_input", "mapped_action"],
+        "properties": {
+          "hardware_input": { "type": "string" },
+          "mapped_action": { "type": "string" },
+          "notes": { "type": "string" }
+        }
+      }
     }
   }
 }

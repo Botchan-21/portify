@@ -113,6 +113,25 @@
         },
         "telemetry": { "type": "array", "items": { "type": "string" } }
       }
+    },
+    "host_base": {
+      "type": "object",
+      "description": "Optional reusable Android/PC host template repository & pinned commit (e.g. Black-Android host reused across ports).",
+      "properties": {
+        "repo": { "type": "string" },
+        "pinned_commit": { "type": "string" },
+        "runtime": { "type": "string" }
+      }
+    },
+    "patches": {
+      "type": "object",
+      "description": "Ordered topic-scoped patch queue applied on top of a pinned upstream SDK/recompiler commit.",
+      "properties": {
+        "upstream_repo": { "type": "string" },
+        "upstream_commit": { "type": "string", "minLength": 7 },
+        "patches_dir": { "type": "string", "default": "patches" },
+        "order": { "type": "array", "items": { "type": "string" } }
+      }
     }
   }
 }

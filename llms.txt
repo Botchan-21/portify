@@ -1,0 +1,23 @@
+# portify — Gated Cross-Platform Game Porting CLI & Agent Skill
+> Zero-dependency Node.js ESM CLI, JSON schemas, modular porting playbooks, 8-gate verification matrix, sabotage selftest, and offline single-file HTML dashboard.
+
+## Core Docs
+- SKILL.md: Canonical AI Agent execution protocol & 6 non-negotiable invariants
+- AGENTS.md: Multi-agent repository conventions & required CI checks
+- SPEC.md: Full technical specification
+- docs/TUTORIAL.md: End-to-end tutorial & copy-paste AI agent prompt
+- REFERENCES.md: Reference repositories & architectural lineage
+
+## Modular Playbooks (Load On Demand)
+- references/paths.md: 6 porting paths (static-recomp, decomp-reimpl, engine-runtime-swap, engine-rebuild, embedded-emulator, pivot-delta)
+- references/console-static-recomp.md: 5-step black-screen diagnosis, VRAM RTT, TEXENV, PMF, Stub Debt, Parity, PGO, Ordered Patches
+- references/lifecycle-pal-vfs.md: SDL3 PAL, surface state machine, atomic/rolling saves, Hang Watchdog, Tombstone Harvester, Driver Auto-Rollback, StorageManager Volumes
+- references/asset-shader-pipeline.md: Asset Cooker, ASTC/ETC2/KTX2, SPIR-V, Unity shader fallback
+- references/lazy-streaming.md: Fixed GPU byte budget LRU (no Android 14+ onTrimMemory), SPSC audio ring, video streaming
+- references/localization-3pass.md: 3-Pass localization engine (portify loc), VWF/FreeType, pixel metrics
+- references/logic-to-control.md: 4-stage verified hooks, PortifyTrace, pointer lift-loss isolation, dual-source gyro
+- references/stubbing-kit.md: PC-to-Android SDK stubbing (Godot, Unity, RPG Maker MV/MZ, RGSS3)
+- references/testing-lanes.md: Multi-lane testing & 8-point torture checklist
+
+## CLI Commands
+- portify init | doctor | validate | verify | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | report

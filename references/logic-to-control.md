@@ -46,3 +46,10 @@ PortifyTrace: v=1 src=game run=<nonce> seq=13 op=pop state=battle
 3. **Hardware Gamepad Auto-Hide:** Automatically hide touch overlays when a physical Bluetooth/USB gamepad sends input.
 4. **Canvas Tap Guard:** Respect per-state `canvas_touch_enabled` (`false` when virtual buttons alone should drive gameplay; `true` for direct-touch menus/RTS).
 5. **Ergonomics Floor:** Every interactive touch target must be `>= 48 dp`, non-overlapping, and inside the safe area. Validate in `portify-dashboard.html` and confirm on a real phone.
+6. **Unbuffered Touch & Lift-Loss Isolation (v0.7.0):**
+   - Call `requestUnbufferedDispatch()` on the touchscreen input handler to minimize touch-to-photon latency (`melonDS-android`).
+   - Enforce **pointer lift-loss isolation** (`lost_lift_isolation: true` in `controls.json`): if a pointer loses its `ACTION_UP` event, it must never hijack or drag the opposite virtual stick (`ShaolinMonks-Android`).
+   - Support simultaneous multi-touch across multi-button views (`melonDS-android`).
+7. **Dual-Source Gyro & Hardware-Quirk Remapping (v0.7.0):**
+   - Support `gyro_mode: "dual_source"` (phone gyro during touch play, DS4/DualSense gyro when a controller is active — `Black-Android`).
+   - Map exotic console hardware inputs (e.g., DualSense/DS microphone blow, touchpad swipe) to standard actions via `hardware_quirk_mappings[]` in `controls.json` (`SoS-PS5`).

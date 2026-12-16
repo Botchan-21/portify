@@ -88,3 +88,19 @@ Insights distilled from nine real-world Android `arm64-v8a` ports spanning PSP, 
 - **What we learned:** OpenGL/Vulkan games do not expose standard Android View trees. Automated testing requires ADB input/capture (`adb exec-out screencap -p`), image template matching (`Airtest`), declarative CI emulator flows (`Maestro` / `android-emulator-runner`), and SSIM/pixel-diff parity checks against golden reference frames.
 - **How it is applied in `portify`:**
   - Defines the 5 testing lanes (`headless`, `adb`, `avd`, `pc`, `parity`) in `references/testing-lanes.md` and `bin/portify.mjs verify`.
+
+---
+
+## 7. Commit-Log Field Research (`v0.7.0` — 9-Repo Deep Study)
+
+Deep forensic commit-history analysis across 9 production porting & agent-tooling repositories directly shaped `v0.7.0`:
+
+| Repository | Key Commit-Log Lessons | Applied in `portify` |
+| --- | --- | --- |
+| [`KIexster/god-of-war-recomp`](https://github.com/KIexster/god-of-war-recomp) | Topic-scoped ordered `patches/*.patch` on a pinned upstream commit, Clang PGO (`+9%–34%` FPS), auto-generated status map, zero-allowlist regression rule | `portify patch-check`, `patches` schema, `references/console-static-recomp.md`, Layer Coverage Heatmap |
+| [`luisxl15/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT`](https://github.com/luisxl15/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT) | Android 17 `libvkshim.so` + translucent window, Mali/Xclipse render-pass + 3-image FIFO, Adreno 1-write-per-binding & vertex attribute promotion, FUSE shader pack, Choreographer clock, Driver Auto-Rollback, CRLF `.tsv` trap | `patterns/mobile-gpu-quirks.json`, `doctor.crlf-data-tables`, `doctor.android17-libvulkan`, PAL & static-recomp playbooks |
+| [`RanggaCasper/Black-Android`](https://github.com/RanggaCasper/Black-Android), [`ShaolinMonks-Android`](https://github.com/RanggaCasper/ShaolinMonks-Android), [`MostWanted-Android`](https://github.com/RanggaCasper/MostWanted-Android) | Reusable Android Host (`Black-Android`), 10s Hang Watchdog, Tombstone Harvester, Rolling 10-Copy Save Backups, 384 MB non-BC GPU texture cap, pointer lift-loss isolation, `StorageManager` SD card volumes, Release native in Debug APK, Dual-source gyro | `host_base` schema, `lost_lift_isolation` & `gyro_mode`, PAL hardening in `references/lifecycle-pal-vfs.md` |
+| [`OverkillLabs3/SoS-PS5`](https://github.com/OverkillLabs3/SoS-PS5) | `PROCMAP_QUERY` ioctl, hardware-quirk input remapping (DualSense mic blow → button), env-gated diagnostic dumps | `hardware_quirk_mappings` in `controls.schema.json`, env-gated diagnostics rule |
+| [`rafaelvcaetano/melonDS-android`](https://github.com/rafaelvcaetano/melonDS-android) | `requestUnbufferedDispatch()` low-latency touch, removing `android:largeHeap="true"`, bounded parallel ROM I/O, external frontend Intents | `doctor.manifest-largeheap`, unbuffered touch & frontend Intent guidance |
+| [`moritz-wundke/Boost-for-Android`](https://github.com/moritz-wundke/Boost-for-Android) | Android 10 `statx` syscall `seccomp` `SIGSYS` crash, NDK × library CI matrix | `doctor.android10-statx` probe |
+| [`tt-a1i/archify`](https://github.com/tt-a1i/archify) | `scripts/replay-corpus.mjs` deterministic replay, verified one-turn repair hints, offline Light-DOM HTML gate, `AGENTS.md`/`CLAUDE.md`/`llms.txt` | `scripts/replay-corpus.mjs`, `repair_hint` in CLI receipts, offline HTML test, root multi-agent entry points |

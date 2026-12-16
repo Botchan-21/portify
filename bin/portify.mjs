@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * portify CLI (v0.6.0)
+ * portify CLI (v0.7.0)
  * Deterministic, gated game porting pipeline:
- *   init | doctor | validate | verify | visual | diverge | matrix | loc | selftest | trace | pivot | report
+ *   init | doctor | validate | verify | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | report
  *
  * Exit codes:
  *   0 = PASSED
@@ -43,7 +43,7 @@ import { createLocalizationScaffold, verifyLocalization } from "../lib/localizat
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORTIFY_ROOT = path.resolve(__dirname, "..");
-const VERSION = "0.6.0";
+const VERSION = "0.7.0";
 const IS_WIN = process.platform === "win32";
 const EXEC_MAX_BUFFER = 32 * 1024 * 1024;
 
@@ -1144,6 +1144,10 @@ function cmdDoctor(args) {
   const collisions = [];
   const hardcoded4096 = [];
   const dxbcHits = [];
+  const statxHits = [];
+  const crlfTables = [];
+  const largeHeapHits = [];
+  const libvulkanHits = [];
 
   for (const f of files) {
     const rel = path.relative(projectDir, f).replace(/\\/g, "/");
@@ -1157,6 +1161,15 @@ function cmdDoctor(args) {
       const txt = fs.readFileSync(f, "utf8");
       if (/\b4096\b/.test(txt) && /(page|mmap|align|alloc)/i.test(txt)) hardcoded4096.push(rel);
       if (/DXBC/i.test(txt) && /shader/i.test(txt)) dxbcHits.push(rel);
+      if (/\bstatx\s*\(/.test(txt)) statxHits.push(rel);
+    } else if (/\.(tsv|csv|ini)$/i.test(f)) {
+      const raw = fs.readFileSync(f);
+      if (raw.includes(Buffer.from("\r\n"))) crlfTables.push(rel);
+    } else if (/AndroidManifest\.xml$/i.test(f)) {
+      const txt = fs.readFileSync(f, "utf8");
+      if (/android:largeHeap\s*=\s*["']true["']/i.test(txt)) largeHeapHits.push(rel);
+    } else if (path.basename(f).toLowerCase() === "libvulkan.so") {
+      libvulkanHits.push(rel);
     }
   }
 
@@ -1164,6 +1177,7 @@ function cmdDoctor(args) {
     id: "doctor.vfs-case-collisions",
     status: collisions.length ? "fail" : "pass",
     message: collisions.length ? `Case collisions found: ${collisions.join(", ")}` : "No case-sensitivity path collisions detected",
+    ...(collisions.length ? { repair_hint: "Rename colliding files so lowercase paths are unique in the VFS." } : {}),
   });
   checks.push({
     id: "doctor.page-size-4096",
@@ -1171,6 +1185,7 @@ function cmdDoctor(args) {
     message: hardcoded4096.length
       ? `Potential hardcoded 4096 page-size assumptions in: ${hardcoded4096.join(", ")}`
       : "No hardcoded 4096 page-size assumptions detected in scanned source",
+    ...(hardcoded4096.length ? { repair_hint: "Replace hardcoded 4096 with sysconf(_SC_PAGESIZE) for 16 KB Android devices." } : {}),
   });
   if (dxbcHits.length) {
     if (feasibility === "feasible") feasibility = "conditional";
@@ -1178,6 +1193,40 @@ function cmdDoctor(args) {
       id: "doctor.dxbc-shader-trap",
       status: "warn",
       message: `DXBC shader references found in ${dxbcHits.join(", ")} — confirm GLSL/SPIR-V/source or shader remapping plan`,
+      repair_hint: "Read references/asset-shader-pipeline.md and document GLSL/SPIR-V or Unity shader remapping in port-plan.json.",
+    });
+  }
+  const minSdk = plan?.packaging?.min_sdk ?? 26;
+  if (statxHits.length && minSdk <= 29) {
+    checks.push({
+      id: "doctor.android10-statx",
+      status: "warn",
+      message: `Linux statx() syscall found in ${statxHits.join(", ")} with min_sdk=${minSdk} (crashes Android 10 via seccomp SIGSYS)`,
+      repair_hint: "Disable statx (e.g., -DBOOST_FILESYSTEM_DISABLE_STATX) or raise packaging.min_sdk >= 30.",
+    });
+  }
+  if (crlfTables.length) {
+    checks.push({
+      id: "doctor.crlf-data-tables",
+      status: "warn",
+      message: `Windows CRLF line endings found in data table(s): ${crlfTables.slice(0, 6).join(", ")} (appends '\\r' to filenames on Android VFS)`,
+      repair_hint: "Normalize .tsv/.csv/.ini files to LF or strip '\\r' in the VFS table parser.",
+    });
+  }
+  if (largeHeapHits.length) {
+    checks.push({
+      id: "doctor.manifest-largeheap",
+      status: "warn",
+      message: `android:largeHeap=\"true\" detected in ${largeHeapHits.join(", ")} (masks leaks and causes GC spikes)`,
+      repair_hint: "Remove android:largeHeap=\"true\" from AndroidManifest.xml and enforce fixed native/GPU memory budgets.",
+    });
+  }
+  if (libvulkanHits.length) {
+    checks.push({
+      id: "doctor.android17-libvulkan",
+      status: "warn",
+      message: `Bundled libvulkan.so detected in ${libvulkanHits.join(", ")} (ignored by Android 17+; custom Vulkan driver shim will not load)`,
+      repair_hint: "Rename custom Vulkan shim to libvkshim.so and link against it explicitly.",
     });
   }
 
@@ -2107,6 +2156,94 @@ function cmdDiverge(args) {
   process.exitCode = exitCodeForResult(result);
 }
 
+function cmdPatchCheck(args) {
+  const projectDir = path.resolve(args.project || ".");
+  const planRes = readJsonSafe(path.join(projectDir, "port-plan.json"));
+  const checks = [];
+  const required = ["patches.upstream-pin", "patches.queue-integrity"];
+
+  if (!planRes.ok) {
+    checks.push({
+      id: "patches.upstream-pin",
+      status: "fail",
+      message: planRes.error,
+      repair_hint: "Run `portify init` or create a valid port-plan.json with a `patches` object.",
+    });
+  } else {
+    const pCfg = planRes.data.patches;
+    if (!pCfg) {
+      checks.push({
+        id: "patches.upstream-pin",
+        status: "skip",
+        message: "No `patches` section configured in port-plan.json",
+        repair_hint: "Add patches: { upstream_repo, upstream_commit, patches_dir, order: [...] } to port-plan.json.",
+      });
+    } else {
+      const commit = String(pCfg.upstream_commit || "").trim();
+      const validPin = /^[0-9a-f]{7,40}$/i.test(commit);
+      checks.push({
+        id: "patches.upstream-pin",
+        status: validPin ? "pass" : "fail",
+        message: validPin
+          ? `Upstream SDK pinned cleanly to commit ${commit} (${pCfg.upstream_repo || "unspecified repo"})`
+          : `patches.upstream_commit ('${commit || "missing"}') must be a pinned 7-40 char git commit hash, not a floating branch`,
+        ...(!validPin ? { repair_hint: "Set port-plan.json -> patches.upstream_commit to an exact git SHA." } : {}),
+      });
+
+      const pDir = path.resolve(projectDir, args["patches-dir"] || pCfg.patches_dir || "patches");
+      const order = Array.isArray(pCfg.order) ? pCfg.order : [];
+      const missing = [];
+      const invalidDiff = [];
+
+      for (const name of order) {
+        const fp = path.join(pDir, name);
+        if (!fs.existsSync(fp)) {
+          missing.push(name);
+          continue;
+        }
+        const txt = fs.readFileSync(fp, "utf8");
+        if (!txt.trim() || !/^---\s+/m.test(txt) || !/^\+\+\+\s+/m.test(txt)) {
+          invalidDiff.push(name);
+        }
+      }
+
+      const diskPatches = fs.existsSync(pDir)
+        ? fs.readdirSync(pDir).filter((f) => /\.patch$/i.test(f))
+        : [];
+      const orderSet = new Set(order);
+      const orphaned = diskPatches.filter((f) => !orderSet.has(f));
+
+      const problems = [];
+      if (missing.length) problems.push(`missing: ${missing.join(", ")}`);
+      if (invalidDiff.length) problems.push(`invalid unified diff: ${invalidDiff.join(", ")}`);
+      if (orphaned.length) problems.push(`unlisted/orphaned in ${path.basename(pDir)}/: ${orphaned.join(", ")}`);
+
+      checks.push({
+        id: "patches.queue-integrity",
+        status: problems.length ? "fail" : "pass",
+        message: problems.length
+          ? `Ordered patch queue errors: ${problems.join(" | ")}`
+          : `All ${order.length} ordered patch(es) verified as valid unified diffs with zero orphans`,
+        ...(problems.length ? { repair_hint: "Ensure every .patch file in patches/ is listed in port-plan.json -> patches.order[] and formatted as a unified diff." } : {}),
+      });
+    }
+  }
+
+  const result = overall(required, checks);
+  const { outPath, receipt } = writeReceipt(projectDir, "gate-patch-check.json", {
+    command: "patch-check",
+    lane: "static",
+    timestamp: new Date().toISOString(),
+    result,
+    passed: result === "PASSED",
+    required_checks: required,
+    checks,
+    artifacts: ["port-plan.json"],
+  });
+  printSummary("patch-check", receipt, outPath);
+  process.exitCode = exitCodeForResult(result);
+}
+
 function cmdLoc(args) {
   const sub = args._[1];
   const projectDir = path.resolve(args.project || ".");
@@ -2345,6 +2482,9 @@ function printSummary(label, receipt, outPath) {
   for (const c of receipt.checks) {
     const icon = c.status === "pass" ? "[PASS]" : c.status === "warn" ? "[WARN]" : c.status === "skip" ? "[SKIP]" : "[FAIL]";
     console.log(`  ${icon} ${c.id}: ${c.message}`);
+    if (c.repair_hint && (c.status === "fail" || c.status === "warn")) {
+      console.log(`         -> Fix: ${c.repair_hint}`);
+    }
   }
   console.log(`Receipt     : ${outPath}`);
   console.log(`SHA-256     : ${receipt.digest_sha256.slice(0, 16)}...\n`);
@@ -2360,8 +2500,9 @@ Usage:
   portify verify   --project <dir> [--lane headless|adb|avd|pc|parity] [--shell-dir <dir>] [--so-dir <dir>] [--apk <file.apk>] [--package <pkg>] [--serial <id>] [--launch] [--wait <sec>] [--health-log <file>] [--shot <img.png>] [--ref-shot <ref.png>] [--port-shot <port.png>] [--out-diff <diff.png>]
   portify visual   --project <dir> --shot <img.png> [--prev-shot <img.png>] [--checkpoint <id>] [--expects-motion]
   portify diverge  --project <dir> --ref-dir <ref_frames/> --port-dir <port_frames/>
-  portify matrix   --project <dir> [--set <GATE=pass|fail|not_run|not_applicable>] [--reason "..."] [--signoff --reviewer "Name"]
-  portify loc      <init|verify> --project <dir> [--from ja] [--to en|id]
+  portify matrix      --project <dir> [--set <GATE=pass|fail|not_run|not_applicable>] [--reason "..."] [--signoff --reviewer "Name"]
+  portify loc         <init|verify> --project <dir> [--from ja] [--to en|id]
+  portify patch-check --project <dir> [--patches-dir patches]
   portify selftest
   portify trace    --project <dir> [--serial <device-id> | --log <trace.log>] [--apk <file.apk>] [--approve]
   portify pivot    --project <dir> --to <android-arm64|windows-x64|linux-x64>
@@ -2399,6 +2540,9 @@ if (isMain) {
       break;
     case "loc":
       cmdLoc(args);
+      break;
+    case "patch-check":
+      cmdPatchCheck(args);
       break;
     case "selftest":
       cmdSelftest();

@@ -1,6 +1,6 @@
 {
   "name": "portify",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Gated, schema-validated AI Agent Skill and deterministic CLI pipeline for cross-platform game porting (Console, PC, and Android arm64-v8a).",
   "type": "module",
   "bin": {
@@ -9,6 +9,7 @@
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "selftest": "node ./bin/portify.mjs selftest",
+    "replay": "node ./scripts/replay-corpus.mjs",
     "demo:report": "node ./bin/portify.mjs report --project ./examples/demo-port --out ./examples/demo-port/portify-dashboard.html",
     "demo:validate": "node ./bin/portify.mjs validate --project ./examples/demo-port",
     "demo:doctor": "node ./bin/portify.mjs doctor --project ./examples/demo-port"

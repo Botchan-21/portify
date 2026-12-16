@@ -1,0 +1,76 @@
+{
+  "schema_version": "1.0",
+  "description": "Mobile GPU driver & Android OS quirks database distilled from real-world commit histories (GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT, Black/ShaolinMonks/MostWanted-Android, melonDS-android, Boost-for-Android).",
+  "quirks": [
+    {
+      "id": "android17-libvulkan-ignored",
+      "os_or_gpu": "Android 17+",
+      "source_commit": "luisxl15/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT@1d243df",
+      "symptom": "Custom Vulkan driver loader never runs or game boots to black screen on Android 17.",
+      "mitigation": "Name the custom Vulkan shim 'libvkshim.so' instead of 'libvulkan.so' (Android 17 ignores APK-bundled libvulkan.so), and use a translucent game window if opaque surface stays black."
+    },
+    {
+      "id": "mali-xclipse-swapchain-blit-black",
+      "os_or_gpu": "ARM Mali / Samsung Xclipse",
+      "source_commit": "luisxl15/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT@8f8ac3c,53bcb27,1d243df",
+      "symptom": "Screen is solid black when blitting/copying directly to swapchain image, or flickers on touch in MAILBOX mode.",
+      "mitigation": "Always present via a Vulkan render pass into the swapchain with pre-rotation and 3-image FIFO present mode."
+    },
+    {
+      "id": "adreno-descriptor-multibinding-green-video",
+      "os_or_gpu": "Qualcomm Adreno",
+      "source_commit": "luisxl15/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT@301e251",
+      "symptom": "Video cutscenes render solid green because Qualcomm driver only populates binding 0 in batched descriptor writes.",
+      "mitigation": "Emit one VkWriteDescriptorSet per binding and bind only descriptors explicitly declared by the shader."
+    },
+    {
+      "id": "adreno-uscaled-vertex-fallback",
+      "os_or_gpu": "Qualcomm Adreno",
+      "source_commit": "luisxl15/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT@d67f197,37f3643",
+      "symptom": "Missing USCALED/SSCALED or 3-component vertex formats trigger full CPU vertex conversion (4-10 ms/frame loss).",
+      "mitigation": "Promote only the unsupported attribute to float (or pad 3-component attributes to 4 on GPU) and cache realigned vertex streams by content hash."
+    },
+    {
+      "id": "android-fuse-shader-stall",
+      "os_or_gpu": "Android FUSE (/sdcard, scoped storage)",
+      "source_commit": "luisxl15/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT@875fb36",
+      "symptom": "9 to 39 second boot freeze when opening thousands of individual shader files.",
+      "mitigation": "Bundle shaders into a single binary pack built asynchronously on a background thread and store inside app-internal storage (filesDir)."
+    },
+    {
+      "id": "android-disabled-animations-clock-freeze",
+      "os_or_gpu": "Android Developer Options (Animator duration scale = Off)",
+      "source_commit": "luisxl15/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT@ca0d534",
+      "symptom": "Launcher or boot intro freezes on a black screen when system animations are disabled.",
+      "mitigation": "Drive frame pacing via Android Choreographer or monotonic clock (CLOCK_MONOTONIC), never ValueAnimator."
+    },
+    {
+      "id": "android10-statx-seccomp-sigsys",
+      "os_or_gpu": "Android 10 (API 29)",
+      "source_commit": "moritz-wundke/Boost-for-Android@56680b0",
+      "symptom": "Immediate SIGSYS seccomp crash on Android 10 when native C++ libraries invoke the Linux statx() syscall.",
+      "mitigation": "Disable statx() in Boost/C++ filesystem builds (e.g., BOOST_FILESYSTEM_DISABLE_STATX) when min_sdk <= 29."
+    },
+    {
+      "id": "non-bc-gpu-rgba8-oom",
+      "os_or_gpu": "Mobile GPUs without BC1-BC7 (S3TC/DXT)",
+      "source_commit": "RanggaCasper/ShaolinMonks-Android@359f3a9",
+      "symptom": "Out-of-memory crash during gameplay when BC textures are decompressed to uncompressed RGBA8 on device.",
+      "mitigation": "Transcode to ASTC/ETC2 in the PC Asset Cooker or enforce a hard fixed GPU texture cache budget (e.g. 256-384 MB LRU with fence-gated eviction)."
+    },
+    {
+      "id": "crlf-data-table-filename-break",
+      "os_or_gpu": "Windows-authored .tsv/.csv/.ini on Android Linux VFS",
+      "source_commit": "luisxl15/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT@1b79d07",
+      "symptom": "Asset lookups fail with ENOENT because trailing '\\r' is appended to filenames.",
+      "mitigation": "Strip '\\r' in VFS table parsers or normalize data tables to LF during asset cooking."
+    },
+    {
+      "id": "manifest-largeheap-antipattern",
+      "os_or_gpu": "Android Dalvik/ART Heap",
+      "source_commit": "rafaelvcaetano/melonDS-android@663bc68",
+      "symptom": "Long GC pauses and hidden memory leaks culminating in sudden LMK kills.",
+      "mitigation": "Remove android:largeHeap=\"true\" from AndroidManifest.xml; enforce bounded parallel I/O and fixed native/GPU memory budgets."
+    }
+  ]
+}
