@@ -1,4 +1,4 @@
-# portify (v0.7.0)
+# portify (v0.7.1)
 
 **Gated, schema-validated AI Agent Skill and deterministic CLI pipeline for cross-platform game porting** — spanning Console → Android, Console → PC, PC → Android, and chained pivots (e.g., Console → PC → Android or Mobile → PC).
 
@@ -129,6 +129,14 @@ Open the generated `portify-dashboard.html` in any desktop or mobile browser to 
 
 ---
 
+## Security & Trust Model (Honest Boundaries)
+
+- **Zero-Dependency Validation vs JSON Schemas:** `schemas/*.schema.json` serve as the canonical contract specifications for IDE/tooling validation; `portify validate` enforces them via fast, zero-dependency structural checks in `bin/portify.mjs`.
+- **Receipt Digests & `--signoff`:** Unkeyed SHA-256 digests in `receipts/*.json` detect accidental edits and stale commits — they are **not** cryptographic signatures against an agent that has write access to the workspace. For authoritative release claims, re-run `portify verify` in CI, and reserve `portify matrix --signoff` strictly for real human playtesters.
+- **Local Loopback VFS Isolation:** `templates/shells/rpgmv-webview/LoopbackVfsServer.kt` requires a per-launch 128-bit `SecureRandom` path token so other local Android apps cannot read game files from `127.0.0.1`.
+
+---
+
 ## License
 
-MIT License. See `LICENSE` or `package.json`.
+MIT License. See [`LICENSE`](./LICENSE).

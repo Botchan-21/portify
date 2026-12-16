@@ -1,11 +1,11 @@
 {
   "schema_version": "1.0",
-  "portify_version": "0.7.0",
-  "repo_commit": "c2ee6ea",
+  "portify_version": "0.7.1",
+  "repo_commit": "2f764e2",
   "repo_dirty": true,
   "command": "doctor",
   "lane": "static",
-  "timestamp": "2026-12-16T11:45:34.215Z",
+  "timestamp": "2026-12-16T11:58:16.451Z",
   "feasibility": "feasible",
   "result": "PASSED",
   "passed": true,
@@ -53,5 +53,5 @@
     }
   ],
   "artifacts": [],
-  "digest_sha256": "52face50b17614456d4ad92c7a9c8b6405307f13ab89977e1075cd06099fd0c6"
+  "digest_sha256": "433700f199023c023b2121660561fb836d11187479b5a97f2e33852cb33c983f"
 }

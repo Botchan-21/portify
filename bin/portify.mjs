@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * portify CLI (v0.7.0)
+ * portify CLI (v0.7.1)
  * Deterministic, gated game porting pipeline:
  *   init | doctor | validate | verify | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | report
  *
@@ -43,7 +43,7 @@ import { createLocalizationScaffold, verifyLocalization } from "../lib/localizat
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORTIFY_ROOT = path.resolve(__dirname, "..");
-const VERSION = "0.7.0";
+const VERSION = "0.7.1";
 const IS_WIN = process.platform === "win32";
 const EXEC_MAX_BUFFER = 32 * 1024 * 1024;
 
@@ -1234,7 +1234,7 @@ function cmdDoctor(args) {
   const detectedEngineMsgs = checks.filter((c) => c.id.startsWith("doctor.source-")).map((c) => c.message);
   const matchedPatterns = matchFailurePatterns(PORTIFY_ROOT, {
     sourcePlatform: plan?.source_platform,
-    chosenPath: plan?.chosen_path,
+    chosenPath: plan?.selected_path,
     detectedEngines: detectedEngineMsgs,
   });
   if (matchedPatterns.length > 0) {
@@ -1281,6 +1281,47 @@ function cmdValidate(args) {
   });
   printSummary("validate", receipt, outPath);
   process.exitCode = exitCodeForResult(result);
+}
+
+/**
+ * Inspect Android 11+ `dumpsys activity exit-info <pkg>` output.
+ * Matches Android numeric reason codes:
+ *   3 = REASON_LOW_MEMORY
+ *   4 = REASON_CRASH (Java)
+ *   5 = REASON_CRASH_NATIVE (Native)
+ *   6 = REASON_ANR
+ * as well as text labels (APP CRASH, CRASH, CRASH_NATIVE, ANR, LOW_MEMORY).
+ * When sinceMs > 0, ignores historical exit records whose timestamp is older than sinceMs.
+ */
+export function inspectExitInfo(exitOut, sinceMs = 0) {
+  const text = String(exitOut || "");
+  if (!text.trim()) return [];
+  // Split into individual exit records if multiple exist
+  const records = text.split(/(?=ApplicationExitInfo|timestamp=)/i).filter((r) => r.trim().length > 0);
+  const hits = [];
+
+  for (const rec of records) {
+    // Parse optional timestamp for launch-time filtering
+    if (sinceMs > 0) {
+      const tsNum = rec.match(/timestamp=(\d{10,13})\b/i);
+      const tsIso = rec.match(/timestamp=(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?)/i);
+      let tsMs = null;
+      if (tsNum) {
+        const raw = Number(tsNum[1]);
+        tsMs = tsNum[1].length <= 10 ? raw * 1000 : raw;
+      } else if (tsIso) {
+        const parsed = Date.parse(tsIso[1].replace(" ", "T"));
+        if (!Number.isNaN(parsed)) tsMs = parsed;
+      }
+      if (tsMs !== null && tsMs < sinceMs) continue;
+    }
+
+    const m = rec.match(/reason=(?:(3|4|5|6)\b(?:\s*\([^)]*\))?|(CRASH_NATIVE|CRASH|ANR|LOW_MEMORY|APP\s+CRASH(?:\([^)]*\))?))/i);
+    if (m) {
+      hits.push(m[0].trim());
+    }
+  }
+  return hits;
 }
 
 function inspectCrashBuffer(crashLog, pkg) {
@@ -1355,7 +1396,7 @@ function cmdVerify(args) {
       });
     }
 
-    // 2. Strict clean-shell commercial asset check (ONLY ignores .git!)
+    // 2. Strict clean-shell commercial asset check (ONLY ignores .git! Unlimited depth; fails if dir missing)
     if (plan && plan.packaging && plan.packaging.mode === "decoupled-shell") {
       required.push("verify.clean-shell-assets");
       const shellDir = args["shell-dir"]
@@ -1364,24 +1405,34 @@ function cmdVerify(args) {
         ? path.resolve(projectDir, plan.packaging.shell_dir)
         : projectDir;
 
-      const files = walkFiles(shellDir, 6, 0, [], CLEAN_SHELL_IGNORED_DIRS);
-      const forbidden = [];
-      for (const f of files) {
-        const rel = path.relative(shellDir, f).replace(/\\/g, "/");
-        if (COMMERCIAL_ASSET_REGEX.test(f)) {
-          forbidden.push(rel);
-        } else if (GENERIC_BINARY_EXT_REGEX.test(f)) {
-          const magic = detectCommercialBinaryMagic(f);
-          if (magic) forbidden.push(`${rel} [${magic}]`);
+      if (!fs.existsSync(shellDir) || !fs.statSync(shellDir).isDirectory()) {
+        checks.push({
+          id: "verify.clean-shell-assets",
+          status: "fail",
+          message: `Shell directory does not exist: ${shellDir}`,
+          repair_hint: "Check --shell-dir or port-plan.json -> packaging.shell_dir for typos.",
+        });
+      } else {
+        const files = walkFiles(shellDir, Infinity, 0, [], CLEAN_SHELL_IGNORED_DIRS);
+        const forbidden = [];
+        for (const f of files) {
+          const rel = path.relative(shellDir, f).replace(/\\/g, "/");
+          if (COMMERCIAL_ASSET_REGEX.test(f)) {
+            forbidden.push(rel);
+          } else if (GENERIC_BINARY_EXT_REGEX.test(f)) {
+            const magic = detectCommercialBinaryMagic(f);
+            if (magic) forbidden.push(`${rel} [${magic}]`);
+          }
         }
+        checks.push({
+          id: "verify.clean-shell-assets",
+          status: forbidden.length ? "fail" : "pass",
+          message: forbidden.length
+            ? `Commercial/binary game files found in shell dir (${shellDir}): ${forbidden.slice(0, 10).join(", ")}`
+            : `Zero commercial/binary game archives bundled in shell dir (${path.relative(projectDir, shellDir) || "."})`,
+          ...(forbidden.length ? { repair_hint: "Remove commercial ROMs/ISOs/archives from the decoupled-shell directory." } : {}),
+        });
       }
-      checks.push({
-        id: "verify.clean-shell-assets",
-        status: forbidden.length ? "fail" : "pass",
-        message: forbidden.length
-          ? `Commercial/binary game files found in shell dir (${shellDir}): ${forbidden.slice(0, 10).join(", ")}`
-          : `Zero commercial/binary game archives bundled in shell dir (${path.relative(projectDir, shellDir) || "."})`,
-      });
 
       if (apkPath && fs.existsSync(apkPath)) {
         required.push("verify.clean-shell-apk-entries");
@@ -1532,8 +1583,16 @@ function cmdVerify(args) {
 
               // Deterministic crash check sequence: logcat -c -> force-stop -> launch -> wait -> pidof -> crash buffer -> exit-info
               const waitSec = args.wait !== undefined ? Number(args.wait) : 3;
+              let launchTimestampMs = 0;
               try { execFileSync(adbBin, ["-s", deviceSerial, "logcat", "-c"], { stdio: "ignore" }); } catch {}
               if (args.launch) {
+                // Capture device epoch (fallback to host epoch) minus 2s skew buffer for exit-info filtering
+                try {
+                  const devSec = Number(execFileSync(adbBin, ["-s", deviceSerial, "shell", "date", "+%s"], { stdio: ["ignore", "pipe", "ignore"] }).toString().trim());
+                  launchTimestampMs = Number.isFinite(devSec) && devSec > 1e9 ? devSec * 1000 - 2000 : Date.now() - 2000;
+                } catch {
+                  launchTimestampMs = Date.now() - 2000;
+                }
                 try { execFileSync(adbBin, ["-s", deviceSerial, "shell", "am", "force-stop", pkg], { stdio: "ignore" }); } catch {}
                 try {
                   execFileSync(adbBin, ["-s", deviceSerial, "shell", "monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1"], { stdio: "ignore" });
@@ -1576,18 +1635,18 @@ function cmdVerify(args) {
                 checks.push({ id: "verify.adb-crash-buffer", status: "skip", message: "Could not read logcat -b crash buffer" });
               }
 
-              // Android 11+ exit-info inspection
+              // Android 11+ exit-info inspection (matches numeric codes 3/4/5/6 + named reasons, filtered by launch time)
               try {
                 const exitOut = execFileSync(adbBin, ["-s", deviceSerial, "shell", "dumpsys", "activity", "exit-info", pkg], {
                   stdio: ["ignore", "pipe", "ignore"],
                   maxBuffer: EXEC_MAX_BUFFER,
                 }).toString();
-                const badExit = exitOut.match(/reason=(CRASH|CRASH_NATIVE|ANR|LOW_MEMORY)/i);
+                const badExits = inspectExitInfo(exitOut, launchTimestampMs);
                 checks.push({
                   id: "verify.adb-exit-info",
-                  status: badExit ? "fail" : "pass",
-                  message: badExit
-                    ? `dumpsys activity exit-info reported abnormal exit for '${pkg}': ${badExit[0]}`
+                  status: badExits.length ? "fail" : "pass",
+                  message: badExits.length
+                    ? `dumpsys activity exit-info reported ${badExits.length} abnormal exit(s) for '${pkg}': ${badExits[0]}`
                     : `dumpsys activity exit-info clean for '${pkg}'`,
                 });
               } catch {
@@ -2048,8 +2107,12 @@ function cmdReport(args) {
   };
 
   const tpl = fs.readFileSync(tplPath, "utf8");
-  const safeJson = JSON.stringify(payload).replace(/<\/script>/gi, "<\\/script>");
-  const html = tpl.replace("/*__PORTIFY_DATA__*/null", safeJson);
+  const safeJson = JSON.stringify(payload)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+  const html = tpl.replace("/*__PORTIFY_DATA__*/null", () => safeJson);
 
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   fs.writeFileSync(outFile, html, "utf8");

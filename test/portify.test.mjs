@@ -5,7 +5,7 @@ import path from "node:path";
 import os from "node:os";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { overall } from "../bin/portify.mjs";
+import { overall, inspectExitInfo } from "../bin/portify.mjs";
 import { encodePng } from "../lib/visual.mjs";
 import { verifyLocalization, sha256Text, createLocalizationScaffold } from "../lib/localization.mjs";
 import { auditOfflineHtml } from "../scripts/replay-corpus.mjs";
@@ -470,4 +470,65 @@ test("v0.7.0: generated dashboard HTML is 100% offline (zero external URLs/CSS/s
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("v0.7.1: inspectExitInfo catches Android numeric reason=5 (APP CRASH(NATIVE)) and filters by launch timestamp", () => {
+  const nativeCrash = "ApplicationExitInfo #0:\n  timestamp=2026-12-16 12:00:05.123 pid=4242 reason=5 (APP CRASH(NATIVE)) subreason=0";
+  const oldCrash = "ApplicationExitInfo #1:\n  timestamp=2025-01-01 00:00:00.000 pid=1111 reason=4 (APP CRASH(JAVA))";
+  assert.equal(inspectExitInfo(nativeCrash).length, 1);
+  assert.equal(inspectExitInfo("reason=6 (ANR)").length, 1);
+  assert.equal(inspectExitInfo("reason=3 (LOW_MEMORY)").length, 1);
+  // Filter out old crash before 2026-12-16 12:00:00 (same local TZ as dumpsys timestamp)
+  const launchMs = Date.parse("2026-12-16T12:00:00");
+  assert.equal(inspectExitInfo(oldCrash, launchMs).length, 0);
+  assert.equal(inspectExitInfo(`${oldCrash}\n${nativeCrash}`, launchMs).length, 1);
+});
+
+test("v0.7.1: clean-shell fails on non-existent --shell-dir typo AND catches .iso at depth 8+", () => {
+  const { root, proj } = makeTempProject("cleanshell-v071");
+  try {
+    // 1. Typo / missing --shell-dir MUST FAIL (never false PASS)
+    const rMissing = runCli(["verify", "--project", proj, "--lane", "headless", "--shell-dir", path.join(proj, "does-not-exist")]);
+    assert.equal(rMissing.status, 1, `Missing --shell-dir must FAIL, got ${rMissing.status}\n${rMissing.stdout}`);
+
+    // 2. .iso at depth 8 MUST FAIL (no depth-6 cap)
+    const deepDir = path.join(proj, "shell", "a", "b", "c", "d", "e", "f", "g", "h");
+    fs.mkdirSync(deepDir, { recursive: true });
+    fs.writeFileSync(path.join(deepDir, "hidden.iso"), "fake-iso");
+    const rDeep = runCli(["verify", "--project", proj, "--lane", "headless", "--shell-dir", path.join(proj, "shell")]);
+    assert.equal(rDeep.status, 1, `Deep depth-8 .iso must FAIL, got ${rDeep.status}\n${rDeep.stdout}`);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v0.7.1: dashboard HTML escapes </script > XSS and preserves $& via replace callback", () => {
+  const { root, proj } = makeTempProject("xsscheck");
+  try {
+    const planPath = path.join(proj, "port-plan.json");
+    const plan = JSON.parse(fs.readFileSync(planPath, "utf8"));
+    plan.game_title = "Evil </script ><img src=x onerror=alert(1)> $& Title";
+    fs.writeFileSync(planPath, JSON.stringify(plan, null, 2));
+
+    const outHtml = path.join(proj, "xss-dash.html");
+    const rep = runCli(["report", "--project", proj, "--out", outHtml]);
+    assert.equal(rep.status, 0);
+    const html = fs.readFileSync(outHtml, "utf8");
+    assert.equal(html.includes("</script >"), false, "Raw </script > must be escaped as \\u003c");
+    assert.equal(html.includes("\\u003c/script \\u003e"), true, "Expected \\u003c/script \\u003e escaping");
+    assert.equal(html.includes("/*__PORTIFY_DATA__*/null"), false, "$& must not re-insert placeholder token");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v0.7.1: LICENSE exists and Kotlin templates enforce count==0 save protection + loopback token", () => {
+  const repoRoot = path.resolve(__dirname, "..");
+  assert.equal(fs.existsSync(path.join(repoRoot, "LICENSE")), true);
+  const importer = fs.readFileSync(path.join(repoRoot, "templates/shells/godot4-decoupled/SafPackImporter.kt"), "utf8");
+  assert.match(importer, /if\s*\(\s*count\s*==\s*0\s*\)/);
+  assert.match(importer, /PRESERVED_SAVE_DIRS/);
+  const server = fs.readFileSync(path.join(repoRoot, "templates/shells/rpgmv-webview/LoopbackVfsServer.kt"), "utf8");
+  assert.match(server, /SecureRandom/);
+  assert.match(server, /403 Forbidden/);
 });

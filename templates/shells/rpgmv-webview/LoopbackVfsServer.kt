@@ -9,23 +9,29 @@ import java.io.RandomAccessFile
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.security.SecureRandom
 import java.util.concurrent.Executors
 
 /**
  * Minimal loopback VFS HTTP server for RPG Maker MV/MZ Android WebView shells.
+ * - Requires a per-launch 128-bit random path token (`/<authToken>/...`) so other apps on the phone
+ *   cannot read game files from 127.0.0.1:<port>.
  * - Uses RFC 3986 Uri.decode (preserves '+' in plugin filenames like QM+CollisionMap.js).
  * - Implements HTTP 206 Partial Content byte ranges for <video> .mp4 cutscenes.
  * - Swallows IOException / ConnectionResetException on worker threads when Chromium aborts streams.
- * - Enforces canonical path containment (blocks ../ traversal) and case-insensitive lookup.
+ * - Enforces canonical path containment (blocks ../ traversal & prefix collisions) and case-insensitive lookup.
  */
 class LoopbackVfsServer(private val gameRoot: File) {
     private val pool = Executors.newCachedThreadPool()
     private val canonicalRoot = gameRoot.canonicalFile
+    private val canonicalPrefix = canonicalRoot.path + File.separator
     private val lowercaseIndex = HashMap<String, File>()
     private var serverSocket: ServerSocket? = null
     @Volatile private var running = false
 
+    val authToken: String = ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
     val port: Int get() = serverSocket?.localPort ?: 0
+    val baseUrl: String get() = "http://127.0.0.1:$port/$authToken/"
 
     fun start() {
         buildLowercaseIndex(canonicalRoot, "")
@@ -61,7 +67,7 @@ class LoopbackVfsServer(private val gameRoot: File) {
         val cleanPath = Uri.decode(rawPath.substringBefore('?')).trimStart('/').replace('\\', '/')
         if (cleanPath.contains("..")) return null
         val direct = File(canonicalRoot, cleanPath.ifEmpty { "index.html" }).canonicalFile
-        if (!direct.path.startsWith(canonicalRoot.path)) return null
+        if (!direct.path.startsWith(canonicalPrefix)) return null
         if (direct.isFile) return direct
         return lowercaseIndex[cleanPath.lowercase()]
     }
@@ -84,8 +90,16 @@ class LoopbackVfsServer(private val gameRoot: File) {
                     }
                 }
 
-                val target = resolveFile(rawPath)
                 val out = s.getOutputStream()
+                val tokenPrefix = "/$authToken/"
+                if (!rawPath.startsWith(tokenPrefix)) {
+                    out.write("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n".toByteArray())
+                    out.flush()
+                    return
+                }
+                val relPath = rawPath.removePrefix(tokenPrefix)
+
+                val target = resolveFile(relPath)
                 if (target == null || !target.isFile) {
                     out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".toByteArray())
                     out.flush()
@@ -122,9 +136,9 @@ class LoopbackVfsServer(private val gameRoot: File) {
         }
     }
 
-    private fun streamFileRange(file: File, offset: Long, length: Long, out: java.io.OutputStream) {
+    private fun streamFileRange(file: File, start: Long, length: Long, out: java.io.OutputStream) {
         RandomAccessFile(file, "r").use { raf ->
-            raf.seek(offset)
+            raf.seek(start)
             val buf = ByteArray(16384)
             var remaining = length
             while (remaining > 0) {
@@ -137,17 +151,19 @@ class LoopbackVfsServer(private val gameRoot: File) {
     }
 
     private fun guessMime(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
-        "html" -> "text/html; charset=utf-8"
-        "js" -> "application/javascript; charset=utf-8"
-        "json" -> "application/json; charset=utf-8"
+        "html", "htm" -> "text/html; charset=utf-8"
+        "js", "mjs" -> "application/javascript; charset=utf-8"
         "css" -> "text/css; charset=utf-8"
+        "json" -> "application/json; charset=utf-8"
         "png" -> "image/png"
         "jpg", "jpeg" -> "image/jpeg"
-        "ogg", "rpgmvo" -> "audio/ogg"
+        "webp" -> "image/webp"
+        "ogg" -> "audio/ogg"
         "m4a" -> "audio/mp4"
         "mp4" -> "video/mp4"
         "webm" -> "video/webm"
-        "woff", "woff2", "ttf" -> "application/octet-stream"
+        "woff", "woff2" -> "font/woff2"
+        "ttf" -> "font/ttf"
         else -> "application/octet-stream"
     }
 }
