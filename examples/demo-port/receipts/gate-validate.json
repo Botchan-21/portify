@@ -1,32 +1,38 @@
 {
   "schema_version": "1.0",
-  "portify_version": "0.7.1",
-  "repo_commit": "2f764e2",
-  "repo_dirty": true,
+  "portify_version": "1.0.0",
+  "repo_commit": "37c8007",
+  "repo_dirty": false,
   "command": "validate",
   "lane": "static",
-  "timestamp": "2026-12-16T11:58:18.406Z",
+  "timestamp": "2026-12-16T12:58:30.204Z",
   "result": "PASSED",
   "passed": true,
   "required_checks": [
     "schema.port-plan",
-    "schema.port-profile"
+    "schema.port-profile",
+    "schema.controls"
   ],
   "checks": [
     {
       "id": "schema.port-plan",
       "status": "pass",
-      "message": "port-plan.json valid"
+      "message": "port-plan.json valid (JSON Schema + cross-field target rules)"
     },
     {
       "id": "schema.port-profile",
       "status": "pass",
-      "message": "port-profile.json valid"
+      "message": "port-profile.json valid (JSON Schema + game_id match)"
     },
     {
       "id": "schema.controls",
       "status": "pass",
-      "message": "controls.json valid (all targets >= 48dp, all actions declared)"
+      "message": "controls.json valid (JSON Schema, all targets >= 48dp, all actions declared)"
+    },
+    {
+      "id": "controls.hook-verification",
+      "status": "pass",
+      "message": "All control states have verified runtime hooks (hook_verified=true)"
     }
   ],
   "artifacts": [
@@ -34,5 +40,5 @@
     "port-profile.json",
     "controls.json"
   ],
-  "digest_sha256": "6175397bdc6270624c98fe0d8b409d35080820ea73033d00dcf411e0a905709b"
+  "digest_sha256": "1c1b72de909a694e2b78fbc8e0ae70050f4f782473b7ea7f77b3a9dcd07d5d73"
 }

@@ -7,16 +7,7 @@
   "properties": {
     "schema_version": { "type": "string", "const": "1.0" },
     "game_id": { "type": "string", "minLength": 1 },
-    "default_crop": {
-      "type": "object",
-      "description": "Content area excluding status bar, pillarbox/letterbox, and touch overlay.",
-      "properties": {
-        "x": { "type": "integer", "minimum": 0 },
-        "y": { "type": "integer", "minimum": 0 },
-        "w": { "type": "integer", "minimum": 1 },
-        "h": { "type": "integer", "minimum": 1 }
-      }
-    },
+    "default_crop": { "$ref": "#/$defs/cropRect" },
     "checkpoints": {
       "type": "array",
       "minItems": 1,
@@ -33,18 +24,13 @@
           "dominant_review_threshold": { "type": "number", "minimum": 0.5, "maximum": 1.0, "default": 0.88 },
           "min_entropy": { "type": "number", "minimum": 0, "default": 0.35 },
           "review_entropy": { "type": "number", "minimum": 0, "default": 1.0 },
-          "crop": {
-            "type": "object",
-            "properties": {
-              "x": { "type": "integer", "minimum": 0 },
-              "y": { "type": "integer", "minimum": 0 },
-              "w": { "type": "integer", "minimum": 1 },
-              "h": { "type": "integer", "minimum": 1 }
-            }
-          },
+          "crop": { "$ref": "#/$defs/cropRect" },
+          "ref_crop": { "$ref": "#/$defs/cropRect" },
+          "port_crop": { "$ref": "#/$defs/cropRect" },
+          "auto_crop_bars": { "type": "boolean", "default": false },
           "masks": {
             "type": "array",
-            "description": "Rectangles ignored during parity (e.g. clock, FPS counter, RNG particles).",
+            "description": "Rectangles ignored during parity (in reference-frame coordinates after crop/resample).",
             "items": {
               "type": "object",
               "required": ["x", "y", "w", "h"],
@@ -58,6 +44,18 @@
             }
           }
         }
+      }
+    }
+  },
+  "$defs": {
+    "cropRect": {
+      "type": "object",
+      "description": "Content area excluding status bar, pillarbox/letterbox, and touch overlay.",
+      "properties": {
+        "x": { "type": "integer", "minimum": 0 },
+        "y": { "type": "integer", "minimum": 0 },
+        "w": { "type": "integer", "minimum": 1 },
+        "h": { "type": "integer", "minimum": 1 }
       }
     }
   }

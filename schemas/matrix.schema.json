@@ -2,13 +2,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://portify.dev/schemas/matrix.schema.json",
   "title": "Portify 8-Gate Verification Matrix",
-  "description": "Independent verification gates. PLAYABLE_OK requires every applicable gate to pass AND explicit human_signoff.",
+  "description": "Independent verification gates bound to commit & APK digests. PLAYABLE_OK requires every applicable gate to pass, remain non-stale, AND have explicit human_signoff.",
   "type": "object",
   "required": ["schema_version", "game_id", "gates", "human_signoff", "playable_ok"],
   "properties": {
     "schema_version": { "type": "string", "const": "1.0" },
     "game_id": { "type": "string", "minLength": 1 },
     "updated_at": { "type": "string", "format": "date-time" },
+    "repo_commit": { "type": "string" },
+    "apk_sha256": { "type": ["string", "null"] },
     "gates": {
       "type": "object",
       "required": ["BOOT", "VISUAL", "INPUT", "AUDIO", "VIDEO", "LIFECYCLE", "PARITY", "SOAK"],
@@ -30,12 +32,14 @@
         "approved": { "type": "boolean" },
         "reviewer": { "type": "string" },
         "date": { "type": "string" },
-        "notes": { "type": "string" }
+        "notes": { "type": "string" },
+        "repo_commit": { "type": "string" },
+        "apk_sha256": { "type": ["string", "null"] }
       }
     },
     "playable_ok": {
       "type": "boolean",
-      "description": "True ONLY when all non-N/A gates are 'pass' AND human_signoff.approved === true."
+      "description": "True ONLY when all non-N/A gates are 'pass', non-stale against current commit/APK, AND human_signoff.approved === true."
     }
   },
   "$defs": {
@@ -45,8 +49,10 @@
       "properties": {
         "status": { "enum": ["pass", "fail", "not_run", "not_applicable"] },
         "reason": { "type": "string" },
-        "receipt": { "type": "string" },
-        "updated_at": { "type": "string" }
+        "receipt": { "type": ["string", "null"] },
+        "updated_at": { "type": ["string", "null"] },
+        "repo_commit": { "type": ["string", "null"] },
+        "apk_sha256": { "type": ["string", "null"] }
       }
     }
   }

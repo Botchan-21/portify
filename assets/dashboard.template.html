@@ -32,7 +32,10 @@
   .tab-panel.active { display: block; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; }
   .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
-  .card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .card.clickable { cursor: pointer; transition: border-color 0.14s ease, transform 0.1s ease; }
+  .card.clickable:hover { border-color: var(--accent); }
+  .card.selected { border-color: var(--ok); box-shadow: 0 0 0 1px var(--ok); }
+  .card.inspected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
   .card h3 { margin: 0 0 8px; font-size: 15px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .muted { color: var(--muted); font-size: 13px; }
   button, select, input[type="number"] { background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font-size: 13px; cursor: pointer; }
@@ -46,6 +49,7 @@
   .safe-area { position: absolute; border: 1.5px dashed rgba(88, 166, 255, 0.55); pointer-events: none; }
   .notch { position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 18px; height: 96px; background: #000; border-radius: 0 12px 12px 0; border: 1px solid #30363d; pointer-events: none; z-index: 20; }
   .ctrl-node { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #fff; border: 2px solid rgba(255,255,255,0.75); background: rgba(88,166,255,0.32); cursor: grab; user-select: none; touch-action: none; z-index: 10; }
+  .ctrl-node.dragging { cursor: grabbing; }
   .ctrl-node.circle { border-radius: 50%; }
   .ctrl-node.rect { border-radius: 10px; }
   .ctrl-node.zone { border-style: dashed; background: rgba(188,140,255,0.16); border-color: rgba(188,140,255,0.75); }
@@ -91,8 +95,9 @@
         <div id="gfx-details" class="muted"></div>
       </div>
     </div>
-    <h2 style="font-size:15px; margin:12px 0 8px;">Porting Path Explorer (Click a Path to Inspect)</h2>
+    <h2 style="font-size:15px; margin:12px 0 8px;">Porting Path Explorer (Click Any Path Card to Inspect &amp; Compare)</h2>
     <div id="paths-grid" class="grid"></div>
+    <div id="path-inspector" class="card" style="margin-top:14px;"></div>
     <div class="card" style="margin-top:14px;">
       <h3>Gated Milestones</h3>
       <table id="milestones-table">
@@ -166,7 +171,7 @@
       </div>
       <div class="card" style="min-width:280px; flex:1;">
         <h3>Selected Control Inspector</h3>
-        <div id="ctrl-inspector" class="muted">Click any control on the device preview to adjust size or coordinates (in dp relative to safe area).</div>
+        <div id="ctrl-inspector" class="muted">Click any control on the device preview to drag or adjust width/height/coordinates (in dp relative to safe area).</div>
         <hr style="border:0; border-top:1px solid var(--border); margin:12px 0;" />
         <h3>Active Pointer Events</h3>
         <div id="pointer-log" class="muted">Switch to Multi-Touch Test mode and tap/drag controls (works on mobile touchscreen too).</div>
@@ -178,7 +183,7 @@
   <section id="tab-testing" class="tab-panel">
     <div class="card" style="margin-bottom:14px;">
       <h3>8-Gate Verification Matrix <span id="playable-badge" class="badge warn">NOT PLAYABLE YET</span></h3>
-      <div class="muted" style="margin-bottom:8px;">Gates are independent (not a linear ladder). <code>PLAYABLE_OK</code> requires every applicable gate to <strong>PASS</strong> plus explicit <strong>human playtest signoff</strong>.</div>
+      <div class="muted" style="margin-bottom:8px;">Gates are independent (not a linear ladder). <code>PLAYABLE_OK</code> requires every applicable gate to <strong>PASS</strong> plus explicit <strong>human playtest signoff</strong> (bound to non-stale commit &amp; APK digest).</div>
       <div id="matrix-grid" class="grid" style="grid-template-columns:repeat(auto-fit, minmax(170px, 1fr));"></div>
       <div id="signoff-status" class="muted" style="margin-top:8px;"></div>
     </div>
@@ -200,23 +205,23 @@
       <div class="card">
         <h3>Five Verification Lanes</h3>
         <ul class="muted" style="padding-left:18px; margin:0;">
-          <li><strong>headless:</strong> Schemas, 16 KB ELF/APK alignment, hardcoded <code>4096</code> scan, clean-shell asset check</li>
-          <li><strong>adb:</strong> Real Android device install, <code>logcat</code>, <code>gfxinfo</code>, <code>screencap</code>, Airtest</li>
-          <li><strong>avd:</strong> Multi-aspect emulator matrix &amp; 16 KB AVD images (Maestro/CI)</li>
-          <li><strong>pc:</strong> Native Windows/Linux launch, focus/alt-tab, Mouse+KB &amp; gamepad</li>
-          <li><strong>parity:</strong> Deterministic replay + OpenCV/SSIM visual diff vs reference</li>
+          <li><strong>headless:</strong> Authoritative JSON Schemas, pure-Node ELF64/ZIP64 16 KB/TEXTREL/statx checks, clean-shell hygiene</li>
+          <li><strong>adb:</strong> Multi-process Android device install, <code>logcat</code>, <code>PortifyHealth</code>, <code>screencap</code>, &amp; <code>--torture</code> automation</li>
+          <li><strong>avd:</strong> 16 KB Android Emulator verification, aspect matrix, &amp; automated lifecycle stress</li>
+          <li><strong>pc:</strong> Native Windows/Linux/macOS binary architecture, library dependency, &amp; headless health smoke runner</li>
+          <li><strong>parity:</strong> Aspect-normalized resampled 16x9 block-grid SSIM visual diff vs reference hardware/emulator</li>
         </ul>
       </div>
-      <div class="card checklist">
-        <h3>Mandatory 8-Point Pre-Release Torture Checklist</h3>
-        <label><input type="checkbox" /> Lock &amp; unlock screen 20 consecutive times</label>
-        <label><input type="checkbox" /> Switch apps during loading and while saving</label>
-        <label><input type="checkbox" /> Incoming call / notification during active gameplay</label>
-        <label><input type="checkbox" /> Hot-plug &amp; unplug Bluetooth gamepad and headset</label>
-        <label><input type="checkbox" /> Enable Developer Option "Don't keep activities"</label>
-        <label><input type="checkbox" /> Kill process via <code>adb shell am kill</code> and verify save</label>
-        <label><input type="checkbox" /> Play 30 minutes continuously logging FPS &amp; thermal state</label>
-        <label><input type="checkbox" /> Verify on Adreno, Mali, and a 16 KB page-size device/emulator</label>
+      <div class="card checklist" id="torture-checklist">
+        <h3>Mandatory 8-Point Pre-Release Torture Checklist <span id="torture-count" class="badge warn">0/8 Verified</span></h3>
+        <label><input type="checkbox" data-torture="0" /> Lock &amp; unlock screen 20 consecutive times</label>
+        <label><input type="checkbox" data-torture="1" /> Switch apps during loading and while saving</label>
+        <label><input type="checkbox" data-torture="2" /> Incoming call / notification during active gameplay</label>
+        <label><input type="checkbox" data-torture="3" /> Hot-plug &amp; unplug Bluetooth gamepad and headset</label>
+        <label><input type="checkbox" data-torture="4" /> Enable Developer Option "Don't keep activities"</label>
+        <label><input type="checkbox" data-torture="5" /> Kill process via <code>adb shell am kill</code> and verify save</label>
+        <label><input type="checkbox" data-torture="6" /> Play 30 minutes continuously logging FPS &amp; thermal state</label>
+        <label><input type="checkbox" data-torture="7" /> Verify on Adreno, Mali, and a 16 KB page-size device/emulator</label>
       </div>
     </div>
     <h2 style="font-size:15px; margin:12px 0 8px;">Cryptographic Gate Receipts</h2>
@@ -228,19 +233,63 @@
 const PORTIFY_DATA = /*__PORTIFY_DATA__*/null;
 
 const ALL_PATHS = [
-  { path: "static-recomp", label: "Static Recompilation", desc: "AOT binary-to-C++ translation + split-ABI dlopen runtime + TOML function maps." },
-  { path: "decomp-reimpl", label: "Decomp / Native Reimpl", desc: "Matching/non-matching decomp or clean-room C++/Rust engine with decoupled assets." },
-  { path: "engine-runtime-swap", label: "Engine Runtime Swap", desc: "Target-native Godot/Unity/RPG Maker shell + PC SDK stubs + atomic SAF ZIP importer." },
-  { path: "engine-rebuild", label: "Engine Rebuild", desc: "Rebuild or migrate owned source & assets onto a modern cross-platform engine." },
-  { path: "embedded-emulator", label: "Embedded Emulator", desc: "Curated emulator/libretro wrapper with per-game profile & custom touch overlay." },
-  { path: "pivot-delta", label: "Pivot Delta (Chained)", desc: "Pivot from an audited port-profile.json (e.g. Console->PC->Android or Mobile->PC)." }
+  {
+    path: "static-recomp",
+    label: "Static Recompilation",
+    desc: "AOT binary-to-C++ translation + split-ABI dlopen runtime + TOML function maps.",
+    when: "Console ELF/XEX/ROM binaries (N64, PSP, PS2, Xbox 360) with an active static recompiler.",
+    toolchain: "N64Recomp / PS2Recomp / XenonRecomp + NDK r28+ Clang (-O2/PGO) + SDL3 Vulkan + portify_pal.h",
+    tradeoffs: "Near-native arm64 speed & custom Vulkan enhancements; high upfront effort for microcode/HLE guest structs."
+  },
+  {
+    path: "decomp-reimpl",
+    label: "Decomp / Native Reimpl",
+    desc: "Matching/non-matching decomp or clean-room C++/Rust engine with decoupled assets.",
+    when: "Source/decompilation available or clean-room archive/script format reimplementation (e.g. classic VNs, DevilutionX, OpenMW).",
+    toolchain: "CMake + NDK r28+ / Rust cargo-ndk + SDL3 PAL + decoupled VFS (.o2r / SAF archive)",
+    tradeoffs: "Maximum long-term portability across PC & Android; requires complete engine/format fidelity."
+  },
+  {
+    path: "engine-runtime-swap",
+    label: "Engine Runtime Swap",
+    desc: "Target-native Godot/Unity Mono/RPG Maker shell + PC SDK stubs + atomic SAF ZIP importer.",
+    when: "PC games on portable runtimes (Godot 3/4, Unity Mono, RPG Maker VX Ace/MV/MZ, Love2D, XNA/FNA). Note: Unity IL2CPP cannot use dnlib CIL patching.",
+    toolchain: "Starter shells (godot4-decoupled, rpgmv-webview VirtualHttpsVfsIntercept, mkxpz-rgss3) + StubPatcher",
+    tradeoffs: "Fastest path to 100% logic parity without source code; blocked if runtime is AOT-locked (IL2CPP) or DX11 compute-only."
+  },
+  {
+    path: "engine-rebuild",
+    label: "Engine Rebuild",
+    desc: "Rebuild or migrate owned source & assets onto a modern cross-platform engine.",
+    when: "Owned IP or open-source titles trapped on obsolete 32-bit/Flash/DX8 engines.",
+    toolchain: "Target cross-platform engine (Godot 4, SDL3, Unity 6) + deterministic simulation replay harness",
+    tradeoffs: "Cleanest modern architecture & 16 KB compliance; highest risk of subtle gameplay feel drift without replay tests."
+  },
+  {
+    path: "embedded-emulator",
+    label: "Embedded Emulator",
+    desc: "Curated emulator/libretro wrapper with per-game profile & custom touch overlay.",
+    when: "Binary-only titles where static-recomp or engine-runtime-swap is infeasible (e.g. Unity <2017.4 under strict arm64+16KB rules).",
+    toolchain: "16 KB-aligned libretro/standalone core + pre-warmed shader cache + controls.json manual switcher",
+    tradeoffs: "Lowest engineering risk & highest compatibility; higher CPU/thermal draw and restricted deep UI customization."
+  },
+  {
+    path: "pivot-delta",
+    label: "Pivot Delta (Chained)",
+    desc: "Pivot from an audited port-profile.json (e.g. Console->PC->Android or Mobile->PC).",
+    when: "A verified port already exists with audited layer portability and baseline commit evidence.",
+    toolchain: "portify pivot delta analyzer + shared controls.json desktop_bindings/touch states",
+    tradeoffs: "Reuses 100% of verified agnostic simulation/audio layers; requires non-stale evidence & target assumption audit."
+  }
 ];
 
 const state = {
   data: PORTIFY_DATA || { plan: null, profile: null, controls: null, receipts: [] },
+  inspectedPath: null,
   selectedState: null,
   selectedCtrlId: null,
   activePointers: new Map(),
+  ctrlNodes: new Map(),
 };
 
 document.getElementById("btn-theme").onclick = () => {
@@ -254,6 +303,7 @@ document.querySelectorAll(".tab-btn").forEach((btn) => {
     document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
     btn.classList.add("active");
     document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+    if (btn.dataset.tab === "simulator") rebuildSimulatorNodes();
   };
 });
 
@@ -266,17 +316,46 @@ function renderHeader() {
   if (!plan) return;
   document.getElementById("hdr-game").textContent = plan.game_title || plan.game_id;
   document.getElementById("hdr-route").textContent = `${plan.source_platform} -> ${plan.target_platform} (${plan.selected_path})`;
-  document.getElementById("hdr-meta").textContent = `portify v${state.data.portify_version || "0.1.0"} • Generated ${state.data.generated_at || ""}`;
+  document.getElementById("hdr-meta").textContent = `portify v${state.data.portify_version || "1.0.0"} • Generated ${state.data.generated_at || ""}`;
+}
+
+function renderPathInspector(altMap) {
+  const plan = state.data.plan;
+  const box = document.getElementById("path-inspector");
+  if (!box) return;
+  const targetPath = state.inspectedPath || plan?.selected_path || ALL_PATHS[0].path;
+  const meta = ALL_PATHS.find((x) => x.path === targetPath) || ALL_PATHS[0];
+  const alt = altMap.get(meta.path);
+  const isSel = plan && meta.path === plan.selected_path;
+  const feas = isSel ? "selected" : (alt?.feasibility || "unassessed");
+  const badgeCls = isSel ? "ok" : feas === "infeasible" ? "err" : feas === "viable" || feas === "recommended" ? "accent" : "warn";
+
+  box.innerHTML = `
+    <h3>Inspecting Path: ${esc(meta.label)} (<code>${esc(meta.path)}</code>)
+      <span class="badge ${badgeCls}">${isSel ? "ACTIVE SELECTED PATH" : esc(feas.toUpperCase())}</span>
+    </h3>
+    <div class="muted" style="margin-bottom:8px;">${esc(alt?.summary || meta.desc)}</div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:10px; font-size:13px;">
+      <div><strong>When to Choose:</strong><div class="muted">${esc(meta.when)}</div></div>
+      <div><strong>Reference Toolchain:</strong><div class="muted"><code>${esc(meta.toolchain)}</code></div></div>
+      <div><strong>Engineering Trade-offs:</strong><div class="muted">${esc(meta.tradeoffs)}</div></div>
+    </div>
+    ${alt?.effort ? `<div class="muted" style="margin-top:8px;"><strong>Estimated Effort:</strong> <code>${esc(alt.effort)}</code></div>` : ""}
+    ${alt?.blockers?.length ? `<div class="warn-box"><strong>Recorded Blockers:</strong> ${esc(alt.blockers.join(" • "))}</div>` : ""}
+    ${alt?.steps?.length ? `<div class="steps-flow" style="margin-top:10px;">${alt.steps.map((s, idx) => `<span class="step-chip">${idx + 1}. ${esc(s)}</span>`).join("")}</div>` : ""}
+  `;
 }
 
 function renderPaths() {
   const plan = state.data.plan;
   if (!plan) return;
+  if (!state.inspectedPath) state.inspectedPath = plan.selected_path;
+
   document.getElementById("pkg-mode-badge").textContent = plan.packaging.mode;
   document.getElementById("pkg-details").innerHTML = `
     <div><strong>Distribution:</strong> <code>${esc(plan.packaging.distribution)}</code></div>
     <div><strong>Package Name:</strong> <code>${esc(plan.packaging.package_name || "TBD")}</code></div>
-    <div><strong>16 KB Page Size:</strong> ${plan.packaging.page_size_16kb ? '<span class="badge ok">Enforced</span>' : '<span class="badge warn">Not Set</span>'}</div>
+    <div><strong>16 KB Page Size:</strong> ${plan.packaging.page_size_16kb ? '<span class="badge ok">Enforced</span>' : '<span class="badge warn">Relaxed / Off</span>'}</div>
     <div><strong>Cooker Location:</strong> <code>${esc(plan.packaging.cooker_location || "pc-build-time")}</code></div>
     <div><strong>Offline by Design:</strong> ${plan.packaging.offline_by_design ? "Yes (INTERNET stripped)" : "No"}</div>
   `;
@@ -292,19 +371,34 @@ function renderPaths() {
   grid.innerHTML = "";
   for (const item of ALL_PATHS) {
     const isSel = item.path === plan.selected_path;
+    const isInsp = item.path === state.inspectedPath;
     const alt = altMap.get(item.path);
     const feas = isSel ? "recommended" : (alt?.feasibility || "unassessed");
     const badgeCls = isSel ? "ok" : feas === "infeasible" ? "err" : feas === "viable" ? "accent" : "warn";
     const card = document.createElement("div");
-    card.className = "card" + (isSel ? " selected" : "");
+    card.className = "card clickable" + (isSel ? " selected" : "") + (isInsp ? " inspected" : "");
+    card.setAttribute("role", "button");
+    card.setAttribute("tabindex", "0");
     card.innerHTML = `
       <h3>${esc(item.label)} <span class="badge ${badgeCls}">${isSel ? "SELECTED" : esc(feas)}</span></h3>
       <div class="muted">${esc(alt?.summary || item.desc)}</div>
       ${alt?.blockers?.length ? `<div class="muted" style="margin-top:6px; color:var(--err);">Blockers: ${esc(alt.blockers.join("; "))}</div>` : ""}
       ${alt?.steps?.length ? `<div class="steps-flow">${alt.steps.map((s) => `<span class="step-chip">${esc(s)}</span>`).join("")}</div>` : ""}
     `;
+    const selectCard = () => {
+      state.inspectedPath = item.path;
+      renderPaths();
+    };
+    card.onclick = selectCard;
+    card.onkeydown = (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        selectCard();
+      }
+    };
     grid.appendChild(card);
   }
+  renderPathInspector(altMap);
 
   const tbody = document.querySelector("#milestones-table tbody");
   tbody.innerHTML = (plan.milestones || []).map((m) => {
@@ -357,44 +451,57 @@ function renderProfile() {
 
 function getDeviceSpec() {
   const [w, h] = document.getElementById("sim-device").value.split("x").map(Number);
-  const scale = Math.min(1, (window.innerWidth - 70) / w);
+  const availW = Math.max(320, (window.innerWidth || 960) - 70);
+  const scale = Math.min(1, availW / w);
   const insetL = 24, insetR = 16, insetT = 12, insetB = 16;
   return { w, h, scale, insetL, insetR, insetT, insetB };
+}
+
+/**
+ * Canonical control dimension & safe-area anchor solver.
+ * Uses nullish coalescing (`??`) — NEVER `||` — so `size: 0` or `width: 0` is preserved and caught as `< 48dp`!
+ */
+function resolveControlDimensions(ctrl) {
+  const cw = ctrl.width ?? ctrl.size ?? 64;
+  const ch = ctrl.height ?? ctrl.size ?? 64;
+  return { cw: Number(cw), ch: Number(ch) };
 }
 
 function computeControlRect(ctrl, spec) {
   const sw = spec.w - spec.insetL - spec.insetR;
   const sh = spec.h - spec.insetT - spec.insetB;
-  if (ctrl.anchor === "full-screen") return { x: spec.insetL, y: spec.insetT, w: sw, h: sh, isZone: true };
-  if (ctrl.anchor === "right-half") return { x: spec.insetL + sw / 2, y: spec.insetT, w: sw / 2, h: sh, isZone: true };
-  if (ctrl.anchor === "left-half") return { x: spec.insetL, y: spec.insetT, w: sw / 2, h: sh, isZone: true };
+  const isRegionAnchor = ctrl.anchor === "full-screen" || ctrl.anchor === "right-half" || ctrl.anchor === "left-half";
+  const isZoneType = ctrl.type === "drag-zone" || ctrl.type === "direct-touch";
 
-  const cw = ctrl.width || ctrl.size || 64;
-  const ch = ctrl.height || ctrl.size || 64;
-  const ox = ctrl.x ?? 80;
-  const oy = ctrl.y ?? 80;
-  let cx = spec.insetL + ox, cy = spec.insetT + oy;
+  if (ctrl.anchor === "full-screen") return { x: spec.insetL, y: spec.insetT, w: sw, h: sh, isZone: true, movable: false };
+  if (ctrl.anchor === "right-half") return { x: spec.insetL + sw / 2, y: spec.insetT, w: sw / 2, h: sh, isZone: true, movable: false };
+  if (ctrl.anchor === "left-half") return { x: spec.insetL, y: spec.insetT, w: sw / 2, h: sh, isZone: true, movable: false };
+
+  const { cw, ch } = resolveControlDimensions(ctrl);
+  const ox = ctrl.x ?? (ctrl.anchor === "center" ? 0 : 80);
+  const oy = ctrl.y ?? (ctrl.anchor === "center" ? 0 : 80);
+  let cx = spec.insetL + ox;
+  let cy = spec.insetT + oy;
   if (ctrl.anchor === "bottom-left") { cx = spec.insetL + ox; cy = spec.h - spec.insetB - oy; }
-  if (ctrl.anchor === "bottom-right") { cx = spec.w - spec.insetR - ox; cy = spec.h - spec.insetB - oy; }
-  if (ctrl.anchor === "top-left") { cx = spec.insetL + ox; cy = spec.insetT + oy; }
-  if (ctrl.anchor === "top-right") { cx = spec.w - spec.insetR - ox; cy = spec.insetT + oy; }
-  if (ctrl.anchor === "center") { cx = spec.w / 2 + (ctrl.x || 0); cy = spec.h / 2 + (ctrl.y || 0); }
-  return { x: cx - cw / 2, y: cy - ch / 2, w: cw, h: ch, isZone: false };
+  else if (ctrl.anchor === "bottom-right") { cx = spec.w - spec.insetR - ox; cy = spec.h - spec.insetB - oy; }
+  else if (ctrl.anchor === "top-left") { cx = spec.insetL + ox; cy = spec.insetT + oy; }
+  else if (ctrl.anchor === "top-right") { cx = spec.w - spec.insetR - ox; cy = spec.insetT + oy; }
+  else if (ctrl.anchor === "center") { cx = spec.insetL + sw / 2 + ox; cy = spec.insetT + sh / 2 + oy; }
+
+  return { x: cx - cw / 2, y: cy - ch / 2, w: cw, h: ch, isZone: isZoneType || isRegionAnchor, movable: true };
 }
 
-function renderSimulator() {
+/**
+ * Update positions, dimensions, and warnings IN-PLACE without removing DOM elements!
+ * Keeping `.ctrl-node` elements alive in the DOM preserves `setPointerCapture()` throughout continuous drags.
+ */
+function syncSimulatorLayout() {
   const ctrlsData = state.data.controls;
-  if (!ctrlsData || !ctrlsData.states) return;
-  const sel = document.getElementById("sim-state");
-  const stateNames = Object.keys(ctrlsData.states);
-  if (!state.selectedState || !ctrlsData.states[state.selectedState]) {
-    state.selectedState = stateNames[0];
-  }
-  if (sel.options.length !== stateNames.length) {
-    sel.innerHTML = stateNames.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
-  }
-  sel.value = state.selectedState;
+  if (!ctrlsData || !ctrlsData.states || !state.selectedState) return;
+  const stDef = ctrlsData.states[state.selectedState];
+  if (!stDef) return;
 
+  const minDp = ctrlsData.runtime_rules?.min_touch_target_dp ?? 48;
   const spec = getDeviceSpec();
   const frame = document.getElementById("device-frame");
   frame.style.width = Math.round(spec.w * spec.scale) + "px";
@@ -406,22 +513,21 @@ function renderSimulator() {
   safe.style.width = Math.round((spec.w - spec.insetL - spec.insetR) * spec.scale) + "px";
   safe.style.height = Math.round((spec.h - spec.insetT - spec.insetB) * spec.scale) + "px";
 
-  frame.querySelectorAll(".ctrl-node").forEach((n) => n.remove());
-
-  const stDef = ctrlsData.states[state.selectedState];
-  const warnings = [];
-  const rects = [];
-
   document.getElementById("sim-state-meta").innerHTML = `
     Hook: <span class="badge ${stDef.hook_verified ? "ok" : "warn"}">${stDef.hook_verified ? "Verified" : "Unverified"} (${esc(stDef.hook_symbol || "none")})</span>
     • Canvas Tap: <span class="badge">${stDef.canvas_touch_enabled ? "Enabled (Direct Touch)" : "Disabled (Overlay Only)"}</span>
   `;
 
+  const warnings = [];
+  const rects = [];
+
   for (const ctrl of stDef.controls || []) {
     const r = computeControlRect(ctrl, spec);
     const ctrlWarns = [];
     if (!r.isZone) {
-      if (Math.min(r.w, r.h) < 48) ctrlWarns.push(`${ctrl.id}: size ${Math.round(Math.min(r.w, r.h))}dp < 48dp minimum`);
+      if (Math.min(r.w, r.h) < minDp) {
+        ctrlWarns.push(`${ctrl.id}: size ${Math.round(Math.min(r.w, r.h))}dp < ${minDp}dp minimum`);
+      }
       if (r.x < spec.insetL || r.y < spec.insetT || r.x + r.w > spec.w - spec.insetR || r.y + r.h > spec.h - spec.insetB) {
         ctrlWarns.push(`${ctrl.id}: extends outside safe area`);
       }
@@ -434,19 +540,52 @@ function renderSimulator() {
     warnings.push(...ctrlWarns);
     rects.push({ id: ctrl.id, r });
 
+    const el = state.ctrlNodes.get(ctrl.id);
+    if (el) {
+      el.classList.toggle("has-warn", ctrlWarns.length > 0);
+      el.classList.toggle("selected-edit", state.selectedCtrlId === ctrl.id);
+      el.style.left = Math.round(r.x * spec.scale) + "px";
+      el.style.top = Math.round(r.y * spec.scale) + "px";
+      el.style.width = Math.round(Math.max(4, r.w) * spec.scale) + "px";
+      el.style.height = Math.round(Math.max(4, r.h) * spec.scale) + "px";
+    }
+  }
+
+  document.getElementById("sim-warnings").innerHTML = warnings.length
+    ? `<div class="warn-box"><strong>Ergonomics Warnings (${warnings.length}):</strong><br/>${warnings.map(esc).join("<br/>")}</div>`
+    : `<div class="ok-box">All controls in state <code>${esc(state.selectedState)}</code> pass &gt;=${minDp} dp, overlap, and safe-area checks.</div>`;
+}
+
+function rebuildSimulatorNodes() {
+  const ctrlsData = state.data.controls;
+  if (!ctrlsData || !ctrlsData.states) return;
+  const sel = document.getElementById("sim-state");
+  const stateNames = Object.keys(ctrlsData.states);
+  if (!state.selectedState || !ctrlsData.states[state.selectedState]) {
+    state.selectedState = stateNames[0];
+  }
+  if (sel.options.length !== stateNames.length) {
+    sel.innerHTML = stateNames.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+  }
+  sel.value = state.selectedState;
+
+  const frame = document.getElementById("device-frame");
+  frame.querySelectorAll(".ctrl-node").forEach((n) => n.remove());
+  state.ctrlNodes.clear();
+
+  const stDef = ctrlsData.states[state.selectedState];
+  for (const ctrl of stDef.controls || []) {
+    const spec0 = getDeviceSpec();
+    const r0 = computeControlRect(ctrl, spec0);
     const el = document.createElement("div");
-    const isCircle = ["button", "stick", "radial"].includes(ctrl.type);
-    el.className = "ctrl-node " + (r.isZone ? "zone rect" : isCircle ? "circle" : "rect") +
-      (ctrlWarns.length ? " has-warn" : "") + (state.selectedCtrlId === ctrl.id ? " selected-edit" : "");
-    el.style.left = Math.round(r.x * spec.scale) + "px";
-    el.style.top = Math.round(r.y * spec.scale) + "px";
-    el.style.width = Math.round(r.w * spec.scale) + "px";
-    el.style.height = Math.round(r.h * spec.scale) + "px";
+    const isCircle = ["button", "stick", "radial"].includes(ctrl.type) && ctrl.width === undefined && ctrl.height === undefined;
+    el.className = "ctrl-node " + (r0.isZone ? "zone rect" : isCircle ? "circle" : "rect");
+    el.dataset.ctrlId = ctrl.id;
     el.innerHTML = `<span>${esc(ctrl.label || ctrl.id)}</span><span style="font-size:9px; opacity:0.8;">${esc(ctrl.action)}</span>`;
 
     el.addEventListener("pointerdown", (ev) => {
       ev.preventDefault();
-      el.setPointerCapture(ev.pointerId);
+      try { el.setPointerCapture(ev.pointerId); } catch (_e) {}
       const mode = document.getElementById("sim-mode").value;
       if (mode === "play") {
         el.classList.add("active-touch");
@@ -455,42 +594,59 @@ function renderSimulator() {
       } else {
         state.selectedCtrlId = ctrl.id;
         renderInspector(ctrl);
-        if (r.isZone) return;
-        const startX = ev.clientX, startY = ev.clientY;
-        const origX = ctrl.x ?? 80, origY = ctrl.y ?? 80;
+        syncSimulatorLayout();
+        const curSpec = getDeviceSpec();
+        const curRect = computeControlRect(ctrl, curSpec);
+        if (!curRect.movable) return;
+
+        el.classList.add("dragging");
+        const activePointerId = ev.pointerId;
+        const startX = ev.clientX;
+        const startY = ev.clientY;
+        const origX = ctrl.x ?? (ctrl.anchor === "center" ? 0 : 80);
+        const origY = ctrl.y ?? (ctrl.anchor === "center" ? 0 : 80);
+
         const onMove = (mv) => {
-          const dx = (mv.clientX - startX) / spec.scale;
-          const dy = (mv.clientY - startY) / spec.scale;
-          if (ctrl.anchor.includes("right")) ctrl.x = Math.round(origX - dx); else ctrl.x = Math.round(origX + dx);
-          if (ctrl.anchor.includes("bottom")) ctrl.y = Math.round(origY - dy); else ctrl.y = Math.round(origY + dy);
-          renderSimulator();
-          renderInspector(ctrl);
+          if (mv.pointerId !== activePointerId) return;
+          const liveSpec = getDeviceSpec();
+          const dx = (mv.clientX - startX) / liveSpec.scale;
+          const dy = (mv.clientY - startY) / liveSpec.scale;
+          ctrl.x = ctrl.anchor.includes("right") ? Math.round(origX - dx) : Math.round(origX + dx);
+          ctrl.y = ctrl.anchor.includes("bottom") ? Math.round(origY - dy) : Math.round(origY + dy);
+          // In-place DOM update: preserves pointer capture & active input elements!
+          syncSimulatorLayout();
+          syncInspectorValues(ctrl);
         };
-        const onUp = () => {
+        const onEnd = (upEv) => {
+          if (upEv.pointerId !== activePointerId) return;
+          el.classList.remove("dragging");
           el.removeEventListener("pointermove", onMove);
-          el.removeEventListener("pointerup", onUp);
+          el.removeEventListener("pointerup", onEnd);
+          el.removeEventListener("pointercancel", onEnd);
+          el.removeEventListener("lostpointercapture", onEnd);
         };
         el.addEventListener("pointermove", onMove);
-        el.addEventListener("pointerup", onUp);
+        el.addEventListener("pointerup", onEnd);
+        el.addEventListener("pointercancel", onEnd);
+        el.addEventListener("lostpointercapture", onEnd);
       }
     });
-    el.addEventListener("pointerup", (ev) => {
-      el.classList.remove("active-touch");
-      state.activePointers.delete(ev.pointerId);
-      updatePointerLog();
-    });
-    el.addEventListener("pointercancel", (ev) => {
-      el.classList.remove("active-touch");
-      state.activePointers.delete(ev.pointerId);
-      updatePointerLog();
-    });
+
+    const releasePlayTouch = (ev) => {
+      if (state.activePointers.has(ev.pointerId)) {
+        el.classList.remove("active-touch");
+        state.activePointers.delete(ev.pointerId);
+        updatePointerLog();
+      }
+    };
+    el.addEventListener("pointerup", releasePlayTouch);
+    el.addEventListener("pointercancel", releasePlayTouch);
 
     frame.appendChild(el);
+    state.ctrlNodes.set(ctrl.id, el);
   }
 
-  document.getElementById("sim-warnings").innerHTML = warnings.length
-    ? `<div class="warn-box"><strong>Ergonomics Warnings (${warnings.length}):</strong><br/>${warnings.map(esc).join("<br/>")}</div>`
-    : `<div class="ok-box">All controls in state <code>${esc(state.selectedState)}</code> pass >=48 dp, overlap, and safe-area checks.</div>`;
+  syncSimulatorLayout();
 }
 
 function updatePointerLog() {
@@ -498,29 +654,72 @@ function updatePointerLog() {
   document.getElementById("pointer-log").innerHTML = entries.length ? entries.join("<br/>") : "No active touches (all inputs cleanly released).";
 }
 
+function syncInspectorValues(ctrl) {
+  if (state.selectedCtrlId !== ctrl.id) return;
+  const inpX = document.getElementById("inp-x");
+  const inpY = document.getElementById("inp-y");
+  const inpW = document.getElementById("inp-w");
+  const inpH = document.getElementById("inp-h");
+  const { cw, ch } = resolveControlDimensions(ctrl);
+  if (inpX && document.activeElement !== inpX) inpX.value = ctrl.x ?? (ctrl.anchor === "center" ? 0 : 80);
+  if (inpY && document.activeElement !== inpY) inpY.value = ctrl.y ?? (ctrl.anchor === "center" ? 0 : 80);
+  if (inpW && document.activeElement !== inpW) inpW.value = cw;
+  if (inpH && document.activeElement !== inpH) inpH.value = ch;
+}
+
 function renderInspector(ctrl) {
   const box = document.getElementById("ctrl-inspector");
+  const { cw, ch } = resolveControlDimensions(ctrl);
+  const defOffset = ctrl.anchor === "center" ? 0 : 80;
   box.innerHTML = `
     <div><strong>ID:</strong> <code>${esc(ctrl.id)}</code> • <strong>Type:</strong> <code>${esc(ctrl.type)}</code></div>
     <div><strong>Action:</strong> <code>${esc(ctrl.action)}</code> • <strong>Anchor:</strong> <code>${esc(ctrl.anchor)}</code></div>
     <div style="display:flex; gap:8px; margin-top:8px; flex-wrap:wrap;">
-      <label>X (dp) <input id="inp-x" type="number" value="${ctrl.x ?? 80}" style="width:74px;" /></label>
-      <label>Y (dp) <input id="inp-y" type="number" value="${ctrl.y ?? 80}" style="width:74px;" /></label>
-      <label>Size (dp) <input id="inp-s" type="number" min="24" max="240" value="${ctrl.size ?? 64}" style="width:74px;" /></label>
+      <label>X (dp) <input id="inp-x" type="number" value="${ctrl.x ?? defOffset}" style="width:74px;" /></label>
+      <label>Y (dp) <input id="inp-y" type="number" value="${ctrl.y ?? defOffset}" style="width:74px;" /></label>
+      <label>W (dp) <input id="inp-w" type="number" min="16" max="320" value="${cw}" style="width:74px;" /></label>
+      <label>H (dp) <input id="inp-h" type="number" min="16" max="320" value="${ch}" style="width:74px;" /></label>
     </div>
   `;
-  document.getElementById("inp-x").oninput = (e) => { ctrl.x = Number(e.target.value); renderSimulator(); };
-  document.getElementById("inp-y").oninput = (e) => { ctrl.y = Number(e.target.value); renderSimulator(); };
-  document.getElementById("inp-s").oninput = (e) => { ctrl.size = Number(e.target.value); renderSimulator(); };
+  const applyDims = (newW, newH) => {
+    if (newW === newH && ctrl.width === undefined && ctrl.height === undefined) {
+      ctrl.size = newW;
+    } else {
+      ctrl.width = newW;
+      ctrl.height = newH;
+      if (newW === newH && ctrl.size !== undefined) ctrl.size = newW;
+    }
+    const el = state.ctrlNodes.get(ctrl.id);
+    if (el) {
+      const isCircle = ["button", "stick", "radial"].includes(ctrl.type) && newW === newH;
+      el.classList.toggle("circle", isCircle);
+      el.classList.toggle("rect", !isCircle);
+    }
+    syncSimulatorLayout();
+  };
+  document.getElementById("inp-x").oninput = (e) => { ctrl.x = Number(e.target.value); syncSimulatorLayout(); };
+  document.getElementById("inp-y").oninput = (e) => { ctrl.y = Number(e.target.value); syncSimulatorLayout(); };
+  document.getElementById("inp-w").oninput = (e) => {
+    const wVal = Number(e.target.value);
+    const hVal = Number(document.getElementById("inp-h").value);
+    applyDims(wVal, hVal);
+  };
+  document.getElementById("inp-h").oninput = (e) => {
+    const wVal = Number(document.getElementById("inp-w").value);
+    const hVal = Number(e.target.value);
+    applyDims(wVal, hVal);
+  };
 }
 
 document.getElementById("sim-state").onchange = (e) => {
   state.selectedState = e.target.value;
+  state.selectedCtrlId = null;
   state.activePointers.clear(); // Enforce anti-sticky-input rule on state transition
   updatePointerLog();
-  renderSimulator();
+  rebuildSimulatorNodes();
 };
-document.getElementById("sim-device").onchange = renderSimulator;
+document.getElementById("sim-device").onchange = syncSimulatorLayout;
+window.addEventListener("resize", syncSimulatorLayout);
 document.getElementById("sim-bg").onchange = (e) => {
   const file = e.target.files[0];
   if (!file) return;
@@ -535,6 +734,37 @@ document.getElementById("btn-export-controls").onclick = () => {
   a.download = "controls.json";
   a.click();
 };
+
+function initTortureChecklist() {
+  const gameId = state.data.plan?.game_id || "default";
+  const commit = state.data.profile?.baseline?.repo_commit || "head";
+  const storageKey = `portify:torture:${gameId}:${commit}`;
+  const boxes = [...document.querySelectorAll("#torture-checklist input[data-torture]")];
+  const badge = document.getElementById("torture-count");
+  let saved = {};
+  try {
+    saved = JSON.parse(localStorage.getItem(storageKey) || "{}") || {};
+  } catch (_e) {}
+
+  const refreshBadge = () => {
+    const done = boxes.filter((b) => b.checked).length;
+    if (badge) {
+      badge.textContent = `${done}/${boxes.length} Verified`;
+      badge.className = "badge " + (done === boxes.length ? "ok" : "warn");
+    }
+  };
+
+  boxes.forEach((box) => {
+    const idx = box.dataset.torture;
+    if (saved[idx]) box.checked = true;
+    box.onchange = () => {
+      saved[idx] = box.checked;
+      try { localStorage.setItem(storageKey, JSON.stringify(saved)); } catch (_e) {}
+      refreshBadge();
+    };
+  });
+  refreshBadge();
+}
 
 function renderReceipts() {
   const grid = document.getElementById("receipts-grid");
@@ -577,12 +807,13 @@ function renderMatrixAndPatterns() {
     mGrid.innerHTML = order.map((g) => {
       const e = m.gates[g] || { status: "not_run", reason: "Not yet executed" };
       const st = e.status || "not_run";
-      const cls = st === "pass" ? "ok" : st === "fail" ? "err" : st === "not_applicable" ? "accent" : "warn";
+      const staleTag = e.stale ? ' <span class="badge warn">STALE</span>' : "";
+      const cls = e.stale ? "warn" : st === "pass" ? "ok" : st === "fail" ? "err" : st === "not_applicable" ? "accent" : "warn";
       const label = st === "not_run" ? "NOT RUN" : st === "not_applicable" ? "N/A" : st.toUpperCase();
       return `<div class="card" style="padding:10px;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
           <strong>${esc(g)}</strong>
-          <span class="badge ${cls}">${esc(label)}</span>
+          <span><span class="badge ${cls}">${esc(label)}</span>${staleTag}</span>
         </div>
         <div class="muted" style="font-size:11px;">${esc(e.reason || "No evidence yet")}</div>
       </div>`;
@@ -596,7 +827,7 @@ function renderMatrixAndPatterns() {
     }
     const hs = m.human_signoff || {};
     signEl.innerHTML = hs.approved
-      ? `<span class="badge ok">HUMAN SIGNOFF APPROVED</span> by <strong>${esc(hs.reviewer)}</strong> (${esc(hs.date || "")}) — ${esc(hs.notes || "")}`
+      ? `<span class="badge ${hs.stale ? "warn" : "ok"}">${hs.stale ? "SIGNOFF STALE" : "HUMAN SIGNOFF APPROVED"}</span> by <strong>${esc(hs.reviewer)}</strong> (${esc(hs.date || "")}) — ${esc(hs.notes || "")}`
       : `<span class="badge warn">HUMAN SIGNOFF PENDING</span> CLI cannot auto-grant <code>PLAYABLE_OK</code>. Run <code>portify matrix --signoff --reviewer "Name"</code> after real playtesting.`;
   }
 
@@ -634,7 +865,8 @@ function renderMatrixAndPatterns() {
 renderHeader();
 renderPaths();
 renderProfile();
-renderSimulator();
+rebuildSimulatorNodes();
+initTortureChecklist();
 renderMatrixAndPatterns();
 renderReceipts();
 </script>

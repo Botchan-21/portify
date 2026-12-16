@@ -1,25 +1,42 @@
 {
   "schema_version": "1.0",
+  "portify_version": "1.0.0",
+  "repo_commit": "37c8007",
+  "repo_dirty": false,
   "command": "verify",
   "lane": "headless",
-  "timestamp": "2026-12-16T10:03:10.088Z",
-  "repo_commit": "ee88e08",
+  "timestamp": "2026-12-16T12:58:30.824Z",
+  "apk_sha256": null,
+  "device_serial": null,
+  "result": "PASSED",
   "passed": true,
+  "required_checks": [
+    "schema.port-plan",
+    "schema.port-profile",
+    "schema.controls",
+    "verify.apk-branding",
+    "verify.clean-shell-assets"
+  ],
   "checks": [
     {
       "id": "schema.port-plan",
       "status": "pass",
-      "message": "port-plan.json valid"
+      "message": "port-plan.json valid (JSON Schema + cross-field target rules)"
     },
     {
       "id": "schema.port-profile",
       "status": "pass",
-      "message": "port-profile.json valid"
+      "message": "port-profile.json valid (JSON Schema + game_id match)"
     },
     {
       "id": "schema.controls",
       "status": "pass",
-      "message": "controls.json valid (all targets >= 48dp, all actions declared)"
+      "message": "controls.json valid (JSON Schema, all targets >= 48dp, all actions declared)"
+    },
+    {
+      "id": "controls.hook-verification",
+      "status": "pass",
+      "message": "All control states have verified runtime hooks (hook_verified=true)"
     },
     {
       "id": "verify.apk-branding",
@@ -29,19 +46,19 @@
     {
       "id": "verify.clean-shell-assets",
       "status": "pass",
-      "message": "Zero commercial/binary game archives bundled in scoped shell dir (.)"
+      "message": "Zero commercial/binary game archives bundled in shell dir (.)"
     },
     {
       "id": "verify.16kb-elf",
       "status": "skip",
-      "message": "Pass --so-dir <dir> or --apk <file.apk> to run llvm-objdump 16 KB LOAD alignment check"
+      "message": "Pass --so-dir <dir> or --apk <file.apk> to run pure-Node ELF 16 KB / TEXTREL / statx check"
     },
     {
       "id": "verify.16kb-apk",
       "status": "skip",
-      "message": "Pass --apk <file.apk> to verify zipalign -P 16 & aapt2 branding"
+      "message": "Pass --apk <file.apk> to verify 16 KB APK alignment, signature & aapt2 branding"
     }
   ],
   "artifacts": [],
-  "digest_sha256": "faf075f614a697fc1c86d730ff45d965665c4dac87b8615c3b1a32e5343afc23"
+  "digest_sha256": "eff91341e8a501ae2cc585745f95f03b267e2424d363d854534e4cf02c97003a"
 }

@@ -1,15 +1,97 @@
 {
   "schema_version": "1.0",
+  "portify_version": "1.0.0",
+  "repo_commit": "37c8007",
+  "repo_dirty": false,
   "command": "pivot",
   "lane": "static",
-  "timestamp": "2026-12-16T07:53:00.757Z",
-  "repo_commit": "untracked",
+  "timestamp": "2026-12-16T12:58:31.404Z",
+  "delta_report": {
+    "target": "android-arm64",
+    "target_capabilities": {
+      "arch": "arm64",
+      "endian": "little",
+      "ptr_bits": 64,
+      "max_page_size_kb": 16,
+      "bcn_textures": false,
+      "astc_etc2_textures": true,
+      "case_sensitive_fs": true,
+      "graphics_apis": [
+        "vulkan",
+        "gles3"
+      ],
+      "primary_input": "touch_and_gamepad"
+    },
+    "audited_reuse_pct": 40,
+    "layer_counts": {
+      "agnostic": 2,
+      "adapt": 2,
+      "platform_specific": 1,
+      "unknown": 0
+    },
+    "assumption_conflicts": [],
+    "unverified_assumptions": [],
+    "layer_work_items": [
+      {
+        "layer": "game_logic",
+        "current_api": "c++17",
+        "portability": "agnostic",
+        "action": "reuse_directly",
+        "risk": "low",
+        "detail": "Run deterministic replay/unit verification on android-arm64."
+      },
+      {
+        "layer": "renderer",
+        "current_api": "vulkan",
+        "portability": "adapt",
+        "action": "adapt_backend",
+        "risk": "medium",
+        "detail": "Add KTX2/ASTC/ETC2 texture transcoding & surface recreation state machine for android-arm64."
+      },
+      {
+        "layer": "window_input",
+        "current_api": "sdl3",
+        "portability": "platform_specific",
+        "action": "rewrite_for_target",
+        "risk": "high",
+        "detail": "Implement android-arm64 safe-area touch overlay + verified PortifyTrace state hooks."
+      },
+      {
+        "layer": "audio",
+        "current_api": "sdl3_audio",
+        "portability": "agnostic",
+        "action": "reuse_directly",
+        "risk": "low",
+        "detail": "Run deterministic replay/unit verification on android-arm64."
+      },
+      {
+        "layer": "vfs_saves",
+        "current_api": "custom_vfs",
+        "portability": "adapt",
+        "action": "adapt_backend",
+        "risk": "medium",
+        "detail": "Wire SAF ZIP importer + atomic fsync saves"
+      }
+    ],
+    "recorded_history_entry": null
+  },
+  "result": "PASSED",
   "passed": true,
+  "required_checks": [
+    "pivot.baseline-commit",
+    "pivot.assumptions-delta",
+    "pivot.layer-audit"
+  ],
   "checks": [
     {
       "id": "pivot.baseline-commit",
       "status": "pass",
       "message": "Baseline commit verified (untracked)"
+    },
+    {
+      "id": "pivot.assumptions-delta",
+      "status": "pass",
+      "message": "All 3 recorded assumption(s) compatible with android-arm64 (arm64, 16KB max page)"
     },
     {
       "id": "pivot.layer-audit",
@@ -20,5 +102,5 @@
   "artifacts": [
     "port-profile.json"
   ],
-  "digest_sha256": "7584651d1fc182e3e610ee8f08c5e02864c9305581d936ae39f8a67be6d791c3"
+  "digest_sha256": "36d564d9fe1f68d08baf7c3ee9783e0b9639df6846dd923fab22a5bed8f2c2a3"
 }

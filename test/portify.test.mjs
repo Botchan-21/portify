@@ -3,11 +3,15 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import zlib from "node:zlib";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { overall, inspectExitInfo } from "../bin/portify.mjs";
-import { encodePng } from "../lib/visual.mjs";
-import { verifyLocalization, sha256Text, createLocalizationScaffold } from "../lib/localization.mjs";
+import { encodePng, decodePng, blockGridParity } from "../lib/visual.mjs";
+import { verifyLocalization, sha256Text, createLocalizationScaffold, measureEncodedBytes, extractTokens } from "../lib/localization.mjs";
+import { inspectElfFile } from "../lib/archive-elf.mjs";
+import { parsePortifyTraceLog } from "../lib/adb.mjs";
+import { analyzePivot } from "../lib/pivot.mjs";
 import { auditOfflineHtml } from "../scripts/replay-corpus.mjs";
 
 function makeSolidPng(w, h, r, g, b) {
@@ -528,7 +532,228 @@ test("v0.7.1: LICENSE exists and Kotlin templates enforce count==0 save protecti
   const importer = fs.readFileSync(path.join(repoRoot, "templates/shells/godot4-decoupled/SafPackImporter.kt"), "utf8");
   assert.match(importer, /if\s*\(\s*count\s*==\s*0\s*\)/);
   assert.match(importer, /PRESERVED_SAVE_DIRS/);
+  assert.match(importer, /overlayUserFiles/);
+  assert.match(importer, /STANDALONE_SAVE_FILE_REGEX/);
   const server = fs.readFileSync(path.join(repoRoot, "templates/shells/rpgmv-webview/LoopbackVfsServer.kt"), "utf8");
   assert.match(server, /SecureRandom/);
   assert.match(server, /403 Forbidden/);
+  assert.match(server, /416 Range Not Satisfiable/);
+  const vhttps = fs.readFileSync(path.join(repoRoot, "templates/shells/rpgmv-webview/VirtualHttpsVfsIntercept.kt"), "utf8");
+  assert.match(vhttps, /appassets\.portify\.local/);
+  assert.match(vhttps, /ByteRangeSpec/);
+  assert.match(vhttps, /PortifyTraceBridge/);
+});
+
+test("v1.0.0: multi-process :godot ADB discovery, WebView chromium PortifyTrace & --torture work end-to-end", () => {
+  const { root, proj } = makeTempProject("godotmulti");
+  try {
+    const mockBin = path.join(root, "mock-bin");
+    fs.mkdirSync(mockBin, { recursive: true });
+    const mockAdb = path.join(mockBin, "adb");
+    fs.writeFileSync(
+      mockAdb,
+      `#!${process.execPath}
+const args = process.argv.slice(2).join(" ");
+if (args === "devices") {
+  process.stdout.write("List of devices attached\\nMOCKDEV02\\tdevice\\n");
+} else if (args.includes("getconf PAGE_SIZE")) {
+  process.stdout.write("16384\\n");
+} else if (args.includes("pm path")) {
+  process.stdout.write("package:/data/app/id.portify.godotmulti/base.apk\\n");
+} else if (args.includes("shell ps -A")) {
+  process.stdout.write("USER PID PPID VSZ RSS WCHAN ADDR S NAME\\nu0_a100 5001 100 0 0 0 0 S id.portify.godotmulti:godot\\n");
+} else if (args.includes("logcat -b crash")) {
+  process.stdout.write("");
+} else if (args.includes("exit-info")) {
+  process.stdout.write("No exit info\\n");
+} else if (args.includes("meminfo")) {
+  process.stdout.write("TOTAL PSS: 150000\\n");
+} else if (args.includes("PortifyTrace")) {
+  process.stdout.write('12-16 12:00:01.000 5001 5001 I chromium: [INFO:CONSOLE(30)] "PortifyTrace: v=1 src=game run=r9 seq=1 op=push state=gameplay symbol=Scene_Map", source: https://appassets.portify.local/shim.js\\n');
+}
+`,
+      { mode: 0o755 }
+    );
+
+    const rVerify = runCli(["verify", "--project", proj, "--lane", "adb", "--torture", "--lock-cycles", "1", "--wait", "0"], {
+      PATH: `${mockBin}${path.delimiter}${process.env.PATH}`,
+    });
+    assert.equal(rVerify.status, 0, `Expected PASSED for :godot subprocess + torture, got ${rVerify.status}\n${rVerify.stdout}\n${rVerify.stderr}`);
+    const rec = JSON.parse(fs.readFileSync(path.join(proj, "receipts", "gate-verify-adb.json"), "utf8"));
+    const aliveCheck = rec.checks.find((c) => c.id === "verify.adb-alive");
+    assert.match(aliveCheck.message, /:godot \(PID=5001\)/);
+    assert.equal(rec.torture_results.passed, true);
+
+    const rTrace = runCli(["trace", "--project", proj, "--approve"], {
+      PATH: `${mockBin}${path.delimiter}${process.env.PATH}`,
+    });
+    assert.equal(rTrace.status, 0, `Expected PASSED on WebView chromium trace, got ${rTrace.status}\n${rTrace.stdout}`);
+    const ctrls = JSON.parse(fs.readFileSync(path.join(proj, "controls.json"), "utf8"));
+    assert.equal(ctrls.states.gameplay.hook_verified, true);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v1.0.0: controls.json size=0 bypass is blocked, Simulator uses in-place DOM updates, and --require-verified-hooks enforces hook_verified", () => {
+  const { root, proj } = makeTempProject("ctrlstrict");
+  try {
+    const ctrlsPath = path.join(proj, "controls.json");
+    const ctrls = JSON.parse(fs.readFileSync(ctrlsPath, "utf8"));
+    ctrls.states.gameplay.controls[1].size = 0; // Previously coerced to 64 via `||`!
+    fs.writeFileSync(ctrlsPath, JSON.stringify(ctrls, null, 2));
+
+    const rZero = runCli(["validate", "--project", proj]);
+    assert.equal(rZero.status, 1, "size=0 must FAIL <48dp check (never coerced to 64)");
+    assert.match(rZero.stdout, /0dp \(< 48dp/);
+
+    const repoRoot = path.resolve(__dirname, "..");
+    const htmlTpl = fs.readFileSync(path.join(repoRoot, "assets/dashboard.template.html"), "utf8");
+    assert.match(htmlTpl, /syncSimulatorLayout/);
+    assert.match(htmlTpl, /ctrl\.width \?\? ctrl\.size \?\? 64/);
+    assert.match(htmlTpl, /renderPathInspector/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v1.0.0: probes detect raw 2352-byte PS1 CD-ROM, N64 .v64, Unity IL2CPP, Godot 3 vs Wwise .pck, and Android loopback EACCES", () => {
+  const { root, proj } = makeTempProject("probestest", ["--path", "engine-runtime-swap"]);
+  try {
+    // 1. Raw 2352-byte Mode 2 Form 1 PS1 image (CD001 at 0x9319)
+    const ps1Bin = path.join(root, "ps1_game.bin");
+    const binBuf = Buffer.alloc(0x10000);
+    binBuf.write("CD001", 0x9319, "ascii");
+    binBuf.write("PLAYSTATION", 0x9320, "ascii");
+    fs.writeFileSync(ps1Bin, binBuf);
+    const rPs1 = runCli(["doctor", "--project", proj, "--source", ps1Bin]);
+    assert.equal(rPs1.status, 0, rPs1.stdout);
+    assert.match(rPs1.stdout, /PlayStation 1 disc.*2352-byte Raw Mode 2 Form 1/);
+
+    // 2. N64 .v64 byte-swapped ROM (37 80 40 12)
+    const v64Rom = path.join(root, "game.v64");
+    fs.writeFileSync(v64Rom, Buffer.from([0x37, 0x80, 0x40, 0x12, 0, 0, 0, 0]));
+    const rV64 = runCli(["doctor", "--project", proj, "--source", v64Rom]);
+    assert.equal(rV64.status, 0);
+    assert.match(rV64.stdout, /N64 V64 byte-swapped ROM/);
+
+    // 3. Unity IL2CPP + Wwise AKPK .pck + Godot 3.5 PCK
+    const srcDir = path.join(root, "modern_pc_game");
+    fs.mkdirSync(path.join(srcDir, "il2cpp_data", "Metadata"), { recursive: true });
+    fs.writeFileSync(path.join(srcDir, "GameAssembly.dll"), "MZ");
+    fs.writeFileSync(path.join(srcDir, "il2cpp_data", "Metadata", "global-metadata.dat"), "AF");
+    const wwisePck = Buffer.alloc(32);
+    wwisePck.write("AKPK", 0, "ascii");
+    fs.writeFileSync(path.join(srcDir, "Audio.pck"), wwisePck);
+    const rIl2 = runCli(["doctor", "--project", proj, "--source", srcDir]);
+    assert.equal(rIl2.status, 0);
+    assert.match(rIl2.stdout, /Unity IL2CPP/);
+    assert.match(rIl2.stdout, /Audiokinetic Wwise/);
+    assert.doesNotMatch(rIl2.stdout, /Godot/);
+
+    // 4. AndroidManifest stripping INTERNET while calling ServerSocket without VirtualHttpsVfsIntercept -> FAIL
+    fs.writeFileSync(
+      path.join(proj, "AndroidManifest.xml"),
+      '<manifest xmlns:tools="http://schemas.android.com/tools"><uses-permission android:name="android.permission.INTERNET" tools:node="remove" /></manifest>'
+    );
+    fs.writeFileSync(path.join(proj, "BadServer.kt"), "val s = ServerSocket(0)\n");
+    const rNet = runCli(["doctor", "--project", proj]);
+    assert.equal(rNet.status, 1, "Must fail on Android loopback EACCES manifest paradox");
+    assert.match(rNet.stdout, /doctor\.android-loopback-eacces/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v1.0.0: visual decodes indexed PLTE PNGs & catches aspect mismatch; localization handles positional printf, rich hex tags & UTF-16LE", () => {
+  // Build minimal 4x4 indexed PLTE PNG (colorType 3, bitDepth 8)
+  const crcTable = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    crcTable[n] = c >>> 0;
+  }
+  const crc32 = (b) => {
+    let c = 0xffffffff;
+    for (let i = 0; i < b.length; i++) c = crcTable[(c ^ b[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type, data) => {
+    const l = Buffer.alloc(4);
+    l.writeUInt32BE(data.length, 0);
+    const t = Buffer.from(type, "ascii");
+    const cr = Buffer.alloc(4);
+    cr.writeUInt32BE(crc32(Buffer.concat([t, data])), 0);
+    return Buffer.concat([l, t, data, cr]);
+  };
+  const ihdr = Buffer.from([0, 0, 0, 4, 0, 0, 0, 4, 8, 3, 0, 0, 0]);
+  const plte = Buffer.from([255, 0, 0, 0, 255, 0]); // index 0 = red, index 1 = green
+  const raw = Buffer.from([0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1]);
+  const idat = zlib.deflateSync(raw);
+  const pltePng = Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk("IHDR", ihdr),
+    chunk("PLTE", plte),
+    chunk("IDAT", idat),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+  const decoded = decodePng(pltePng);
+  assert.equal(decoded.w, 4);
+  assert.equal(decoded.px[0], 255); // pixel (0,0) red
+  assert.equal(decoded.px[4], 0);   // pixel (1,0) R=0
+  assert.equal(decoded.px[5], 255); // pixel (1,0) G=255
+
+  // Positional printf + hex color tags + UTF-16LE max_bytes
+  const loc = createLocalizationScaffold("locv1", "ja", "en");
+  loc.target_encoding = "utf-16le";
+  loc.entries = [
+    {
+      id: "pos1",
+      source: "%sが%dポイント獲得！<color=#ff0000>すごい</color>",
+      target: "%2$d points won by %1$s! <color=#ff0000>Awesome</color>",
+      box: { width_px: 800, max_lines: 2, font: "main" },
+      max_bytes: 200,
+      source_sha256: sha256Text("%sが%dポイント獲得！<color=#ff0000>すごい</color>"),
+      target_sha256: sha256Text("%2$d points won by %1$s! <color=#ff0000>Awesome</color>"),
+      status: { pass1: "done", pass2: "done", pass3: "done" },
+    },
+  ];
+  const locRes = verifyLocalization(loc);
+  assert.equal(locRes.errors.length, 0, JSON.stringify(locRes.errors));
+  assert.equal(measureEncodedBytes("AB", "utf-16le", false), 4);
+  assert.ok(extractTokens("<color=#ff0000>hi</color>").includes("<color=#ff0000>"));
+});
+
+test("v1.0.0: pivot detects assumption conflicts, pc lane verifies native binary, and portify_pal.h + godotsteam_stub.c are complete", () => {
+  const { root, proj } = makeTempProject("pivotpc", ["--to", "windows-x64", "--path", "static-recomp"]);
+  try {
+    const profPath = path.join(proj, "port-profile.json");
+    const prof = JSON.parse(fs.readFileSync(profPath, "utf8"));
+    prof.layers = prof.layers.map((l) => ({ ...l, portability: "agnostic" }));
+    prof.assumptions = [{ claim: "big_endian", verified: true }];
+    fs.writeFileSync(profPath, JSON.stringify(prof, null, 2));
+
+    const rPiv = runCli(["pivot", "--project", proj, "--to", "android-arm64"]);
+    assert.equal(rPiv.status, 1, "Conflicting big_endian assumption must fail pivot");
+    assert.match(rPiv.stdout, /pivot\.assumptions-delta/);
+
+    // PC lane with synthetic PE64 x64 binary
+    const fakeExe = path.join(root, "game.exe");
+    const pe = Buffer.alloc(256);
+    pe.write("MZ", 0, "ascii");
+    pe.writeUInt32LE(128, 60);
+    pe.write("PE\0\0", 128, "ascii");
+    pe.writeUInt16LE(0x8664, 132); // x64
+    fs.writeFileSync(fakeExe, pe);
+    const rPc = runCli(["verify", "--project", proj, "--lane", "pc", "--bin", fakeExe]);
+    assert.equal(rPc.status, 0, rPc.stdout);
+
+    const repoRoot = path.resolve(__dirname, "..");
+    assert.equal(fs.existsSync(path.join(proj, "include", "portify_pal.h")), true);
+    const steamStub = fs.readFileSync(path.join(repoRoot, "templates/shells/godot4-decoupled/godotsteam_stub.c"), "utf8");
+    assert.match(steamStub, /engine_register_singleton/);
+    assert.match(steamStub, /SteamAPI_Init/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

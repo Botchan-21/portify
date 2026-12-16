@@ -10,19 +10,35 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.security.SecureRandom
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
- * Minimal loopback VFS HTTP server for RPG Maker MV/MZ Android WebView shells.
- * - Requires a per-launch 128-bit random path token (`/<authToken>/...`) so other apps on the phone
- *   cannot read game files from 127.0.0.1:<port>.
- * - Uses RFC 3986 Uri.decode (preserves '+' in plugin filenames like QM+CollisionMap.js).
- * - Implements HTTP 206 Partial Content byte ranges for <video> .mp4 cutscenes.
- * - Swallows IOException / ConnectionResetException on worker threads when Chromium aborts streams.
- * - Enforces canonical path containment (blocks ../ traversal & prefix collisions) and case-insensitive lookup.
+ * Opt-in TCP loopback VFS HTTP server fallback for RPG Maker MV/MZ shells.
+ *
+ * IMPORTANT ANDROID KERNEL RULE:
+ * - Prefer `VirtualHttpsVfsIntercept.kt` (`shouldInterceptRequest` on `https://appassets.portify.local/`)
+ *   when `android.permission.INTERNET` is stripped! Android's kernel (`CONFIG_ANDROID_PARANOID_NETWORK`)
+ *   denies `AF_INET` `ServerSocket("127.0.0.1")` with `EACCES` unless the app holds `INTERNET` (`AID_INET` GID 3003).
+ * - Only use `LoopbackVfsServer` when an external native media surface requires an `http://127.0.0.1` URI,
+ *   and retain `<uses-permission android:name="android.permission.INTERNET" />` + `usesCleartextTraffic="true"` in that mode.
+ *
+ * Hardening guarantees:
+ * - Per-launch 128-bit `SecureRandom` path token (`/<authToken>/...`) blocking cross-app localhost reads (`403 Forbidden`).
+ * - Bounded worker pool + socket read timeout (prevents thread-exhaustion OOM during 200+ asset boot bursts).
+ * - RFC 3986 `Uri.decode` (preserves `+` in plugin filenames like `QM+CollisionMap.js`).
+ * - Full RFC 9110 HTTP `206 Partial Content` & `416 Range Not Satisfiable` (including suffix `bytes=-N` MP4 `moov` probes & 0-byte files).
  */
 class LoopbackVfsServer(private val gameRoot: File) {
-    private val pool = Executors.newCachedThreadPool()
+    private val pool = ThreadPoolExecutor(
+        2,
+        16,
+        30L,
+        TimeUnit.SECONDS,
+        LinkedBlockingQueue(256),
+        ThreadPoolExecutor.CallerRunsPolicy()
+    )
     private val canonicalRoot = gameRoot.canonicalFile
     private val canonicalPrefix = canonicalRoot.path + File.separator
     private val lowercaseIndex = HashMap<String, File>()
@@ -34,10 +50,11 @@ class LoopbackVfsServer(private val gameRoot: File) {
     val baseUrl: String get() = "http://127.0.0.1:$port/$authToken/"
 
     fun start() {
+        lowercaseIndex.clear()
         buildLowercaseIndex(canonicalRoot, "")
-        serverSocket = ServerSocket(0, 32, InetAddress.getByName("127.0.0.1"))
+        serverSocket = ServerSocket(0, 64, InetAddress.getByName("127.0.0.1"))
         running = true
-        pool.execute {
+        Thread({
             while (running) {
                 try {
                     val client = serverSocket?.accept() ?: break
@@ -46,7 +63,7 @@ class LoopbackVfsServer(private val gameRoot: File) {
                     if (!running) break
                 }
             }
-        }
+        }, "portify-loopback-accept").apply { isDaemon = true }.start()
     }
 
     fun stop() {
@@ -65,20 +82,23 @@ class LoopbackVfsServer(private val gameRoot: File) {
 
     private fun resolveFile(rawPath: String): File? {
         val cleanPath = Uri.decode(rawPath.substringBefore('?')).trimStart('/').replace('\\', '/')
-        if (cleanPath.contains("..")) return null
-        val direct = File(canonicalRoot, cleanPath.ifEmpty { "index.html" }).canonicalFile
+        if (cleanPath.split('/').any { it == ".." }) return null
+        val rel = cleanPath.ifEmpty { "index.html" }
+        val direct = File(canonicalRoot, rel).canonicalFile
         if (!direct.path.startsWith(canonicalPrefix)) return null
         if (direct.isFile) return direct
-        return lowercaseIndex[cleanPath.lowercase()]
+        return lowercaseIndex[rel.lowercase()]
     }
 
     private fun handleClient(socket: Socket) {
         socket.use { s ->
             try {
+                s.soTimeout = 10_000
                 val reader = BufferedReader(InputStreamReader(s.getInputStream()))
                 val requestLine = reader.readLine() ?: return
                 val parts = requestLine.split(" ")
                 if (parts.size < 2) return
+                val method = parts[0].uppercase()
                 val rawPath = parts[1]
 
                 var rangeHeader: String? = null
@@ -93,7 +113,7 @@ class LoopbackVfsServer(private val gameRoot: File) {
                 val out = s.getOutputStream()
                 val tokenPrefix = "/$authToken/"
                 if (!rawPath.startsWith(tokenPrefix)) {
-                    out.write("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n".toByteArray())
+                    out.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray())
                     out.flush()
                     return
                 }
@@ -101,33 +121,45 @@ class LoopbackVfsServer(private val gameRoot: File) {
 
                 val target = resolveFile(relPath)
                 if (target == null || !target.isFile) {
-                    out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".toByteArray())
+                    out.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray())
                     out.flush()
                     return
                 }
 
                 val totalLen = target.length()
-                val mime = guessMime(target.name)
-                if (rangeHeader != null && rangeHeader.startsWith("bytes=")) {
-                    val rangeSpec = rangeHeader.removePrefix("bytes=").substringBefore(",")
-                    val bounds = rangeSpec.split("-")
-                    val start = bounds[0].toLongOrNull() ?: 0L
-                    val end = (bounds.getOrNull(1)?.toLongOrNull() ?: (totalLen - 1)).coerceAtMost(totalLen - 1)
-                    val chunkLen = (end - start + 1).coerceAtLeast(0L)
+                val mime = VirtualHttpsVfsIntercept.guessMime(target.name)
+                if (rangeHeader != null && rangeHeader.startsWith("bytes=", ignoreCase = true)) {
+                    val range = VirtualHttpsVfsIntercept.ByteRangeSpec.parse(rangeHeader, totalLen)
+                    if (range == null) {
+                        val hdr416 = "HTTP/1.1 416 Range Not Satisfiable\r\n" +
+                            "Connection: close\r\n" +
+                            "Content-Range: bytes */$totalLen\r\n" +
+                            "Content-Length: 0\r\n\r\n"
+                        out.write(hdr416.toByteArray())
+                        out.flush()
+                        return
+                    }
+                    val chunkLen = range.endInclusive - range.start + 1L
                     val headers = "HTTP/1.1 206 Partial Content\r\n" +
+                        "Connection: close\r\n" +
                         "Content-Type: $mime\r\n" +
                         "Accept-Ranges: bytes\r\n" +
-                        "Content-Range: bytes $start-$end/$totalLen\r\n" +
+                        "Content-Range: bytes ${range.start}-${range.endInclusive}/$totalLen\r\n" +
                         "Content-Length: $chunkLen\r\n\r\n"
                     out.write(headers.toByteArray())
-                    streamFileRange(target, start, chunkLen, out)
+                    if (method != "HEAD" && chunkLen > 0L) {
+                        streamFileRange(target, range.start, chunkLen, out)
+                    }
                 } else {
                     val headers = "HTTP/1.1 200 OK\r\n" +
+                        "Connection: close\r\n" +
                         "Content-Type: $mime\r\n" +
                         "Accept-Ranges: bytes\r\n" +
                         "Content-Length: $totalLen\r\n\r\n"
                     out.write(headers.toByteArray())
-                    streamFileRange(target, 0L, totalLen, out)
+                    if (method != "HEAD" && totalLen > 0L) {
+                        streamFileRange(target, 0L, totalLen, out)
+                    }
                 }
                 out.flush()
             } catch (_: IOException) {
@@ -141,29 +173,12 @@ class LoopbackVfsServer(private val gameRoot: File) {
             raf.seek(start)
             val buf = ByteArray(16384)
             var remaining = length
-            while (remaining > 0) {
+            while (remaining > 0L) {
                 val read = raf.read(buf, 0, minOf(buf.size.toLong(), remaining).toInt())
                 if (read <= 0) break
                 out.write(buf, 0, read)
                 remaining -= read
             }
         }
-    }
-
-    private fun guessMime(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
-        "html", "htm" -> "text/html; charset=utf-8"
-        "js", "mjs" -> "application/javascript; charset=utf-8"
-        "css" -> "text/css; charset=utf-8"
-        "json" -> "application/json; charset=utf-8"
-        "png" -> "image/png"
-        "jpg", "jpeg" -> "image/jpeg"
-        "webp" -> "image/webp"
-        "ogg" -> "audio/ogg"
-        "m4a" -> "audio/mp4"
-        "mp4" -> "video/mp4"
-        "webm" -> "video/webm"
-        "woff", "woff2" -> "font/woff2"
-        "ttf" -> "font/ttf"
-        else -> "application/octet-stream"
     }
 }

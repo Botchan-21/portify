@@ -21,7 +21,7 @@
   "states": {
     "gameplay": {
       "hook_verified": true,
-      "hook_symbol": "GameState_EnterGameplay -> portify_push_state(PF_GAMEPLAY)",
+      "hook_symbol": "PF_GAMEPLAY",
       "canvas_touch_enabled": false,
       "controls": [
         { "id": "stick_move", "label": "Move", "type": "stick", "action": "move", "anchor": "bottom-left", "x": 100, "y": 100, "size": 128 },
@@ -33,7 +33,7 @@
     },
     "aiming": {
       "hook_verified": true,
-      "hook_symbol": "Weapon_EnterAim -> portify_push_state(PF_AIMING)",
+      "hook_symbol": "PF_AIMING",
       "canvas_touch_enabled": false,
       "controls": [
         { "id": "zone_look", "label": "Touch Aim", "type": "drag-zone", "action": "aim", "anchor": "right-half" },
@@ -43,7 +43,7 @@
     },
     "inventory": {
       "hook_verified": true,
-      "hook_symbol": "UI_OpenInventory -> portify_push_state(PF_INVENTORY)",
+      "hook_symbol": "PF_INVENTORY",
       "canvas_touch_enabled": true,
       "controls": [
         { "id": "direct_inv", "label": "Direct Touch Inventory", "type": "direct-touch", "action": "confirm", "anchor": "full-screen" },
@@ -52,7 +52,7 @@
     },
     "dialog": {
       "hook_verified": true,
-      "hook_symbol": "Dialog_Start -> portify_push_state(PF_DIALOG)",
+      "hook_symbol": "PF_DIALOG",
       "canvas_touch_enabled": true,
       "controls": [
         { "id": "direct_next", "label": "Tap to Advance", "type": "direct-touch", "action": "confirm", "anchor": "full-screen" },

@@ -3,6 +3,7 @@ package id.portify.godot4.template
 import android.content.Context
 import android.net.Uri
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.zip.ZipInputStream
@@ -12,16 +13,25 @@ import java.util.zip.ZipInputStream
  * - Strict zip-slip containment (canonical path + File.separator)
  * - PowerShell backslash normalization
  * - Empty/non-ZIP rejection BEFORE touching existing game data
- * - Automatic preservation of user save directories (saves/ and save/)
+ * - Recursive non-clobbering preservation of user save directories AND standalone save files
+ *   (user saves ALWAYS win even when an imported PC archive ships an empty `save/` dir or default config)
+ * - Cross-filesystem atomic swap fallback + rollback safety
  * - SHA-256 verification
  */
 object SafPackImporter {
-    data class ImportResult(val sha256: String, val fileCount: Int, val targetDir: File)
+    data class ImportResult(val sha256: String, val fileCount: Int, val preservedSaves: Int, val targetDir: File)
 
-    private val PRESERVED_SAVE_DIRS = listOf("saves", "save")
+    private val PRESERVED_SAVE_DIRS = listOf("saves", "save", "userdata", "user")
+    private val STANDALONE_SAVE_FILE_REGEX = Regex(
+        "^(save\\d+\\.(rvdata2|rvdata|rxdata|sav|lsd)|config\\.(rvdata2|ini|cfg)|.*\\.(rpgsave|rmmzsave|save))$",
+        RegexOption.IGNORE_CASE
+    )
 
     fun importZipAtomic(context: Context, uri: Uri, destDir: File): ImportResult {
-        val staging = File(destDir.parentFile, "${destDir.name}.staging")
+        val parent = destDir.parentFile ?: throw IllegalArgumentException("destDir must have a parent directory")
+        if (!parent.exists()) parent.mkdirs()
+
+        val staging = File(parent, "${destDir.name}.staging")
         if (staging.exists()) staging.deleteRecursively()
         staging.mkdirs()
 
@@ -37,11 +47,11 @@ object SafPackImporter {
                     while (true) {
                         val entry = zis.nextEntry ?: break
                         val normalized = entry.name.replace('\\', '/').trimStart('/')
-                        if (normalized.isEmpty() || normalized.contains("..")) {
+                        if (normalized.isEmpty() || normalized.split('/').any { it == ".." }) {
                             throw SecurityException("Unsafe ZIP entry rejected: ${entry.name}")
                         }
                         val outFile = File(canonicalStaging, normalized).canonicalFile
-                        if (!outFile.path.startsWith(canonicalPrefix)) {
+                        if (!outFile.path.startsWith(canonicalPrefix) && outFile != canonicalStaging) {
                             throw SecurityException("Zip-slip attempt rejected: ${entry.name}")
                         }
                         if (entry.isDirectory) {
@@ -69,31 +79,83 @@ object SafPackImporter {
                 throw IllegalArgumentException("Selected file is not a valid ZIP archive or contains 0 files; existing data and saves were not modified.")
             }
 
-            // Preserve existing user save directories if stored inside destDir
-            for (saveName in PRESERVED_SAVE_DIRS) {
-                val existingSaves = File(destDir, saveName)
-                val stagedSaves = File(staging, saveName)
-                if (existingSaves.exists() && existingSaves.isDirectory && !stagedSaves.exists()) {
-                    existingSaves.copyRecursively(stagedSaves, overwrite = false)
+            // Overlay existing user save directories & standalone save files onto staging.
+            // User saves ALWAYS overwrite empty directories or factory-default save templates from the ZIP!
+            var preservedSaves = 0
+            if (destDir.exists() && destDir.isDirectory) {
+                for (saveDirName in PRESERVED_SAVE_DIRS) {
+                    val existingSaves = File(destDir, saveDirName)
+                    if (existingSaves.exists() && existingSaves.isDirectory) {
+                        val stagedSaves = File(staging, saveDirName)
+                        preservedSaves += overlayUserFiles(existingSaves, stagedSaves)
+                    }
+                }
+                destDir.listFiles()?.forEach { rootChild ->
+                    if (rootChild.isFile && STANDALONE_SAVE_FILE_REGEX.matches(rootChild.name)) {
+                        copyFileFsync(rootChild, File(staging, rootChild.name))
+                        preservedSaves++
+                    }
                 }
             }
 
-            val backup = File(destDir.parentFile, "${destDir.name}.old")
+            val backup = File(parent, "${destDir.name}.old")
             if (backup.exists()) backup.deleteRecursively()
-            if (destDir.exists() && !destDir.renameTo(backup)) {
-                throw IllegalStateException("Failed to swap existing data directory")
+            if (destDir.exists()) {
+                moveDirOrFallback(destDir, backup)
             }
-            if (!staging.renameTo(destDir)) {
-                if (backup.exists()) backup.renameTo(destDir)
-                throw IllegalStateException("Failed to commit staged import")
+            try {
+                moveDirOrFallback(staging, destDir)
+            } catch (swapErr: Throwable) {
+                if (!destDir.exists() && backup.exists()) {
+                    try { moveDirOrFallback(backup, destDir) } catch (_: Throwable) {}
+                }
+                throw IllegalStateException("Failed to commit staged import", swapErr)
             }
             if (backup.exists()) backup.deleteRecursively()
 
             val hex = digest.digest().joinToString("") { "%02x".format(it) }
-            return ImportResult(hex, count, destDir)
+            return ImportResult(hex, count, preservedSaves, destDir)
         } catch (t: Throwable) {
             if (staging.exists()) staging.deleteRecursively()
             throw t
+        }
+    }
+
+    private fun overlayUserFiles(srcDir: File, dstDir: File): Int {
+        var copied = 0
+        if (!dstDir.exists()) dstDir.mkdirs()
+        srcDir.listFiles()?.forEach { child ->
+            val target = File(dstDir, child.name)
+            if (child.isDirectory) {
+                copied += overlayUserFiles(child, target)
+            } else if (child.isFile) {
+                copyFileFsync(child, target)
+                copied++
+            }
+        }
+        return copied
+    }
+
+    private fun copyFileFsync(src: File, dst: File) {
+        dst.parentFile?.mkdirs()
+        FileInputStream(src).use { fis ->
+            FileOutputStream(dst).use { fos ->
+                val buf = ByteArray(16384)
+                while (true) {
+                    val n = fis.read(buf)
+                    if (n <= 0) break
+                    fos.write(buf, 0, n)
+                }
+                fos.fd.sync()
+            }
+        }
+    }
+
+    private fun moveDirOrFallback(src: File, dst: File) {
+        if (src.renameTo(dst)) return
+        src.copyRecursively(dst, overwrite = true)
+        if (!src.deleteRecursively()) {
+            throw IllegalStateException("Failed to clean up source directory after cross-mount copy: ${src.path}")
         }
     }
 }
