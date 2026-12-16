@@ -143,7 +143,13 @@ object SafPackImporter {
                     val keys = entriesObj.keys()
                     while (keys.hasNext()) {
                         val rel = keys.next()
-                        val expectedHash = entriesObj.optJSONObject(rel)?.optString("source_hash", "") ?: ""
+                        val entryObj = entriesObj.optJSONObject(rel)
+                        val outputHash = entryObj?.optString("output_hash", "") ?: ""
+                        val expectedHash = if (outputHash.length == 64) {
+                            outputHash
+                        } else {
+                            entryObj?.optString("source_hash", "") ?: ""
+                        }
                         if (expectedHash.length == 64) {
                             val actualHash = extractedHashes[rel]
                                 ?: throw IllegalStateException("Corrupt Game Pack: missing manifest entry '$rel'")

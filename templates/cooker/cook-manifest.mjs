@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * portify Companion Asset Cooker Template (v2.0.0)
+ * portify Companion Asset Cooker Template (v2.2.0)
  *
  * Implements the SPEC.md §2 Cooker Integrity Contract:
  *   - Content-addressed incremental manifest (`{ source_hash, cooker_version, target_profile }`)
@@ -15,6 +15,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
 
 const COOKER_VERSION = "2.2.0";
 
@@ -158,28 +159,31 @@ export function cookDirectory({ sourceDir, outDir, targetProfile = "tier-4gb-mid
         }
 
         let action = "copied";
-        if (!dryRun) {
-          if (isTextTable) {
-            const raw = fs.readFileSync(full);
-            const normRes = normalizeCrlfBuffer(raw);
-            if (normRes.changed) {
-              atomicWriteBuffer(dest, normRes.buffer);
-              crlfNormalized++;
-              action = "normalized_lf";
-            } else {
-              atomicCopyFile(full, dest);
-            }
-          } else {
+        let outputHash = sourceHash;
+        let outputBytes = fs.statSync(full).size;
+        if (isTextTable) {
+          const raw = fs.readFileSync(full);
+          const normRes = normalizeCrlfBuffer(raw);
+          if (normRes.changed) {
+            if (!dryRun) atomicWriteBuffer(dest, normRes.buffer);
+            outputHash = crypto.createHash("sha256").update(normRes.buffer).digest("hex");
+            outputBytes = normRes.buffer.length;
+            crlfNormalized++;
+            action = "normalized_lf";
+          } else if (!dryRun) {
             atomicCopyFile(full, dest);
           }
+        } else if (!dryRun) {
+          atomicCopyFile(full, dest);
         }
 
         nextEntries[rel] = {
           source_hash: sourceHash,
+          output_hash: outputHash,
           cooker_version: COOKER_VERSION,
           target_profile: targetProfile,
           action,
-          bytes: fs.statSync(full).size,
+          bytes: outputBytes,
         };
         cookedCount++;
       }
@@ -206,4 +210,38 @@ export function cookDirectory({ sourceDir, outDir, targetProfile = "tier-4gb-mid
     atomicWriteBuffer(manifestPath, Buffer.from(JSON.stringify(manifest, null, 2) + "\n", "utf8"));
   }
   return { manifestPath, manifest };
+}
+
+const isDirectRun =
+  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectRun) {
+  const argv = process.argv.slice(2);
+  const opts = {};
+  for (let i = 0; i < argv.length; i++) {
+    const tok = argv[i];
+    if (tok === "--dry-run") {
+      opts.dryRun = true;
+    } else if (tok === "--help" || tok === "-h") {
+      console.log("Usage: node cook-manifest.mjs --source <game-dir> --out <cooked-dir> [--profile tier-4gb-mid] [--dry-run]");
+      process.exit(0);
+    } else if (tok.startsWith("--")) {
+      const k = tok.slice(2);
+      opts[k] = argv[i + 1];
+      i++;
+    }
+  }
+  if (!opts.source || !opts.out) {
+    console.error("Usage: node cook-manifest.mjs --source <game-dir> --out <cooked-dir> [--profile tier-4gb-mid] [--dry-run]");
+    process.exit(2);
+  }
+  const { manifestPath, manifest } = cookDirectory({
+    sourceDir: opts.source,
+    outDir: opts.out,
+    targetProfile: opts.profile || "tier-4gb-mid",
+    dryRun: Boolean(opts.dryRun),
+  });
+  console.log(
+    `Cooked ${manifest.stats.total_files} file(s) (cooked=${manifest.stats.cooked}, skipped=${manifest.stats.unchanged_skipped}, crlf_normalized=${manifest.stats.crlf_normalized}) -> ${manifestPath}`
+  );
 }

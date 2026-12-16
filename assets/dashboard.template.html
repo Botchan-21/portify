@@ -318,7 +318,7 @@ function renderHeader() {
   if (!plan) return;
   document.getElementById("hdr-game").textContent = plan.game_title || plan.game_id;
   document.getElementById("hdr-route").textContent = `${plan.source_platform} -> ${plan.target_platform} (${plan.selected_path})`;
-  document.getElementById("hdr-meta").textContent = `portify v${state.data.portify_version || "2.0.0"} • Generated ${state.data.generated_at || ""}`;
+  document.getElementById("hdr-meta").textContent = `portify v${state.data.portify_version || "2.2.0"} • Generated ${state.data.generated_at || ""}`;
 }
 
 function renderPathInspector(altMap) {

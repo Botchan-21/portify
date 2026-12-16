@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import crypto from "node:crypto";
 import zlib from "node:zlib";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -1009,6 +1010,45 @@ test("v2.2.0: 16KB ELF congruence, lossless Shift-JIS cooker, SafPackImporter ma
 
     const vfsKt = fs.readFileSync(path.join(repoRoot, "templates/shells/rpgmv-webview/VirtualHttpsVfsIntercept.kt"), "utf8");
     assert.match(vfsKt, /resolveEffectiveRoot/, "VirtualHttpsVfsIntercept must auto-resolve www/ root");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v2.2.0 regression: cooker emits output_hash matching normalized file, standalone CLI works, SafPackImporter prefers output_hash, and recipe --out creates nested dirs", () => {
+  const { root, proj } = makeTempProject("cook-recipe-reg", ["--from", "windows-x64", "--path", "engine-runtime-swap"]);
+  try {
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+    const srcDir = path.join(root, "raw-assets");
+    const outDir = path.join(root, "cooked-assets");
+    fs.mkdirSync(srcDir, { recursive: true });
+    fs.writeFileSync(path.join(srcDir, "items.tsv"), Buffer.from("id\tname\r\n1\tPotion\r\n", "utf8"));
+
+    // 1. Standalone CLI invocation of templates/cooker/cook-manifest.mjs
+    const cookerScript = path.join(repoRoot, "templates/cooker/cook-manifest.mjs");
+    const rCook = spawnSync(process.execPath, [cookerScript, "--source", srcDir, "--out", outDir], { encoding: "utf8" });
+    assert.equal(rCook.status, 0, rCook.stdout + rCook.stderr);
+    assert.match(rCook.stdout, /Cooked 1 file\(s\)/);
+
+    const manifest = JSON.parse(fs.readFileSync(path.join(outDir, "cooked-manifest.json"), "utf8"));
+    const cookedBytes = fs.readFileSync(path.join(outDir, "items.tsv"));
+    const actualCookedHash = crypto.createHash("sha256").update(cookedBytes).digest("hex");
+    const entry = manifest.entries["items.tsv"];
+    assert.equal(entry.action, "normalized_lf");
+    assert.equal(entry.output_hash, actualCookedHash, "output_hash must match normalized output bytes");
+    assert.notEqual(entry.output_hash, entry.source_hash, "source_hash tracks original CRLF input while output_hash tracks LF output");
+    assert.equal(entry.bytes, cookedBytes.length, "bytes must reflect actual cooked output size");
+
+    // 2. SafPackImporter.kt prefers output_hash with fallback to source_hash
+    const safKt = fs.readFileSync(path.join(repoRoot, "templates/shells/godot4-decoupled/SafPackImporter.kt"), "utf8");
+    assert.match(safKt, /optString\("output_hash"/, "SafPackImporter must check output_hash first");
+
+    // 3. `portify recipe --out <nested-nonexistent-dir>/recipegame.json` creates parent dirs & validates schema
+    const nestedOut = path.join(root, "dist", "nested", "recipegame.json");
+    const rRec = runCli(["recipe", "--project", proj, "--out", nestedOut]);
+    assert.equal(rRec.status, 0, rRec.stdout + rRec.stderr);
+    assert.equal(fs.existsSync(nestedOut), true, "Nested --out file must be created");
+    assert.match(rRec.stdout, /schema\.recipegame: recipegame\.json valid/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

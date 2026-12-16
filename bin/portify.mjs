@@ -23,6 +23,8 @@ import {
   VALID_TARGETS,
   VALID_PACKAGING_MODES,
   readJsonSafe,
+  loadSchema,
+  validateAgainstJsonSchema,
   validateProjectContracts,
   validateReceiptObject,
 } from "../lib/schema.mjs";
@@ -2928,14 +2930,23 @@ function cmdRecipe(args) {
     webConverterUrl: webUrl,
   });
   const outFile = args.out ? path.resolve(args.out) : path.join(projectDir, "recipegame.json");
+  fs.mkdirSync(path.dirname(outFile), { recursive: true });
   fs.writeFileSync(outFile, JSON.stringify(recipe, null, 2) + "\n", "utf8");
 
-  const recheck = validateProjectContracts(PORTIFY_ROOT, projectDir);
-  const recipeCheck = recheck.checks.find((c) => c.id === "schema.recipegame") || {
-    id: "schema.recipegame",
-    status: "pass",
-    message: `Generated recipegame.json -> ${outFile}`,
-  };
+  const recipeSchema = loadSchema(PORTIFY_ROOT, "recipegame.schema.json");
+  const recipeErrors = validateAgainstJsonSchema(recipe, recipeSchema);
+  const recipeCheck =
+    recipeErrors.length === 0
+      ? {
+          id: "schema.recipegame",
+          status: "pass",
+          message: `recipegame.json valid -> ${outFile}`,
+        }
+      : {
+          id: "schema.recipegame",
+          status: "fail",
+          message: `recipegame.json schema validation failed: ${recipeErrors.slice(0, 3).join("; ")}`,
+        };
   const outChecks = [
     ...checks.filter((c) => c.id === "schema.port-plan"),
     recipeCheck,
