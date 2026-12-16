@@ -2,8 +2,8 @@
   "schema_version": "1.0",
   "command": "verify",
   "lane": "headless",
-  "timestamp": "2026-12-16T09:22:10.901Z",
-  "repo_commit": "9a8ffee",
+  "timestamp": "2026-12-16T10:03:10.088Z",
+  "repo_commit": "ee88e08",
   "passed": true,
   "checks": [
     {
@@ -34,14 +34,14 @@
     {
       "id": "verify.16kb-elf",
       "status": "skip",
-      "message": "Pass --so-dir <dir> to run llvm-objdump 16 KB LOAD alignment check"
+      "message": "Pass --so-dir <dir> or --apk <file.apk> to run llvm-objdump 16 KB LOAD alignment check"
     },
     {
       "id": "verify.16kb-apk",
       "status": "skip",
-      "message": "Pass --apk <file.apk> to verify zipalign -P 16 alignment"
+      "message": "Pass --apk <file.apk> to verify zipalign -P 16 & aapt2 branding"
     }
   ],
   "artifacts": [],
-  "digest_sha256": "2f9235d16c614de3b0585abe03aad01f0ea40d70c9b9267322c8f1fd027f50d4"
+  "digest_sha256": "faf075f614a697fc1c86d730ff45d965665c4dac87b8615c3b1a32e5343afc23"
 }

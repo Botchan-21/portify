@@ -25,6 +25,16 @@ AI may propose candidate game states, but **only verified runtime hooks may swit
 - Automatically hide the switcher pill alongside touch controls when a physical Bluetooth/USB gamepad is active.
 - Log candidate state transitions via `PortifyTrace` in parallel so `portify trace --approve` can upgrade the port to verified hooks later.
 
+### Canonical `PortifyTrace` Log Specification
+Emit log lines with tag `PortifyTrace` (via Android `Log.i("PortifyTrace", ...)` or WebView `console.log("PortifyTrace: ...")`) using any of these standardized formats parsed by `portify trace`:
+```text
+PortifyTrace: Scene_Boot -> Scene_Title
+PortifyTrace: STATE gameplay
+PortifyTrace: state_push=inventory
+PortifyTrace: state_pop=inventory
+```
+State names should match keys in `controls.json` (case-insensitive) or appear in `hook_symbol` so `portify trace --approve` can flip `hook_verified: true` deterministically.
+
 ## 2. Genre-Aware Control Strategy (Avoid Generic Gamepad Clutter)
 - **Console Action/RPG → Mobile:** Context-aware buttons (e.g., show Reload/Interact only in valid state), direct touch in menus/inventory, optional `FF>>` hold button.
 - **PC RTS / Point-and-Click / Card → Mobile:** Use `direct-touch` (tap = left click, long-press / two-finger = right click, pinch = zoom, drag = box select) instead of a virtual stick.

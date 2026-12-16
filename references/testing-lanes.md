@@ -13,11 +13,9 @@ Load this playbook during **Stage 4 (`portify verify`)** and **Phase 4–7**.
 - Controls hygiene check: every touch target `>= 48 dp`, zero duplicate IDs, all actions declared, zero unverified states marked production-ready.
 
 ### Lane 2 — `adb` (Real Android Device)
-- `adb install -r <app.apk>` and launch main activity.
-- Capture `adb logcat` watching for `FATAL EXCEPTION`, `SIGSEGV`, `SIGABRT`, `ANR`, `VK_ERROR`, `EGL_CONTEXT_LOST`, and `JNI DETECTED ERROR`.
-- Capture `adb exec-out screencap -p` at boot/menu/gameplay milestones.
-- Capture `adb shell dumpsys gfxinfo <pkg>` (FPS/frame pacing), `dumpsys meminfo <pkg>`, and `getconf PAGE_SIZE`.
-- Optional image-based automation via **Airtest (`AirtestProject/Airtest`)** for OpenGL/Vulkan games without Android View trees.
+- Pass `--package <pkg>` (or let `portify` read `packaging.package_name` from `port-plan.json`) and optional `--launch` + `--serial <id>`.
+- Automatically verifies package installation (`adb shell pm path <pkg>`), `PAGE_SIZE`, scans `adb logcat -d` for `FATAL EXCEPTION`, `SIGSEGV`, `SIGABRT`, `ANR in`, and `JNI DETECTED ERROR`, and records `TOTAL PSS` from `adb shell dumpsys meminfo <pkg>` into `receipts/gate-verify-adb.json`.
+- Capture `adb exec-out screencap -p` at boot/menu/gameplay milestones and optional image-based automation via **Airtest (`AirtestProject/Airtest`)** for OpenGL/Vulkan games without Android View trees.
 
 ### Lane 3 — `avd` (Android Virtual Device / Waydroid / CI Emulator)
 - Matrix testing across `16:9`, `20:9`, foldable ratios, and `16 KB` emulator images (e.g., `reactivecircus/android-emulator-runner` + `Maestro` flows for launcher/importer UI).

@@ -13,7 +13,7 @@
       "properties": {
         "id": { "type": "string", "minLength": 1 },
         "title": { "type": "string" },
-        "code_origin": { "type": "string", "enum": ["source", "decompiled", "static_recomp", "binary_only"] },
+        "code_origin": { "type": "string", "enum": ["source", "decompiled", "clean_room_reimpl", "static_recomp", "binary_only"] },
         "license": { "type": "string", "minLength": 1 }
       }
     },

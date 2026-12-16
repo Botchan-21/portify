@@ -31,8 +31,9 @@ You are executing a **strict, artifact-first, gated game porting pipeline**. Do 
    - Isolate all OS quirks (SDL3 lifecycle, surface recreation, atomic saves, lowercase VFS, safe-area cutouts, thermal scaling) inside the PAL/VFS layer. Never scatter raw `#ifdef __ANDROID__` hacks across game logic.
 4. **Verified Hooks Only for Controls:**
    - Never wire `controls.json` states based solely on guessed function/variable names. Follow the 4-stage verification flow (Static → Runtime Trace → Human Confirmation → `portify_push_state` / `portify_pop_state`).
-5. **Memory & Handoff Discipline:**
-   - Maintain `HANDOFF.md` (proven results + **ruled-out list** so future sessions never repeat failed experiments) and `MEMORY.md` using templates in `templates/`.
+5. **Memory, Handoff & Multi-Game Workspace Discipline:**
+   - Maintain `HANDOFF.md` (proven results + **ruled-out list** so future sessions never repeat failed experiments) and `MEMORY.md` using `templates/HANDOFF.template.md` and `templates/MEMORY.template.md`.
+   - In multi-game workspaces, isolate each game in its own per-game directory (`--project ports/<game-id>`) so contracts never overwrite each other at the workspace root.
 6. **Legal, Asset & Branding Hygiene:**
    - Never commit copyrighted game assets, ROMs, ISOs, decrypted executables, or proprietary engine runtime binaries into clean-shell repositories. For `decoupled-shell` ports, `portify verify` must confirm zero commercial assets are bundled in the shell directory and built APK.
    - Output APKs **must** use the game's original title (`packaging.app_name`) and original icon (`packaging.icon_source`, extracted/staged at build time)—never generic `"Android App"` or `"Unity Player"` placeholders.
@@ -88,11 +89,11 @@ Run deterministic verification lanes:
 ```bash
 node <portify-dir>/bin/portify.mjs verify --project <project-dir> --lane headless --shell-dir <shell-dir> --apk <path/to/app.apk>
 # When an Android device is attached (use --serial if multiple devices/emulators are connected):
-node <portify-dir>/bin/portify.mjs verify --project <project-dir> --lane adb [--serial <device-id>]
+node <portify-dir>/bin/portify.mjs verify --project <project-dir> --lane adb --package <com.example.game> [--serial <device-id>] [--launch]
 # Capture and verify runtime PortifyTrace state transitions before flipping hook_verified: true:
 node <portify-dir>/bin/portify.mjs trace --project <project-dir> [--serial <device-id> | --log <trace.log>] [--approve]
 ```
-Verify 16 KB page alignment (`llvm-objdump` align `2**14`, `zipalign -P 16`), zero hardcoded `4096` traps, original APK branding (`app_name` & `icon_source`), controls hygiene (`>=48 dp`, no overlaps, within safe area), and clean asset separation in both `--shell-dir` and the built `--apk`.
+When `--apk` is provided without `--so-dir`, `verify` automatically extracts `lib/arm64-v8a/*.so` from the APK to run `llvm-objdump` 16 KB checks and invokes `aapt2 dump badging` to verify the actual embedded `application-label` and `application-icon`.
 
 ### Stage 5 — Interactive Dashboard & Controls Simulator (`portify report`)
 Generate the standalone single-file HTML report:

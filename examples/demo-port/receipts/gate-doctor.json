@@ -2,8 +2,8 @@
   "schema_version": "1.0",
   "command": "doctor",
   "lane": "static",
-  "timestamp": "2026-12-16T09:22:10.373Z",
-  "repo_commit": "9a8ffee",
+  "timestamp": "2026-12-16T10:03:09.489Z",
+  "repo_commit": "ee88e08",
   "feasibility": "feasible",
   "passed": true,
   "checks": [
@@ -44,5 +44,5 @@
     }
   ],
   "artifacts": [],
-  "digest_sha256": "0b604ed944115d321b511af4c95cd2a74bc7b9fb1c50984d0c2fd6f264149218"
+  "digest_sha256": "de3618c9931376f98d9b8d5cccdd9c920cafea883dc094f3b1b6ea9d9c10ab31"
 }

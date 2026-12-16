@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * portify CLI (v0.3.0)
+ * portify CLI (v0.4.0)
  * Deterministic, gated game porting pipeline:
  *   init | doctor | validate | verify | trace | pivot | report
  */
@@ -8,6 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import zlib from "node:zlib";
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -15,7 +16,7 @@ import { fileURLToPath } from "node:url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORTIFY_ROOT = path.resolve(__dirname, "..");
-const VERSION = "0.3.0";
+const VERSION = "0.4.0";
 const IS_WIN = process.platform === "win32";
 
 const VALID_PATHS = [
@@ -161,7 +162,7 @@ function resolveTool(toolName) {
       const p = path.join(sdk, "platform-tools", exe);
       if (fs.existsSync(p)) return p;
     }
-    if (toolName === "zipalign" || toolName === "apksigner") {
+    if (toolName === "zipalign" || toolName === "apksigner" || toolName === "aapt2") {
       const btDir = path.join(sdk, "build-tools");
       if (fs.existsSync(btDir)) {
         const versions = fs.readdirSync(btDir).sort(compareSemverDesc);
@@ -212,16 +213,41 @@ function listZipEntries(zipPath) {
   const entries = [];
   for (let i = 0; i < totalEntries && cdOffset + 46 <= buf.length; i++) {
     if (buf.readUInt32LE(cdOffset) !== 0x02014b50) break;
+    const method = buf.readUInt16LE(cdOffset + 10);
     const compSize = buf.readUInt32LE(cdOffset + 20);
     const uncompSize = buf.readUInt32LE(cdOffset + 24);
     const nameLen = buf.readUInt16LE(cdOffset + 28);
     const extraLen = buf.readUInt16LE(cdOffset + 30);
     const commentLen = buf.readUInt16LE(cdOffset + 32);
+    const localHeaderOffset = buf.readUInt32LE(cdOffset + 42);
     const name = buf.toString("utf8", cdOffset + 46, cdOffset + 46 + nameLen);
-    entries.push({ name, compSize, uncompSize });
+    entries.push({ name, method, compSize, uncompSize, localHeaderOffset });
     cdOffset += 46 + nameLen + extraLen + commentLen;
   }
   return entries;
+}
+
+function extractZipEntries(zipPath, predicate, outDir) {
+  const buf = fs.readFileSync(zipPath);
+  const entries = listZipEntries(zipPath).filter(predicate);
+  const extracted = [];
+  fs.mkdirSync(outDir, { recursive: true });
+  for (const e of entries) {
+    const lh = e.localHeaderOffset;
+    if (lh + 30 > buf.length || buf.readUInt32LE(lh) !== 0x04034b50) continue;
+    const nameLen = buf.readUInt16LE(lh + 26);
+    const extraLen = buf.readUInt16LE(lh + 28);
+    const dataStart = lh + 30 + nameLen + extraLen;
+    const rawSlice = buf.subarray(dataStart, dataStart + e.compSize);
+    let outBuf;
+    if (e.method === 0) outBuf = rawSlice;
+    else if (e.method === 8) outBuf = zlib.inflateRawSync(rawSlice);
+    else continue;
+    const dest = path.join(outDir, path.basename(e.name));
+    fs.writeFileSync(dest, outBuf);
+    extracted.push(dest);
+  }
+  return extracted;
 }
 
 const DEFAULT_IGNORED_DIRS = new Set([
@@ -478,12 +504,22 @@ function scanSourceGameDir(sourceDir) {
   const rels = files.map((f) => path.relative(sourceDir, f).replace(/\\/g, "/"));
   const lowerRels = rels.map((r) => r.toLowerCase());
 
-  // Engine detection
+  // Engine detection (RPG Maker, Godot, Unity, Visual Novels, Native C/C++)
   const engines = [];
   if (lowerRels.some((r) => r.endsWith("js/rpg_core.js"))) engines.push("RPG Maker MV");
   if (lowerRels.some((r) => r.endsWith("js/rmmz_core.js"))) engines.push("RPG Maker MZ");
   if (lowerRels.some((r) => r.endsWith("game.rgss3a"))) engines.push("RPG Maker VX Ace (RGSS3)");
-  if (lowerRels.some((r) => r.endsWith(".pck"))) engines.push("Godot (.pck)");
+  if (lowerRels.some((r) => r.endsWith(".pck") && !r.endsWith("scene.pck"))) engines.push("Godot (.pck)");
+  const isEntis = lowerRels.some((r) => /\.(noa|csx|eri|mio|mei)$/.test(r));
+  const isKiriKiri = lowerRels.some((r) => r.endsWith(".xp3"));
+  const isRenPy = lowerRels.some((r) => r.endsWith(".rpa"));
+  const isNScripter = lowerRels.some((r) => r.endsWith(".nsa") || r.endsWith("nscript.dat"));
+  const isSiglus = lowerRels.some((r) => r.endsWith("scene.pck") || r.endsWith("seen.txt"));
+  if (isEntis) engines.push("Entis GLS / Cotopha (VN)");
+  if (isKiriKiri) engines.push("KiriKiri / KirikiriZ (VN)");
+  if (isRenPy) engines.push("Ren'Py (VN)");
+  if (isNScripter) engines.push("NScripter / ONScripter (VN)");
+  if (isSiglus) engines.push("Siglus / RealLive (VN)");
   const isUnity = lowerRels.some(
     (r) =>
       r.includes("managed/assembly-csharp.dll") ||
@@ -500,6 +536,32 @@ function scanSourceGameDir(sourceDir) {
     status: "pass",
     message: engines.length ? `Detected engine(s) in source: ${engines.join(", ")} (${files.length} files scanned)` : `Scanned ${files.length} files (custom/unknown engine)`,
   });
+
+  // Root .exe PE architecture probe
+  const exeArchs = [];
+  for (let i = 0; i < files.length; i++) {
+    if (!rels[i].includes("/") && lowerRels[i].endsWith(".exe")) {
+      const arch = inspectPeArch(files[i]);
+      if (arch) exeArchs.push(`${rels[i]} (${arch})`);
+    }
+  }
+  if (exeArchs.length > 0) {
+    checks.push({
+      id: "doctor.pe-executables",
+      status: "pass",
+      message: `Detected Windows PE executable(s): ${exeArchs.slice(0, 5).join(", ")}`,
+    });
+  }
+
+  // Japanese VN / Shift-JIS (CP932) encoding warning
+  const hasNonAsciiNames = rels.some((r) => /[^\x00-\x7f]/.test(r));
+  if (isEntis || isKiriKiri || isNScripter || isSiglus || hasNonAsciiNames) {
+    checks.push({
+      id: "doctor.encoding-shift-jis",
+      status: "warn",
+      message: "Japanese VN engine or non-ASCII filenames detected — verify Shift-JIS / CP932 -> UTF-8 conversion in VFS, archive reader, and text renderer.",
+    });
+  }
 
   // --- Deep Unity Binary Probe ---
   if (isUnity) {
@@ -820,12 +882,19 @@ function cmdDoctor(args) {
   let feasibility = "feasible";
 
   if (profile && plan) {
-    if (profile.game.code_origin === "binary_only" && plan.selected_path !== "embedded-emulator") {
+    if (profile.game.code_origin === "binary_only" && plan.selected_path === "decomp-reimpl") {
+      if (feasibility === "feasible") feasibility = "conditional";
+      checks.push({
+        id: "doctor.code-origin",
+        status: "warn",
+        message: "code_origin is 'binary_only' with path 'decomp-reimpl' — valid for clean-room engine reimplementation (consider setting code_origin: 'clean_room_reimpl' once engine scaffold exists).",
+      });
+    } else if (profile.game.code_origin === "binary_only" && plan.selected_path !== "embedded-emulator") {
       feasibility = "infeasible";
       checks.push({
         id: "doctor.code-origin",
         status: "fail",
-        message: "code_origin is 'binary_only' without decomp/recomp; switch selected_path to 'embedded-emulator' or abort.",
+        message: "code_origin is 'binary_only' without decomp/recomp; switch selected_path to 'embedded-emulator' or 'decomp-reimpl' (clean-room) or abort.",
       });
     } else {
       checks.push({
@@ -1047,37 +1116,61 @@ function cmdVerify(args) {
       }
     }
 
-    // 3. Optional 16 KB .so alignment check (cross-platform llvm-objdump)
+    // 3. 16 KB .so alignment check (supports --so-dir OR auto-extract from --apk)
+    let soFiles = [];
+    let tempSoDir = null;
     if (args["so-dir"]) {
-      const soDir = path.resolve(args["so-dir"]);
-      const soFiles = walkFiles(soDir, 3).filter((f) => f.endsWith(".so"));
+      soFiles = walkFiles(path.resolve(args["so-dir"]), 3).filter((f) => f.endsWith(".so"));
+    } else if (args.apk && fs.existsSync(path.resolve(args.apk))) {
+      try {
+        tempSoDir = fs.mkdtempSync(path.join(os.tmpdir(), "portify-so-"));
+        soFiles = extractZipEntries(
+          path.resolve(args.apk),
+          (e) => /^lib\/arm64-v8a\/.+\.so$/i.test(e.name),
+          tempSoDir
+        );
+      } catch (err) {
+        checks.push({ id: "verify.16kb-elf", status: "warn", message: `Failed to auto-extract .so from APK: ${err.message}` });
+      }
+    }
+
+    if (args["so-dir"] || (args.apk && soFiles.length > 0)) {
       const objdumpBin = resolveTool("llvm-objdump");
       if (!objdumpBin) {
-        checks.push({ id: "verify.16kb-elf", status: "skip", message: "llvm-objdump not found in PATH or Android NDK" });
+        checks.push({
+          id: "verify.16kb-elf",
+          status: "skip",
+          message: `Found ${soFiles.length} .so lib(s)${tempSoDir ? " (auto-extracted from APK)" : ""}, but llvm-objdump not found in PATH or Android NDK`,
+        });
       } else if (soFiles.length === 0) {
-        checks.push({ id: "verify.16kb-elf", status: "warn", message: `No .so files found in ${soDir}` });
+        checks.push({ id: "verify.16kb-elf", status: "warn", message: "No .so files found to inspect" });
       } else {
         const bad = [];
         for (const so of soFiles) {
-          const out = execFileSync(objdumpBin, ["-p", so]).toString();
-          const loads = out.split(/\r?\n/).filter((l) => l.includes("LOAD"));
-          if (loads.some((l) => !l.includes("2**14") && !l.includes("2**15") && !l.includes("2**16"))) {
-            bad.push(path.basename(so));
+          try {
+            const out = execFileSync(objdumpBin, ["-p", so], { stdio: ["ignore", "pipe", "pipe"] }).toString();
+            const loads = out.split(/\r?\n/).filter((l) => l.includes("LOAD"));
+            if (loads.length === 0 || loads.some((l) => !l.includes("2**14") && !l.includes("2**15") && !l.includes("2**16"))) {
+              bad.push(path.basename(so));
+            }
+          } catch {
+            bad.push(`${path.basename(so)} (invalid ELF)`);
           }
         }
         checks.push({
           id: "verify.16kb-elf",
-          status: bad.length ? "fail" : "pass",
+          status: bad.length ? (isLegacy32 ? "warn" : "fail") : "pass",
           message: bad.length
             ? `ELF LOAD alignment < 16 KB (2**14): ${bad.join(", ")}`
-            : `All ${soFiles.length} .so libraries aligned to >= 16 KB (${path.basename(objdumpBin)})`,
+            : `All ${soFiles.length} .so libraries${tempSoDir ? " (auto-extracted from APK)" : ""} aligned to >= 16 KB (${path.basename(objdumpBin)})`,
         });
       }
-    } else {
-      checks.push({ id: "verify.16kb-elf", status: "skip", message: "Pass --so-dir <dir> to run llvm-objdump 16 KB LOAD alignment check" });
+    } else if (!args.apk) {
+      checks.push({ id: "verify.16kb-elf", status: "skip", message: "Pass --so-dir <dir> or --apk <file.apk> to run llvm-objdump 16 KB LOAD alignment check" });
     }
+    if (tempSoDir) fs.rmSync(tempSoDir, { recursive: true, force: true });
 
-    // 4. Optional zipalign -P 16 check (cross-platform Android SDK auto-discovery)
+    // 4. Optional zipalign -P 16 & aapt2 binary branding check
     if (args.apk) {
       const apkPath = path.resolve(args.apk);
       const zipalignBin = resolveTool("zipalign");
@@ -1088,11 +1181,33 @@ function cmdVerify(args) {
           execFileSync(zipalignBin, ["-v", "-c", "-P", "16", "4", apkPath], { stdio: "pipe" });
           checks.push({ id: "verify.16kb-apk", status: "pass", message: `zipalign -P 16 verified for ${path.basename(apkPath)} (${zipalignBin})` });
         } catch {
-          checks.push({ id: "verify.16kb-apk", status: "fail", message: `zipalign -P 16 failed for ${path.basename(apkPath)}` });
+          checks.push({ id: "verify.16kb-apk", status: isLegacy32 ? "warn" : "fail", message: `zipalign -P 16 failed for ${path.basename(apkPath)}` });
+        }
+      }
+
+      const aapt2Bin = resolveTool("aapt2");
+      if (!aapt2Bin) {
+        checks.push({ id: "verify.apk-binary-branding", status: "skip", message: "aapt2 not found in PATH or Android SDK build-tools (cannot inspect APK label/icon)" });
+      } else {
+        try {
+          const badging = execFileSync(aapt2Bin, ["dump", "badging", apkPath], { stdio: ["ignore", "pipe", "pipe"] }).toString();
+          const labelM = badging.match(/application-label:'([^']+)'/);
+          const iconM = badging.match(/application-icon-\d+:'([^']+)'/) || badging.match(/icon='([^']+)'/);
+          const apkLabel = labelM ? labelM[1] : "";
+          const apkIcon = iconM ? iconM[1] : "";
+          if (!apkLabel || GENERIC_APP_NAMES.has(apkLabel.toLowerCase())) {
+            checks.push({ id: "verify.apk-binary-branding", status: "fail", message: `APK embedded label ('${apkLabel || "missing"}') is generic; must match original game title` });
+          } else if (!apkIcon) {
+            checks.push({ id: "verify.apk-binary-branding", status: "warn", message: `APK embedded label='${apkLabel}', but no application-icon entry detected` });
+          } else {
+            checks.push({ id: "verify.apk-binary-branding", status: "pass", message: `APK binary branding verified via aapt2: label='${apkLabel}', icon='${apkIcon}'` });
+          }
+        } catch (err) {
+          checks.push({ id: "verify.apk-binary-branding", status: "warn", message: `aapt2 dump badging failed: ${err.message}` });
         }
       }
     } else {
-      checks.push({ id: "verify.16kb-apk", status: "skip", message: "Pass --apk <file.apk> to verify zipalign -P 16 alignment" });
+      checks.push({ id: "verify.16kb-apk", status: "skip", message: "Pass --apk <file.apk> to verify zipalign -P 16 & aapt2 branding" });
     }
   } else if (lane === "adb") {
     const adbBin = resolveTool("adb");
@@ -1104,13 +1219,58 @@ function cmdVerify(args) {
         if (!devSel.ok) {
           checks.push({ id: "verify.adb-device", status: "fail", message: devSel.error });
         } else {
-          const pageSize = execFileSync(adbBin, ["-s", devSel.serial, "shell", "getconf", "PAGE_SIZE"]).toString().trim();
+          const serial = devSel.serial;
+          const pageSize = execFileSync(adbBin, ["-s", serial, "shell", "getconf", "PAGE_SIZE"]).toString().trim();
           const note = devSel.note ? ` (${devSel.note})` : "";
           checks.push({
             id: "verify.adb-device",
             status: "pass",
-            message: `Connected device ${devSel.serial}, PAGE_SIZE=${pageSize}${note}`,
+            message: `Connected device ${serial}, PAGE_SIZE=${pageSize}${note}`,
           });
+
+          const pkg = args.package || plan?.packaging?.package_name;
+          if (pkg) {
+            const pmOut = execFileSync(adbBin, ["-s", serial, "shell", "pm", "path", pkg], { stdio: ["ignore", "pipe", "pipe"] }).toString().trim();
+            if (!pmOut.includes("package:")) {
+              checks.push({ id: "verify.adb-package", status: "fail", message: `Package '${pkg}' is not installed on ${serial}` });
+            } else {
+              checks.push({ id: "verify.adb-package", status: "pass", message: `Package '${pkg}' installed (${pmOut.split(/\r?\n/)[0]})` });
+              if (args.launch) {
+                try {
+                  execFileSync(adbBin, ["-s", serial, "shell", "monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1"], { stdio: "ignore" });
+                  checks.push({ id: "verify.adb-launch", status: "pass", message: `Launched '${pkg}' via monkey LAUNCHER intent` });
+                } catch (e) {
+                  checks.push({ id: "verify.adb-launch", status: "warn", message: `Launch command failed for '${pkg}': ${e.message}` });
+                }
+              }
+              try {
+                const logOut = execFileSync(adbBin, ["-s", serial, "logcat", "-d", "-t", "300"], { stdio: ["ignore", "pipe", "ignore"] }).toString();
+                const crashes = logOut
+                  .split(/\r?\n/)
+                  .filter((l) => l.includes(pkg) && /(FATAL EXCEPTION|SIGSEGV|SIGABRT|ANR in|JNI DETECTED ERROR)/i.test(l));
+                checks.push({
+                  id: "verify.adb-logcat-crashes",
+                  status: crashes.length ? "fail" : "pass",
+                  message: crashes.length
+                    ? `Detected ${crashes.length} crash/ANR line(s) for '${pkg}' in recent logcat: ${crashes[0].slice(0, 120)}`
+                    : `Zero FATAL/SIGSEGV/ANR lines for '${pkg}' in recent logcat`,
+                });
+              } catch {
+                checks.push({ id: "verify.adb-logcat-crashes", status: "skip", message: "Could not read logcat buffer" });
+              }
+              try {
+                const memOut = execFileSync(adbBin, ["-s", serial, "shell", "dumpsys", "meminfo", pkg], { stdio: ["ignore", "pipe", "ignore"] }).toString();
+                const pssM = memOut.match(/TOTAL\s+PSS:\s*(\d+)/i) || memOut.match(/TOTAL\s+(\d+)/);
+                checks.push({
+                  id: "verify.adb-meminfo",
+                  status: "pass",
+                  message: pssM ? `dumpsys meminfo '${pkg}': TOTAL PSS = ${pssM[1]} KB` : `dumpsys meminfo '${pkg}': process not currently resident`,
+                });
+              } catch {
+                checks.push({ id: "verify.adb-meminfo", status: "skip", message: "Could not query dumpsys meminfo" });
+              }
+            }
+          }
         }
       } catch (err) {
         checks.push({ id: "verify.adb-device", status: "fail", message: err.message });
@@ -1189,8 +1349,9 @@ function cmdTrace(args) {
         observedStates.add(seg);
       }
     } else {
+      const kvMatch = body.match(/^(?:state_push|state_pop|state)\s*=\s*([A-Za-z0-9_.-]+)/i);
       const stateMatch = body.match(/^(?:STATE|PUSH|POP)\s+([A-Za-z0-9_.-]+)/i);
-      const token = stateMatch ? stateMatch[1] : body.split(/\s+/)[0];
+      const token = kvMatch ? kvMatch[1] : stateMatch ? stateMatch[1] : body.split(/\s+/)[0];
       if (token) {
         observedStates.add(token);
         if (!seenTrans.has(body)) {
@@ -1375,7 +1536,7 @@ Usage:
   portify init     --dir <dir> --id <game-id> [--from windows-x64] [--to android-arm64] [--path engine-runtime-swap] [--mode decoupled-shell] [--template rpgmv|godot4|mkxpz]
   portify doctor   --project <dir> [--source <game-dir>]
   portify validate --project <dir>
-  portify verify   --project <dir> [--lane headless|adb|avd|pc|parity] [--shell-dir <dir>] [--so-dir <dir>] [--apk <file.apk>] [--serial <device-id>]
+  portify verify   --project <dir> [--lane headless|adb|avd|pc|parity] [--shell-dir <dir>] [--so-dir <dir>] [--apk <file.apk>] [--package <pkg>] [--serial <device-id>] [--launch]
   portify trace    --project <dir> [--serial <device-id> | --log <trace.log>] [--approve]
   portify pivot    --project <dir> --to <android-arm64|windows-x64|linux-x64>
   portify report   --project <dir> [--out <dashboard.html>]
