@@ -6,6 +6,42 @@ import os from "node:os";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { overall } from "../bin/portify.mjs";
+import { encodePng } from "../lib/visual.mjs";
+
+function makeSolidPng(w, h, r, g, b) {
+  const buf = Buffer.alloc(w * h * 4);
+  for (let i = 0; i < w * h; i++) {
+    buf[i * 4] = r;
+    buf[i * 4 + 1] = g;
+    buf[i * 4 + 2] = b;
+    buf[i * 4 + 3] = 255;
+  }
+  return encodePng(w, h, buf);
+}
+
+function makeRichPng(w, h, corruptBox = false) {
+  const buf = Buffer.alloc(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      buf[i] = (x * 5) & 255;
+      buf[i + 1] = (y * 7) & 255;
+      buf[i + 2] = ((x ^ y) * 3) & 255;
+      buf[i + 3] = 255;
+    }
+  }
+  if (corruptBox) {
+    for (let y = 10; y < 30; y++) {
+      for (let x = 10; x < 35; x++) {
+        const i = (y * w + x) * 4;
+        buf[i] = 255;
+        buf[i + 1] = 255;
+        buf[i + 2] = 255;
+      }
+    }
+  }
+  return encodePng(w, h, buf);
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -191,6 +227,120 @@ test("P0-7: pivot returns INCOMPLETE (exit 3) when layers are still unknown", ()
     const receipt = JSON.parse(fs.readFileSync(path.join(proj, "receipts", "gate-pivot.json"), "utf8"));
     assert.equal(receipt.result, "INCOMPLETE");
     assert.equal(receipt.passed, false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v0.5.0: visual gate rejects black-screen fixture (FAILED) and passes static rich menu (not frozen)", () => {
+  const { root, proj } = makeTempProject("vischeck");
+  try {
+    const blackPath = path.join(root, "black.png");
+    const menuPath = path.join(root, "menu.png");
+    fs.writeFileSync(blackPath, makeSolidPng(160, 90, 0, 0, 0));
+    fs.writeFileSync(menuPath, makeRichPng(160, 90, false));
+
+    const rBlack = runCli(["visual", "--project", proj, "--shot", blackPath, "--checkpoint", "boot"]);
+    assert.equal(rBlack.status, 1, `Black screen must FAIL, got ${rBlack.status}\n${rBlack.stdout}`);
+    const mAfterBlack = JSON.parse(fs.readFileSync(path.join(proj, "verification-matrix.json"), "utf8"));
+    assert.equal(mAfterBlack.gates.VISUAL.status, "fail");
+
+    // Static menu with identical prev-shot and expects_motion=false MUST pass
+    const rMenu = runCli(["visual", "--project", proj, "--shot", menuPath, "--prev-shot", menuPath, "--checkpoint", "title"]);
+    assert.equal(rMenu.status, 0, `Static menu must NOT false-fail as frozen, got ${rMenu.status}\n${rMenu.stdout}`);
+
+    // Same identical frames WITH --expects-motion MUST fail as frozen
+    const rFrozen = runCli(["visual", "--project", proj, "--shot", menuPath, "--prev-shot", menuPath, "--checkpoint", "battle", "--expects-motion"]);
+    assert.equal(rFrozen.status, 1, `Frozen motion checkpoint must FAIL, got ${rFrozen.status}`);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v0.5.0: Sol Trigger broken build (alive process + 0 crashes, but white screen + silent audio + stub debt) FAILS automatically", () => {
+  const { root, proj } = makeTempProject("soltrigger-broken");
+  try {
+    const fakeBin = path.join(root, "bin");
+    fs.mkdirSync(fakeBin, { recursive: true });
+    const mockAdb = path.join(fakeBin, "adb");
+    fs.writeFileSync(
+      mockAdb,
+      `#!${process.execPath}
+const args = process.argv.slice(2).join(" ");
+if (args.includes("devices")) console.log("List of devices attached\\nDEV001\\tdevice");
+else if (args.includes("getconf PAGE_SIZE")) console.log("16384");
+else if (args.includes("pm path")) console.log("package:/data/app/com.portify.soltrigger/base.apk");
+else if (args.includes("pidof")) console.log("4242");
+else if (args.includes("logcat -b crash")) console.log("");
+else if (args.includes("exit-info")) console.log("No exit info");
+else if (args.includes("meminfo")) console.log("TOTAL PSS: 120000");
+`
+    );
+    fs.chmodSync(mockAdb, 0o755);
+
+    const healthLog = path.join(root, "health.log");
+    fs.writeFileSync(
+      healthLog,
+      "PortifyHealth: run=st1 frame=120 draws=55 present_err=0 audio_frames=48000 audio_peak=0.0 xrun=0 video_frames=0 state=battle\n" +
+        "PortifyHealth: run=st1 frame=180 draws=55 present_err=0 audio_frames=96000 audio_peak=0.0 xrun=0 video_frames=0 state=battle\n" +
+        "PortifyStub: fn=__sceSasConcatenateATRAC3 count=14\n"
+    );
+    const whiteShot = path.join(root, "white.png");
+    fs.writeFileSync(whiteShot, makeSolidPng(160, 90, 255, 255, 255));
+
+    const res = runCli(
+      ["verify", "--project", proj, "--lane", "adb", "--package", "com.portify.soltrigger", "--health-log", healthLog, "--shot", whiteShot],
+      { PATH: `${fakeBin}${path.delimiter}${process.env.PATH}` }
+    );
+    assert.equal(res.status, 1, `Broken Sol Trigger build must FAIL, got ${res.status}\n${res.stdout}`);
+    const matrix = JSON.parse(fs.readFileSync(path.join(proj, "verification-matrix.json"), "utf8"));
+    assert.equal(matrix.gates.AUDIO.status, "fail");
+    assert.equal(matrix.gates.VISUAL.status, "fail");
+    assert.equal(matrix.playable_ok, false);
+    assert.match(res.stdout, /Stub Debt Ledger/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v0.5.0: block-grid parity catches single corrupted block & diverge finds first divergent checkpoint", () => {
+  const { root, proj } = makeTempProject("paritycheck");
+  try {
+    const refDir = path.join(root, "ref");
+    const portDir = path.join(root, "port");
+    fs.mkdirSync(refDir, { recursive: true });
+    fs.mkdirSync(portDir, { recursive: true });
+
+    const good = makeRichPng(160, 90, false);
+    const bad = makeRichPng(160, 90, true);
+    fs.writeFileSync(path.join(refDir, "01_title.png"), good);
+    fs.writeFileSync(path.join(portDir, "01_title.png"), good);
+    fs.writeFileSync(path.join(refDir, "02_battle.png"), good);
+    fs.writeFileSync(path.join(portDir, "02_battle.png"), bad);
+
+    const diffPath = path.join(root, "diff.png");
+    const rParity = runCli(["verify", "--project", proj, "--lane", "parity", "--ref-shot", path.join(refDir, "02_battle.png"), "--port-shot", path.join(portDir, "02_battle.png"), "--out-diff", diffPath]);
+    assert.equal(rParity.status, 1, `Corrupted block must FAIL parity, got ${rParity.status}\n${rParity.stdout}`);
+    assert.equal(fs.existsSync(diffPath), true, "diff.png should be generated");
+
+    const rDiv = runCli(["diverge", "--project", proj, "--ref-dir", refDir, "--port-dir", portDir]);
+    assert.equal(rDiv.status, 1);
+    const divRec = JSON.parse(fs.readFileSync(path.join(proj, "receipts", "gate-diverge.json"), "utf8"));
+    assert.equal(divRec.first_divergence.checkpoint, "02_battle.png");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v0.5.0: portify selftest (Sabotage Suite) passes 100% and doctor matches failure patterns", () => {
+  const st = runCli(["selftest"]);
+  assert.equal(st.status, 0, `Sabotage selftest failed:\n${st.stdout}\n${st.stderr}`);
+  assert.match(st.stdout, /Result: PASSED/);
+
+  const { root, proj } = makeTempProject("patterntest");
+  try {
+    const doc = runCli(["doctor", "--project", proj]);
+    assert.match(doc.stdout, /sol-trigger-psp-white-screen-texenv/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

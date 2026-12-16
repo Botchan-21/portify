@@ -18,8 +18,11 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Run P0 regression test suite
+      - name: Run regression test suite
         run: npm test
+
+      - name: Run sabotage selftest suite
+        run: npm run selftest
 
       - name: Smoke test demo-port contracts & dashboard
         run: |

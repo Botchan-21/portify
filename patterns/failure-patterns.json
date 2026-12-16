@@ -1,0 +1,72 @@
+{
+  "schema_version": "1.0",
+  "description": "Living Failure Pattern Library: real-world porting regressions encoded as symptoms, root causes, detection rules, and regression checks.",
+  "patterns": [
+    {
+      "id": "sol-trigger-psp-white-screen-texenv",
+      "title": "PSP GE TEXENV / GE_TFX_BLEND Hardcoded White Dialog & Battle Boxes",
+      "source_platforms": ["psp"],
+      "paths": ["static-recomp"],
+      "engine_tags": ["PSP"],
+      "symptom": "3D scene partially renders, but dialog boxes, battle menus, or UI elements turn solid white/washed out.",
+      "root_cause": "PSP GE register TEXENV (0xCA) not parsed and Vulkan fragment shader hardcodes GE_TFX_BLEND to vec4(1.0).",
+      "detection": "Block-grid parity against PPSSPP reference screenshot at battle/dialog checkpoint fails with high luma white blocks.",
+      "fix_guidance": "Parse GE register 0xCA (TEXENV) and FIXA/FIXB blend factors; implement all GE_TFX_* modes (MODULATE, DECAL, BLEND, REPLACE, ADD) in fragment shader and verify with RenderDoc + block-grid parity."
+    },
+    {
+      "id": "sol-trigger-psp-pmf-loadop-clear",
+      "title": "CPU VRAM / PMF Video Overwritten by Vulkan LOADOP_CLEAR",
+      "source_platforms": ["psp"],
+      "paths": ["static-recomp"],
+      "engine_tags": ["PSP"],
+      "symptom": "Video cutscenes (.pmf) or 2D CPU-blitted images appear completely black/blank when GE subtitles or HUD draw on top.",
+      "root_cause": "CPU writes decoded YUV->RGBA frames into guest VRAM, then a subsequent Vulkan render pass uses LOADOP_CLEAR and wipes the framebuffer.",
+      "detection": "VIDEO gate fails (black cutscene screenshot while video_frames increments) or RenderDoc shows clear pass destroying VRAM blit.",
+      "fix_guidance": "Capture RenderDoc frame to prove pass ordering; use LOADOP_LOAD only on passes that preserve CPU VRAM contents, or transcode PMF->MP4 (Option A) and composite explicitly."
+    },
+    {
+      "id": "sol-trigger-psp-sascore-audio",
+      "title": "PSP SceSasCore / ATRAC3+ Unfilled Guest Struct & Audio Pacing Underrun",
+      "source_platforms": ["psp"],
+      "paths": ["static-recomp"],
+      "engine_tags": ["PSP"],
+      "symptom": "Force close in sound thread (null deref in SceSasCore guest struct) or stuttering/silent character voices (.voi) on MediaTek AudioFlinger.",
+      "root_cause": "Stubbed __sceSasSetVoiceATRAC3 leaves guest struct offsets (+20, +0xA0, +0xA4, +0xBC) unpopulated; audio callback blocks on decoder or mismatches 30 Hz simulation pacing.",
+      "detection": "AUDIO gate fails (audio_peak == 0, audio_frames stalled, or XRun > 0) and Stub Debt Ledger reports SceSasCore stub calls.",
+      "fix_guidance": "Populate full guest SceSasCore/libwave struct layout, decode on a dedicated worker into an SPSC ring buffer (audio_ring_ms), and never run file I/O or locks inside the AAudio/Oboe callback."
+    },
+    {
+      "id": "felvidek-rpgmv-ogg-404",
+      "title": "RPG Maker MV Mobile .m4a Extension Trap & '+' Plugin Filenames",
+      "source_platforms": ["windows-x64", "linux-x64"],
+      "paths": ["engine-runtime-swap"],
+      "engine_tags": ["RPG Maker MV/MZ"],
+      "symptom": "100% silent audio on Android WebView or broken plugins containing '+' in their filenames.",
+      "root_cause": "AudioManager.audioFileExt() forces .m4a when Utils.isMobileDevice() is true even on .ogg-only PC exports; URLDecoder turns '+' into spaces.",
+      "detection": "doctor --source detects .ogg-only audio/ and '+' plugin filenames.",
+      "fix_guidance": "Force .ogg in AudioManager.audioFileExt(), use RFC 3986 Uri.decode() in local VFS server, support HTTP 206 Range for video, and inject window.process shim before plugins.js."
+    },
+    {
+      "id": "dreadout-unity4-arm64-dxbc",
+      "title": "Unity 4.x/5.x Lack of arm64-v8a / 16 KB & DXBC-Only Shaders",
+      "source_platforms": ["windows-x64"],
+      "paths": ["engine-runtime-swap"],
+      "engine_tags": ["Unity Mono"],
+      "symptom": "Engine runtime swap blocked on strict android-arm64 + 16 KB; missing pink/black shaders when running on Android GLES.",
+      "root_cause": "Unity < 2017.4 has no arm64-v8a libunity.so; PC builds strip GLES SubPrograms from sharedassets0.assets.",
+      "detection": "doctor --source Unity binary probe extracts version from mainData/globalgamemanagers and scans SubProgram shader targets.",
+      "fix_guidance": "Propose explicit Constraint Relaxation (android-armv7-legacy for personal 32-bit sideload) with unity_builtin_extra + targeted GLES shader patching, or choose embedded-emulator."
+    },
+    {
+      "id": "yosuga-entis-gls-shiftjis",
+      "title": "Classic Japanese Visual Novel Shift-JIS/CP932 Encoding & Clean-Room Archive Parsing",
+      "source_platforms": ["windows-x64"],
+      "paths": ["decomp-reimpl"],
+      "engine_tags": ["Entis GLS / Cotopha", "KiriKiri", "NScripter"],
+      "symptom": "Mojibake text or unreadable archive paths on Android UTF-8 filesystem.",
+      "root_cause": "Scripts and archive file tables are encoded in Shift-JIS (CP932) rather than UTF-8.",
+      "detection": "doctor --source detects .noa/.csx/.xp3/.nsa signatures and flags Shift-JIS encoding risk.",
+      "fix_guidance": "Use code_origin='clean_room_reimpl', decode archive headers with CP932->UTF-8 conversion inside VFS, and keep original copyrighted scripts out of git."
+    }
+  ]
+}

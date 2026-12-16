@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
- * portify CLI (v0.4.1)
+ * portify CLI (v0.5.0)
  * Deterministic, gated game porting pipeline:
- *   init | doctor | validate | verify | trace | pivot | report
+ *   init | doctor | validate | verify | visual | diverge | matrix | selftest | trace | pivot | report
  *
  * Exit codes:
  *   0 = PASSED
  *   1 = FAILED
  *   2 = CLI usage / invalid lane error
- *   3 = INCOMPLETE (required checks skipped or runner not implemented)
+ *   3 = INCOMPLETE (required checks skipped, review required, or runner not implemented)
  */
 
 import fs from "node:fs";
@@ -18,11 +18,31 @@ import zlib from "node:zlib";
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import {
+  decodePng,
+  encodePng,
+  frameStats,
+  frameDiffRatio,
+  classifyFrame,
+  blockGridParity,
+  findFirstDivergence,
+} from "../lib/visual.mjs";
+import {
+  MATRIX_GATES,
+  VALID_GATE_STATUSES,
+  createDefaultMatrix,
+  updateMatrix,
+  recomputePlayableOk,
+  parseHealthLog,
+  evaluateHealthSamples,
+  parseStubDebt,
+  matchFailurePatterns,
+} from "../lib/matrix.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORTIFY_ROOT = path.resolve(__dirname, "..");
-const VERSION = "0.4.1";
+const VERSION = "0.5.0";
 const IS_WIN = process.platform === "win32";
 const EXEC_MAX_BUFFER = 32 * 1024 * 1024;
 
@@ -1160,6 +1180,21 @@ function cmdDoctor(args) {
     });
   }
 
+  // Match known Failure Patterns from patterns/failure-patterns.json
+  const detectedEngineMsgs = checks.filter((c) => c.id.startsWith("doctor.source-")).map((c) => c.message);
+  const matchedPatterns = matchFailurePatterns(PORTIFY_ROOT, {
+    sourcePlatform: plan?.source_platform,
+    chosenPath: plan?.chosen_path,
+    detectedEngines: detectedEngineMsgs,
+  });
+  if (matchedPatterns.length > 0) {
+    checks.push({
+      id: "doctor.failure-patterns",
+      status: "warn",
+      message: `Matched ${matchedPatterns.length} historical failure pattern(s): ${matchedPatterns.map((p) => p.id).join(", ")}`,
+    });
+  }
+
   const required = ["schema.port-plan", "schema.port-profile", "doctor.vfs-case-collisions"];
   const result = feasibility === "infeasible" ? "FAILED" : overall(required, checks);
   const { outPath, receipt } = writeReceipt(projectDir, "gate-doctor.json", {
@@ -1170,6 +1205,7 @@ function cmdDoctor(args) {
     result,
     passed: result === "PASSED",
     required_checks: required,
+    matched_patterns: matchedPatterns.map((p) => ({ id: p.id, title: p.title, symptom: p.symptom, fix_guidance: p.fix_guidance })),
     checks,
     artifacts: [],
   });
@@ -1523,6 +1559,80 @@ function cmdVerify(args) {
               } catch {
                 checks.push({ id: "verify.adb-meminfo", status: "skip", message: "Could not query dumpsys meminfo" });
               }
+
+              // PortifyHealth heartbeat & Stub Debt Ledger (either from --health-log or adb logcat)
+              let healthRaw = "";
+              if (args["health-log"]) {
+                const hlPath = path.resolve(args["health-log"]);
+                if (fs.existsSync(hlPath)) healthRaw = fs.readFileSync(hlPath, "utf8");
+              } else {
+                try {
+                  healthRaw = execFileSync(
+                    adbBin,
+                    ["-s", deviceSerial, "logcat", "-d", "-s", "PortifyHealth", "PortifyStub", "PortifyFallback"],
+                    { stdio: ["ignore", "pipe", "ignore"], maxBuffer: EXEC_MAX_BUFFER }
+                  ).toString();
+                } catch {}
+              }
+
+              const matrixUpdates = {};
+              const bootOk =
+                checks.some((c) => c.id === "verify.adb-alive" && c.status === "pass") &&
+                checks.some((c) => c.id === "verify.adb-crash-buffer" && c.status === "pass") &&
+                checks.some((c) => c.id === "verify.adb-exit-info" && c.status === "pass");
+              matrixUpdates.BOOT = {
+                status: bootOk ? "pass" : "fail",
+                reason: bootOk ? "Process alive, zero crashes, clean exit-info" : "Process missing, crashed, or abnormal exit",
+                receipt: "gate-verify-adb.json",
+              };
+
+              const samples = parseHealthLog(healthRaw);
+              if (samples.length > 0 || args["health-log"] || args["require-health"]) {
+                required.push("health.heartbeat");
+                const expectsAudio = !args["no-audio"];
+                const expectsVideo = Boolean(args["expects-video"]);
+                if (expectsAudio) required.push("health.audio");
+                if (expectsVideo) required.push("health.video");
+                const hEval = evaluateHealthSamples(samples, { expectsAudio, expectsVideo });
+                checks.push(...hEval.checks);
+                Object.assign(matrixUpdates, hEval.gateUpdates);
+              }
+
+              const stubDebt = parseStubDebt(healthRaw);
+              if (stubDebt.total_stub_calls > 0 || stubDebt.total_fallback_calls > 0) {
+                checks.push({
+                  id: "verify.stub-debt",
+                  status: "warn",
+                  message: `Stub Debt Ledger: ${stubDebt.unique_stubs} stub(s) (${stubDebt.total_stub_calls} calls), ${stubDebt.unique_fallbacks} interpreter fallback(s) (${stubDebt.total_fallback_calls} calls)`,
+                });
+              }
+
+              // Optional visual sanity check on --shot or --capture
+              if (args.shot || args.capture) {
+                required.push("verify.visual-sanity");
+                try {
+                  const pngBuf = args.shot
+                    ? fs.readFileSync(path.resolve(args.shot))
+                    : execFileSync(adbBin, ["-s", deviceSerial, "exec-out", "screencap", "-p"], {
+                        maxBuffer: 64 * 1024 * 1024,
+                      });
+                  const img = decodePng(pngBuf);
+                  const stats = frameStats(img);
+                  const cls = classifyFrame(stats, { id: args.checkpoint || "adb-capture", expects_motion: Boolean(args["expects-motion"]) });
+                  const vStatus = cls.outcome === "pass" ? "pass" : cls.outcome === "review" ? "warn" : "fail";
+                  checks.push({ id: "verify.visual-sanity", status: vStatus, message: cls.reason });
+                  matrixUpdates.VISUAL = {
+                    status: cls.outcome === "pass" ? "pass" : cls.outcome === "fail" ? "fail" : "not_run",
+                    reason: cls.reason,
+                    receipt: "gate-verify-adb.json",
+                  };
+                } catch (e) {
+                  checks.push({ id: "verify.visual-sanity", status: "fail", message: `Visual sanity check failed: ${e.message}` });
+                  matrixUpdates.VISUAL = { status: "fail", reason: e.message, receipt: "gate-verify-adb.json" };
+                }
+              }
+
+              updateMatrix(projectDir, plan?.game_id || "unknown", matrixUpdates);
             }
           }
         }
@@ -1530,8 +1640,53 @@ function cmdVerify(args) {
         checks.push({ id: "verify.adb-device", status: "fail", message: err.message });
       }
     }
+  } else if (lane === "parity") {
+    required.push("verify.parity-block-ssim");
+    const refShot = args["ref-shot"] ? path.resolve(args["ref-shot"]) : null;
+    const portShot = args["port-shot"] ? path.resolve(args["port-shot"]) : null;
+    if (!refShot || !portShot || !fs.existsSync(refShot) || !fs.existsSync(portShot)) {
+      checks.push({
+        id: "verify.parity-block-ssim",
+        status: "skip",
+        message: "Pass --ref-shot <ref.png> and --port-shot <port.png> to run 16x9 block-grid SSIM parity (returns INCOMPLETE without reference)",
+      });
+    } else {
+      try {
+        const refImg = decodePng(fs.readFileSync(refShot));
+        const portImg = decodePng(fs.readFileSync(portShot));
+        const outDiff = args["out-diff"] ? path.resolve(args["out-diff"]) : null;
+        const cpRes = readJsonSafe(path.join(projectDir, "checkpoints.json"));
+        const cp = cpRes.ok && args.checkpoint ? (cpRes.data.checkpoints || []).find((c) => c.id === args.checkpoint) : null;
+        const pRes = blockGridParity(refImg, portImg, {
+          gridCols: Number(args.cols || 16),
+          gridRows: Number(args.rows || 9),
+          masks: cp?.masks || [],
+          minMeanSsim: args["min-mean-ssim"] !== undefined ? Number(args["min-mean-ssim"]) : 0.85,
+          minBlockSsim: args["min-block-ssim"] !== undefined ? Number(args["min-block-ssim"]) : 0.75,
+          generateDiff: Boolean(outDiff),
+        });
+        if (outDiff && pRes.diff_png) {
+          fs.mkdirSync(path.dirname(outDiff), { recursive: true });
+          fs.writeFileSync(outDiff, pRes.diff_png);
+        }
+        checks.push({
+          id: "verify.parity-block-ssim",
+          status: pRes.passed ? "pass" : "fail",
+          message: `Block-grid (${pRes.grid}) SSIM: mean=${pRes.mean_ssim}, worst_block=(${pRes.worst_block.row},${pRes.worst_block.col})=${pRes.worst_block.ssim}, failed_blocks=${pRes.failed_blocks_count}`,
+        });
+        updateMatrix(projectDir, plan?.game_id || "unknown", {
+          PARITY: {
+            status: pRes.passed ? "pass" : "fail",
+            reason: `mean_ssim=${pRes.mean_ssim}, worst_block=${pRes.worst_block.ssim}`,
+            receipt: "gate-verify-parity.json",
+          },
+        });
+      } catch (err) {
+        checks.push({ id: "verify.parity-block-ssim", status: "fail", message: `Parity comparison failed: ${err.message}` });
+      }
+    }
   } else {
-    // avd, pc, parity: explicitly require their runner check so they NEVER return false PASSED
+    // avd, pc: explicitly require their runner check so they NEVER return false PASSED
     const laneReq = `verify.${lane}-runner`;
     required.push(laneReq);
     checks.push({
@@ -1815,12 +1970,19 @@ function cmdReport(args) {
     }
   }
 
+  const matrixRes = readJsonSafe(path.join(projectDir, "verification-matrix.json"));
+  const matrix = matrixRes.ok ? matrixRes.data : createDefaultMatrix(plan?.game_id || "unknown");
+  const doctorReceipt = receipts.find((r) => r.command === "doctor");
+  const matchedPatterns = doctorReceipt?.matched_patterns || [];
+
   const payload = {
     generated_at: new Date().toISOString(),
     portify_version: VERSION,
     plan,
     profile,
     controls,
+    matrix,
+    matched_patterns: matchedPatterns,
     receipts,
   };
 
@@ -1834,6 +1996,262 @@ function cmdReport(args) {
   if (invalidCount > 0) {
     console.warn(`[portify report] WARNING: ${invalidCount} receipt(s) failed SHA-256 digest verification and were flagged INVALID.`);
   }
+}
+
+function cmdVisual(args) {
+  const projectDir = path.resolve(args.project || ".");
+  const shotPath = args.shot ? path.resolve(args.shot) : null;
+  if (!shotPath || !fs.existsSync(shotPath)) {
+    console.error("Usage: portify visual --project <dir> --shot <screenshot.png> [--prev-shot <prev.png>] [--checkpoint <id>] [--expects-motion]");
+    process.exit(2);
+  }
+  const plan = readJsonSafe(path.join(projectDir, "port-plan.json")).data;
+  const cpFile = readJsonSafe(path.join(projectDir, "checkpoints.json")).data;
+  const cpDef =
+    (cpFile?.checkpoints || []).find((c) => c.id === args.checkpoint) || {
+      id: args.checkpoint || path.basename(shotPath, ".png"),
+      expects_motion: Boolean(args["expects-motion"]),
+      crop: cpFile?.default_crop || null,
+    };
+
+  const img = decodePng(fs.readFileSync(shotPath));
+  const stats = frameStats(img, cpDef.crop || null);
+  let motionDiff = null;
+  if (args["prev-shot"] && fs.existsSync(path.resolve(args["prev-shot"]))) {
+    const prevImg = decodePng(fs.readFileSync(path.resolve(args["prev-shot"])));
+    motionDiff = frameDiffRatio(prevImg, img, cpDef.crop || null);
+  }
+  const cls = classifyFrame(stats, cpDef, motionDiff);
+  const checkStatus = cls.outcome === "pass" ? "pass" : cls.outcome === "review" ? "warn" : "fail";
+  const checks = [{ id: "visual.sanity", status: checkStatus, message: cls.reason }];
+  const required = ["visual.sanity"];
+  const result = overall(required, checks);
+
+  updateMatrix(projectDir, plan?.game_id || "unknown", {
+    VISUAL: {
+      status: cls.outcome === "pass" ? "pass" : cls.outcome === "fail" ? "fail" : "not_run",
+      reason: cls.reason,
+      receipt: "gate-visual.json",
+    },
+  });
+
+  const { outPath, receipt } = writeReceipt(projectDir, "gate-visual.json", {
+    command: "visual",
+    lane: "static",
+    timestamp: new Date().toISOString(),
+    checkpoint: cpDef.id,
+    visual_outcome: cls.outcome,
+    frame_stats: stats,
+    motion_diff: motionDiff,
+    result,
+    passed: result === "PASSED",
+    required_checks: required,
+    checks,
+    artifacts: [shotPath],
+  });
+  printSummary(`visual (${cpDef.id})`, receipt, outPath);
+  process.exitCode = exitCodeForResult(result);
+}
+
+function cmdDiverge(args) {
+  const projectDir = path.resolve(args.project || ".");
+  const refDir = args["ref-dir"] ? path.resolve(args["ref-dir"]) : null;
+  const portDir = args["port-dir"] ? path.resolve(args["port-dir"]) : null;
+  if (!refDir || !portDir || !fs.existsSync(refDir) || !fs.existsSync(portDir)) {
+    console.error("Usage: portify diverge --project <dir> --ref-dir <ref_frames/> --port-dir <port_frames/>");
+    process.exit(2);
+  }
+  const div = findFirstDivergence(refDir, portDir, {
+    minMeanSsim: args["min-mean-ssim"] !== undefined ? Number(args["min-mean-ssim"]) : 0.85,
+    minBlockSsim: args["min-block-ssim"] !== undefined ? Number(args["min-block-ssim"]) : 0.75,
+  });
+  const checks = [
+    {
+      id: "diverge.first-divergence",
+      status: div.total_checkpoints === 0 ? "skip" : div.first_divergence ? "fail" : "pass",
+      message:
+        div.total_checkpoints === 0
+          ? `No PNG checkpoints found in ${refDir}`
+          : div.first_divergence
+          ? `First divergence at '${div.first_divergence.checkpoint}' (${div.first_divergence.status}, mean_ssim=${div.first_divergence.mean_ssim})`
+          : `All ${div.total_checkpoints} checkpoint(s) matched reference parity`,
+    },
+  ];
+  const required = ["diverge.first-divergence"];
+  const result = overall(required, checks);
+  const { outPath, receipt } = writeReceipt(projectDir, "gate-diverge.json", {
+    command: "diverge",
+    lane: "parity",
+    timestamp: new Date().toISOString(),
+    first_divergence: div.first_divergence,
+    comparisons: div.comparisons,
+    result,
+    passed: result === "PASSED",
+    required_checks: required,
+    checks,
+    artifacts: [],
+  });
+  printSummary("diverge", receipt, outPath);
+  process.exitCode = exitCodeForResult(result);
+}
+
+function cmdMatrix(args) {
+  const projectDir = path.resolve(args.project || ".");
+  const plan = readJsonSafe(path.join(projectDir, "port-plan.json")).data;
+  const updates = {};
+  if (args.set) {
+    const [g, st] = String(args.set).split("=");
+    if (!MATRIX_GATES.includes(g) || !VALID_GATE_STATUSES.includes(st)) {
+      console.error(`Invalid --set '${args.set}'. Valid gates: ${MATRIX_GATES.join(", ")}. Valid statuses: ${VALID_GATE_STATUSES.join(", ")}.`);
+      process.exit(2);
+    }
+    if (st === "not_applicable" && !args.reason) {
+      console.error("Setting a gate to 'not_applicable' requires --reason \"...\"");
+      process.exit(2);
+    }
+    updates[g] = { status: st, reason: args.reason || "Updated via portify matrix" };
+  }
+  const { matrixPath, matrix } = updateMatrix(projectDir, plan?.game_id || "unknown", updates);
+  if (args.signoff) {
+    if (!args.reviewer) {
+      console.error("--signoff requires --reviewer \"Your Name\"");
+      process.exit(2);
+    }
+    matrix.human_signoff = {
+      approved: true,
+      reviewer: String(args.reviewer),
+      date: new Date().toISOString(),
+      notes: String(args.notes || "Human playtest verified"),
+    };
+    matrix.playable_ok = recomputePlayableOk(matrix);
+    fs.writeFileSync(matrixPath, JSON.stringify(matrix, null, 2) + "\n", "utf8");
+  }
+  console.log(`\n=== portify matrix (${matrix.game_id}) ===`);
+  for (const g of MATRIX_GATES) {
+    const e = matrix.gates[g];
+    console.log(`  ${g.padEnd(10)} : ${e.status.toUpperCase().padEnd(14)} ${e.reason ? `- ${e.reason}` : ""}`);
+  }
+  console.log(`  SIGNOFF    : ${matrix.human_signoff.approved ? `APPROVED by ${matrix.human_signoff.reviewer}` : "PENDING (required for PLAYABLE_OK)"}`);
+  console.log(`  PLAYABLE   : ${matrix.playable_ok ? "PLAYABLE_OK" : "NOT PLAYABLE YET"}`);
+  console.log(`  File       : ${matrixPath}\n`);
+}
+
+/**
+ * Sabotage Selftest Suite (`portify selftest`):
+ * Deliberately constructs broken builds/frames/logs and proves every gate catches them.
+ */
+function cmdSelftest() {
+  const results = [];
+  const makeSolid = (w, h, r, g, b) => {
+    const buf = Buffer.alloc(w * h * 4);
+    for (let i = 0; i < w * h; i++) {
+      buf[i * 4] = r;
+      buf[i * 4 + 1] = g;
+      buf[i * 4 + 2] = b;
+      buf[i * 4 + 3] = 255;
+    }
+    return decodePng(encodePng(w, h, buf));
+  };
+  const makeRichScene = (w, h, shift = 0) => {
+    const buf = Buffer.alloc(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        buf[i] = ((x * 5 + shift) & 255);
+        buf[i + 1] = ((y * 7 + shift) & 255);
+        buf[i + 2] = (((x ^ y) * 3) & 255);
+        buf[i + 3] = 255;
+      }
+    }
+    return decodePng(encodePng(w, h, buf));
+  };
+
+  // 1. Sabotage: solid black screen -> MUST FAIL
+  const blackCls = classifyFrame(frameStats(makeSolid(160, 90, 0, 0, 0)), { id: "sabotage-black" });
+  results.push({ id: "sabotage.black-screen", pass: blackCls.outcome === "fail", detail: blackCls.reason });
+
+  // 2. Sabotage: solid white screen (Sol Trigger TEXENV) -> MUST FAIL
+  const whiteCls = classifyFrame(frameStats(makeSolid(160, 90, 255, 255, 255)), { id: "sabotage-white" });
+  results.push({ id: "sabotage.white-screen", pass: whiteCls.outcome === "fail", detail: whiteCls.reason });
+
+  // 3. Control: static rich menu with identical prev frame & expects_motion=false -> MUST PASS
+  const menuA = makeRichScene(160, 90, 0);
+  const menuDiff = frameDiffRatio(menuA, menuA);
+  const menuCls = classifyFrame(frameStats(menuA), { id: "static-menu", expects_motion: false }, menuDiff);
+  results.push({ id: "control.static-menu-not-frozen", pass: menuCls.outcome === "pass", detail: menuCls.reason });
+
+  // 4. Sabotage: frozen motion-expected frame -> MUST FAIL
+  const frozenCls = classifyFrame(frameStats(menuA), { id: "battle-motion", expects_motion: true }, menuDiff);
+  results.push({ id: "sabotage.frozen-motion", pass: frozenCls.outcome === "fail", detail: frozenCls.reason });
+
+  // 5. Sabotage: silent audio heartbeat (0 XRuns, audio_peak=0) -> MUST FAIL AUDIO
+  const silentSamples = parseHealthLog(
+    "PortifyHealth: run=r1 frame=100 draws=40 present_err=0 audio_frames=48000 audio_peak=0.0 xrun=0\n" +
+      "PortifyHealth: run=r1 frame=160 draws=42 present_err=0 audio_frames=96000 audio_peak=0.0 xrun=0\n"
+  );
+  const silentEval = evaluateHealthSamples(silentSamples, { expectsAudio: true });
+  results.push({
+    id: "sabotage.silent-audio",
+    pass: silentEval.gateUpdates.AUDIO?.status === "fail",
+    detail: silentEval.gateUpdates.AUDIO?.reason || "missed silent audio",
+  });
+
+  // 6. Sabotage: skipped video (video_frames=0 when expectsVideo=true) -> MUST FAIL VIDEO
+  const videoSamples = parseHealthLog(
+    "PortifyHealth: run=r1 frame=100 draws=40 present_err=0 audio_frames=48000 audio_peak=0.3 xrun=0 video_frames=0\n" +
+      "PortifyHealth: run=r1 frame=160 draws=42 present_err=0 audio_frames=96000 audio_peak=0.3 xrun=0 video_frames=0\n"
+  );
+  const videoEval = evaluateHealthSamples(videoSamples, { expectsAudio: true, expectsVideo: true });
+  results.push({
+    id: "sabotage.skipped-video",
+    pass: videoEval.gateUpdates.VIDEO?.status === "fail",
+    detail: videoEval.gateUpdates.VIDEO?.reason || "missed skipped video",
+  });
+
+  // 7. Sabotage: single white corrupted block in 16x9 parity -> MUST FAIL PARITY
+  const refScene = makeRichScene(160, 90, 0);
+  const brokenBuf = Buffer.from(refScene.px);
+  for (let y = 10; y < 25; y++) {
+    for (let x = 10; x < 30; x++) {
+      const i = (y * 160 + x) * 4;
+      brokenBuf[i] = 255;
+      brokenBuf[i + 1] = 255;
+      brokenBuf[i + 2] = 255;
+    }
+  }
+  const portScene = decodePng(encodePng(160, 90, brokenBuf));
+  const parityRes = blockGridParity(refScene, portScene, { gridCols: 16, gridRows: 9 });
+  results.push({
+    id: "sabotage.single-block-corruption",
+    pass: !parityRes.passed,
+    detail: `mean_ssim=${parityRes.mean_ssim}, worst_block=${parityRes.worst_block.ssim}`,
+  });
+
+  // 8. Sabotage: Stub Debt Ledger captures silent HLE stubs
+  const debt = parseStubDebt("PortifyStub: fn=__sceSasConcatenateATRAC3 count=14\nPortifyFallback: addr=0x08F30010 count=420\n");
+  results.push({
+    id: "sabotage.stub-debt-captured",
+    pass: debt.total_stub_calls === 14 && debt.total_fallback_calls === 420,
+    detail: `stubs=${debt.total_stub_calls}, fallbacks=${debt.total_fallback_calls}`,
+  });
+
+  // 9. Sabotage: CLI cannot grant PLAYABLE_OK without human_signoff
+  const m = createDefaultMatrix("sabotage-game");
+  for (const g of MATRIX_GATES) m.gates[g] = { status: "pass", reason: "ok" };
+  results.push({
+    id: "sabotage.no-auto-playable-ok",
+    pass: recomputePlayableOk(m) === false,
+    detail: "PLAYABLE_OK remains false without human_signoff.approved=true",
+  });
+
+  const allPassed = results.every((r) => r.pass);
+  console.log(`\n=== portify selftest (Sabotage Suite v${VERSION}) ===`);
+  console.log(`Result: ${allPassed ? "PASSED" : "FAILED"} (${results.filter((r) => r.pass).length}/${results.length} caught)`);
+  for (const r of results) {
+    console.log(`  [${r.pass ? "PASS" : "FAIL"}] ${r.id}: ${r.detail}`);
+  }
+  console.log("");
+  process.exitCode = allPassed ? 0 : 1;
 }
 
 function printSummary(label, receipt, outPath) {
@@ -1855,7 +2273,11 @@ Usage:
   portify init     --dir <ports/game-id> --id <game-id> [--from windows-x64] [--to android-arm64|android-armv7-legacy] [--path engine-runtime-swap] [--mode decoupled-shell] [--template rpgmv|godot4|mkxpz]
   portify doctor   --project <dir> [--source <game-dir-or-image>]
   portify validate --project <dir>
-  portify verify   --project <dir> [--lane headless|adb|avd|pc|parity] [--shell-dir <dir>] [--so-dir <dir>] [--apk <file.apk>] [--package <pkg>] [--serial <device-id>] [--launch] [--wait <sec>]
+  portify verify   --project <dir> [--lane headless|adb|avd|pc|parity] [--shell-dir <dir>] [--so-dir <dir>] [--apk <file.apk>] [--package <pkg>] [--serial <id>] [--launch] [--wait <sec>] [--health-log <file>] [--shot <img.png>] [--ref-shot <ref.png>] [--port-shot <port.png>] [--out-diff <diff.png>]
+  portify visual   --project <dir> --shot <img.png> [--prev-shot <img.png>] [--checkpoint <id>] [--expects-motion]
+  portify diverge  --project <dir> --ref-dir <ref_frames/> --port-dir <port_frames/>
+  portify matrix   --project <dir> [--set <GATE=pass|fail|not_run|not_applicable>] [--reason "..."] [--signoff --reviewer "Name"]
+  portify selftest
   portify trace    --project <dir> [--serial <device-id> | --log <trace.log>] [--apk <file.apk>] [--approve]
   portify pivot    --project <dir> --to <android-arm64|windows-x64|linux-x64>
   portify report   --project <dir> [--out <dashboard.html>]
@@ -1880,6 +2302,18 @@ if (isMain) {
       break;
     case "verify":
       cmdVerify(args);
+      break;
+    case "visual":
+      cmdVisual(args);
+      break;
+    case "diverge":
+      cmdDiverge(args);
+      break;
+    case "matrix":
+      cmdMatrix(args);
+      break;
+    case "selftest":
+      cmdSelftest();
       break;
     case "trace":
       cmdTrace(args);

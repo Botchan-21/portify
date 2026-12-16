@@ -1,4 +1,4 @@
-# portify (v0.4.1)
+# portify (v0.5.0)
 
 **Gated, schema-validated AI Agent Skill and deterministic CLI pipeline for cross-platform game porting** — spanning Console → Android, Console → PC, PC → Android, and chained pivots (e.g., Console → PC → Android or Mobile → PC).
 
@@ -39,14 +39,22 @@ portify/
 ├── REFERENCES.md                   # Reference repositories & exact architectural mapping
 ├── package.json                    # Zero-dependency Node.js ESM CLI
 ├── bin/
-│   └── portify.mjs                 # Deterministic CLI: init | doctor | validate | verify | pivot | report
+│   └── portify.mjs                 # Deterministic CLI: init | doctor | validate | verify | visual | diverge | matrix | selftest | trace | pivot | report
+├── lib/
+│   ├── visual.mjs                  # Pure-Node PNG codec, Visual Sanity Classifier, 16x9 Block-Grid SSIM, First-Divergence Finder
+│   └── matrix.mjs                  # 8-Gate Verification Matrix, PortifyHealth parser, Stub Debt Ledger, Failure Pattern matcher
+├── patterns/
+│   └── failure-patterns.json       # Living Failure Pattern Library (Sol Trigger, Felvidek, DreadOut, Yosuga no Sora)
 ├── schemas/
 │   ├── port-plan.schema.json       # Multi-path strategy, dual-output packaging, milestones, cooker
 │   ├── port-profile.schema.json    # Facts + evidence per layer, assumptions, pivot history
 │   ├── controls.schema.json        # Action-based state stack, dp safe-area, TAK/FSM inspired
+│   ├── checkpoints.schema.json     # Named visual & parity checkpoints with crop, masks, expects_motion
+│   ├── matrix.schema.json          # 8-Gate Verification Matrix (BOOT..SOAK) + human_signoff
 │   └── receipt.schema.json         # Cryptographic gate receipts
 ├── references/                     # Modular playbooks loaded on demand
 │   ├── paths.md                    # 6 porting paths & selection matrix
+│   ├── console-static-recomp.md    # 5-step black-screen diagnosis, VRAM RTT, TEXENV, PMF, Stub Debt, Parity
 │   ├── asset-shader-pipeline.md    # Asset Cooker, ASTC/ETC2/KTX2, SPIR-V, audio/video
 │   ├── lifecycle-pal-vfs.md        # SDL3 PAL, surface state machine, atomic saves, VFS, thermal
 │   ├── logic-to-control.md         # Static+runtime tracing, verified hooks, anti-sticky-input

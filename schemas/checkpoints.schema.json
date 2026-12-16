@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portify.dev/schemas/checkpoints.schema.json",
+  "title": "Portify Named Visual & Parity Checkpoints",
+  "type": "object",
+  "required": ["schema_version", "game_id", "checkpoints"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "game_id": { "type": "string", "minLength": 1 },
+    "default_crop": {
+      "type": "object",
+      "description": "Content area excluding status bar, pillarbox/letterbox, and touch overlay.",
+      "properties": {
+        "x": { "type": "integer", "minimum": 0 },
+        "y": { "type": "integer", "minimum": 0 },
+        "w": { "type": "integer", "minimum": 1 },
+        "h": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "checkpoints": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "trace_state": { "type": "string" },
+          "expects_motion": { "type": "boolean", "default": false },
+          "expects_audio": { "type": "boolean", "default": true },
+          "expects_video": { "type": "boolean", "default": false },
+          "dominant_fail_threshold": { "type": "number", "minimum": 0.5, "maximum": 1.0, "default": 0.96 },
+          "dominant_review_threshold": { "type": "number", "minimum": 0.5, "maximum": 1.0, "default": 0.88 },
+          "min_entropy": { "type": "number", "minimum": 0, "default": 0.35 },
+          "review_entropy": { "type": "number", "minimum": 0, "default": 1.0 },
+          "crop": {
+            "type": "object",
+            "properties": {
+              "x": { "type": "integer", "minimum": 0 },
+              "y": { "type": "integer", "minimum": 0 },
+              "w": { "type": "integer", "minimum": 1 },
+              "h": { "type": "integer", "minimum": 1 }
+            }
+          },
+          "masks": {
+            "type": "array",
+            "description": "Rectangles ignored during parity (e.g. clock, FPS counter, RNG particles).",
+            "items": {
+              "type": "object",
+              "required": ["x", "y", "w", "h"],
+              "properties": {
+                "x": { "type": "integer", "minimum": 0 },
+                "y": { "type": "integer", "minimum": 0 },
+                "w": { "type": "integer", "minimum": 1 },
+                "h": { "type": "integer", "minimum": 1 },
+                "reason": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

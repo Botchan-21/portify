@@ -175,6 +175,16 @@
 
   <!-- TAB 4 -->
   <section id="tab-testing" class="tab-panel">
+    <div class="card" style="margin-bottom:14px;">
+      <h3>8-Gate Verification Matrix <span id="playable-badge" class="badge warn">NOT PLAYABLE YET</span></h3>
+      <div class="muted" style="margin-bottom:8px;">Gates are independent (not a linear ladder). <code>PLAYABLE_OK</code> requires every applicable gate to <strong>PASS</strong> plus explicit <strong>human playtest signoff</strong>.</div>
+      <div id="matrix-grid" class="grid" style="grid-template-columns:repeat(auto-fit, minmax(170px, 1fr));"></div>
+      <div id="signoff-status" class="muted" style="margin-top:8px;"></div>
+    </div>
+    <div id="patterns-card" class="card" style="margin-bottom:14px; display:none;">
+      <h3>Matched Historical Failure Patterns</h3>
+      <div id="patterns-list"></div>
+    </div>
     <div class="grid" style="margin-bottom:14px;">
       <div class="card">
         <h3>Five Verification Lanes</h3>
@@ -538,10 +548,59 @@ function renderReceipts() {
   }).join("");
 }
 
+function renderMatrixAndPatterns() {
+  const m = state.data.matrix;
+  const mGrid = document.getElementById("matrix-grid");
+  const pBadge = document.getElementById("playable-badge");
+  const signEl = document.getElementById("signoff-status");
+  if (m && m.gates && mGrid) {
+    const order = ["BOOT", "VISUAL", "INPUT", "AUDIO", "VIDEO", "LIFECYCLE", "PARITY", "SOAK"];
+    mGrid.innerHTML = order.map((g) => {
+      const e = m.gates[g] || { status: "not_run", reason: "Not yet executed" };
+      const st = e.status || "not_run";
+      const cls = st === "pass" ? "ok" : st === "fail" ? "err" : st === "not_applicable" ? "accent" : "warn";
+      const label = st === "not_run" ? "NOT RUN" : st === "not_applicable" ? "N/A" : st.toUpperCase();
+      return `<div class="card" style="padding:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+          <strong>${esc(g)}</strong>
+          <span class="badge ${cls}">${esc(label)}</span>
+        </div>
+        <div class="muted" style="font-size:11px;">${esc(e.reason || "No evidence yet")}</div>
+      </div>`;
+    }).join("");
+    if (m.playable_ok) {
+      pBadge.className = "badge ok";
+      pBadge.textContent = "PLAYABLE_OK";
+    } else {
+      pBadge.className = "badge warn";
+      pBadge.textContent = "NOT PLAYABLE YET";
+    }
+    const hs = m.human_signoff || {};
+    signEl.innerHTML = hs.approved
+      ? `<span class="badge ok">HUMAN SIGNOFF APPROVED</span> by <strong>${esc(hs.reviewer)}</strong> (${esc(hs.date || "")}) — ${esc(hs.notes || "")}`
+      : `<span class="badge warn">HUMAN SIGNOFF PENDING</span> CLI cannot auto-grant <code>PLAYABLE_OK</code>. Run <code>portify matrix --signoff --reviewer "Name"</code> after real playtesting.`;
+  }
+
+  const pats = state.data.matched_patterns || [];
+  const pCard = document.getElementById("patterns-card");
+  const pList = document.getElementById("patterns-list");
+  if (pats.length && pCard && pList) {
+    pCard.style.display = "block";
+    pList.innerHTML = pats.map((p) => `
+      <div style="margin-bottom:8px; padding-bottom:8px; border-bottom:1px solid var(--border);">
+        <strong>${esc(p.title)}</strong> <code>${esc(p.id)}</code>
+        <div class="muted" style="font-size:12px;"><strong>Symptom:</strong> ${esc(p.symptom)}</div>
+        <div class="muted" style="font-size:12px;"><strong>Guidance:</strong> ${esc(p.fix_guidance)}</div>
+      </div>
+    `).join("");
+  }
+}
+
 renderHeader();
 renderPaths();
 renderProfile();
 renderSimulator();
+renderMatrixAndPatterns();
 renderReceipts();
 </script>
 </body>
