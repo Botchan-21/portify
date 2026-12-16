@@ -1,0 +1,28 @@
+name: portify CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run P0 regression test suite
+        run: npm test
+
+      - name: Smoke test demo-port contracts & dashboard
+        run: |
+          node bin/portify.mjs doctor --project examples/demo-port
+          node bin/portify.mjs validate --project examples/demo-port
+          node bin/portify.mjs report --project examples/demo-port --out examples/demo-port/portify-dashboard.html

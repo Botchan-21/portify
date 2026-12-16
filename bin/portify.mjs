@@ -1,8 +1,14 @@
 #!/usr/bin/env node
 /**
- * portify CLI (v0.4.0)
+ * portify CLI (v0.4.1)
  * Deterministic, gated game porting pipeline:
  *   init | doctor | validate | verify | trace | pivot | report
+ *
+ * Exit codes:
+ *   0 = PASSED
+ *   1 = FAILED
+ *   2 = CLI usage / invalid lane error
+ *   3 = INCOMPLETE (required checks skipped or runner not implemented)
  */
 
 import fs from "node:fs";
@@ -16,8 +22,9 @@ import { fileURLToPath } from "node:url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORTIFY_ROOT = path.resolve(__dirname, "..");
-const VERSION = "0.4.0";
+const VERSION = "0.4.1";
 const IS_WIN = process.platform === "win32";
+const EXEC_MAX_BUFFER = 32 * 1024 * 1024;
 
 const VALID_PATHS = [
   "static-recomp",
@@ -35,6 +42,7 @@ const VALID_TARGETS = [
   "linux-arm64",
   "macos-arm64",
 ];
+const VALID_LANES = ["headless", "adb", "avd", "pc", "parity"];
 const VALID_PACKAGING_MODES = ["decoupled-shell", "bundled-standalone"];
 const VALID_DISTRIBUTIONS = [
   "android-sideload-apk-arm64",
@@ -62,12 +70,31 @@ const GENERIC_APP_NAMES = new Set([
   "port",
   "shell",
 ]);
-const COMMERCIAL_ASSET_REGEX = /\.(iso|cue|pck|rgss3a|rpgmvp|rpgmvo|xex|z64|v64|n64|gcm|rvz)$/i;
+const COMMERCIAL_ASSET_REGEX =
+  /\.(iso|cue|pck|rgss3a|rpgmvp|rpgmvo|xex|z64|v64|n64|gcm|rvz|cso|chd|pbp|pmf|at3|wad|nsp|xci|3ds|cia|nds|gba|sfc|smc|nes|wbfs|ciso)$/i;
+const GENERIC_BINARY_EXT_REGEX = /\.(bin|dat|pak)$/i;
 const SHELL_TEMPLATE_MAP = {
   rpgmv: "rpgmv-webview",
   godot4: "godot4-decoupled",
   mkxpz: "mkxpz-rgss3",
 };
+
+/**
+ * Three-state gate aggregator: skip is NEVER equal to pass.
+ */
+export function overall(required, checks) {
+  const by = new Map(checks.map((c) => [c.id, c.status]));
+  if (checks.some((c) => c.status === "fail")) return "FAILED";
+  if (!Array.isArray(required) || required.length === 0) return "INCOMPLETE";
+  if (required.some((id) => by.get(id) !== "pass")) return "INCOMPLETE";
+  return "PASSED";
+}
+
+function exitCodeForResult(result) {
+  if (result === "PASSED") return 0;
+  if (result === "INCOMPLETE") return 3;
+  return 1;
+}
 
 function parseArgs(argv) {
   const args = { _: [] };
@@ -93,6 +120,23 @@ function sha256(content) {
   return crypto.createHash("sha256").update(content).digest("hex");
 }
 
+function sha256File(filePath) {
+  if (!filePath || !fs.existsSync(filePath)) return null;
+  const hash = crypto.createHash("sha256");
+  const fd = fs.openSync(filePath, "r");
+  try {
+    const buf = Buffer.alloc(64 * 1024);
+    while (true) {
+      const n = fs.readSync(fd, buf, 0, buf.length, null);
+      if (n <= 0) break;
+      hash.update(buf.subarray(0, n));
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  return hash.digest("hex");
+}
+
 function readJsonSafe(filePath) {
   if (!fs.existsSync(filePath)) return { ok: false, error: `Missing file: ${filePath}` };
   try {
@@ -103,15 +147,21 @@ function readJsonSafe(filePath) {
   }
 }
 
-function getGitHead(dir) {
+function getGitInfo(dir) {
   try {
-    return execFileSync("git", ["-C", dir, "rev-parse", "--short", "HEAD"], {
+    const commit = execFileSync("git", ["-C", dir, "rev-parse", "--short", "HEAD"], {
       stdio: ["ignore", "pipe", "ignore"],
     })
       .toString()
       .trim();
+    const status = execFileSync("git", ["-C", dir, "status", "--porcelain"], {
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+      .toString()
+      .trim();
+    return { commit, dirty: status.length > 0 };
   } catch {
-    return "untracked";
+    return { commit: "untracked", dirty: false };
   }
 }
 
@@ -144,7 +194,6 @@ function getAndroidSdkRoots() {
  */
 function resolveTool(toolName) {
   const exe = IS_WIN ? `${toolName}.exe` : toolName;
-  // 1. Check PATH using `where` (Windows) or `which` (Unix)
   try {
     const finder = IS_WIN ? "where" : "which";
     const out = execFileSync(finder, [exe], { stdio: ["ignore", "pipe", "ignore"] })
@@ -156,7 +205,6 @@ function resolveTool(toolName) {
     // Fallback to SDK probing below
   }
 
-  // 2. Auto-probe Android SDK / NDK locations
   for (const sdk of getAndroidSdkRoots()) {
     if (toolName === "adb") {
       const p = path.join(sdk, "platform-tools", exe);
@@ -192,7 +240,8 @@ function resolveTool(toolName) {
 }
 
 /**
- * Pure-Node zero-dependency ZIP Central Directory reader (for direct APK entry inspection).
+ * Pure-Node zero-dependency ZIP Central Directory reader.
+ * Note: Reads ZIP into memory; ZIP64 (>4 GB archives) is not supported.
  */
 function listZipEntries(zipPath) {
   const buf = fs.readFileSync(zipPath);
@@ -250,20 +299,13 @@ function extractZipEntries(zipPath, predicate, outDir) {
   return extracted;
 }
 
-const DEFAULT_IGNORED_DIRS = new Set([
-  ".git",
-  "node_modules",
-  "build",
-  "dist",
-  ".gradle",
-  "games",
-  "game_input",
-  "roms",
-  "isos",
-]);
+const DEFAULT_IGNORED_DIRS = new Set([".git", "node_modules", "build", "dist", ".gradle"]);
+const CLEAN_SHELL_IGNORED_DIRS = new Set([".git"]);
 
 function walkFiles(dir, maxDepth = 4, depth = 0, out = [], ignoreDirs = DEFAULT_IGNORED_DIRS) {
   if (depth > maxDepth || !fs.existsSync(dir)) return out;
+  const st = fs.statSync(dir);
+  if (!st.isDirectory()) return out;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (ignoreDirs.has(entry.name)) continue;
     const full = path.join(dir, entry.name);
@@ -289,20 +331,42 @@ function copyDirRecursive(src, dest) {
   }
 }
 
+function computeReceiptDigest(receiptObj) {
+  const body = { ...receiptObj };
+  delete body.digest_sha256;
+  delete body.file;
+  delete body.integrity;
+  return sha256(JSON.stringify(body, null, 2));
+}
+
 function writeReceipt(projectDir, filename, payload) {
   const receiptsDir = path.join(projectDir, "receipts");
   fs.mkdirSync(receiptsDir, { recursive: true });
-  const body = { ...payload };
+  const git = getGitInfo(projectDir);
+  const body = {
+    schema_version: "1.0",
+    portify_version: VERSION,
+    repo_commit: git.commit,
+    repo_dirty: git.dirty,
+    ...payload,
+  };
   delete body.digest_sha256;
-  const canonical = JSON.stringify(body, null, 2);
-  const receipt = { ...body, digest_sha256: sha256(canonical) };
+  const receipt = { ...body, digest_sha256: computeReceiptDigest(body) };
   const outPath = path.join(receiptsDir, filename);
   fs.writeFileSync(outPath, JSON.stringify(receipt, null, 2) + "\n", "utf8");
   return { outPath, receipt };
 }
 
+function sleepMs(ms) {
+  if (ms <= 0) return;
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.min(250, end - Date.now()));
+  }
+}
+
 function selectAdbSerial(adbBin, explicitSerial) {
-  const lines = execFileSync(adbBin, ["devices"], { stdio: ["ignore", "pipe", "pipe"] })
+  const lines = execFileSync(adbBin, ["devices"], { stdio: ["ignore", "pipe", "pipe"], maxBuffer: EXEC_MAX_BUFFER })
     .toString()
     .trim()
     .split(/\r?\n/)
@@ -439,17 +503,22 @@ function validateContracts(projectDir) {
   return { checks, plan: planRes.data, profile: profileRes.data, controls: controlsRes.data };
 }
 
-function readHeadBytes(filePath, maxBytes) {
+function readBytesAt(filePath, offset, maxBytes) {
   const fd = fs.openSync(filePath, "r");
   try {
     const stat = fs.fstatSync(fd);
-    const len = Math.min(stat.size, maxBytes);
+    if (offset >= stat.size) return Buffer.alloc(0);
+    const len = Math.min(stat.size - offset, maxBytes);
     const buf = Buffer.alloc(len);
-    fs.readSync(fd, buf, 0, len, 0);
+    fs.readSync(fd, buf, 0, len, offset);
     return buf;
   } finally {
     fs.closeSync(fd);
   }
+}
+
+function readHeadBytes(filePath, maxBytes) {
+  return readBytesAt(filePath, 0, maxBytes);
 }
 
 function parseUnityVerTuple(verStr) {
@@ -481,6 +550,111 @@ function inspectPeArch(dllPath) {
   }
 }
 
+function detectCommercialBinaryMagic(filePath) {
+  try {
+    const st = fs.statSync(filePath);
+    const head = readHeadBytes(filePath, 16);
+    const ascii = head.toString("ascii");
+    if (ascii.startsWith("CISO")) return "CSO console image";
+    if (ascii.startsWith("MComprHD")) return "CHD console archive";
+    if (head.length >= 4 && head[0] === 0 && ascii.slice(1, 4) === "PBP") return "PSP PBP binary";
+    if (ascii.startsWith("XEX2")) return "Xbox 360 XEX2 binary";
+    if (head.length >= 4 && head[0] === 0x80 && head[1] === 0x37 && head[2] === 0x12 && head[3] === 0x40) return "N64 Z64 ROM";
+    if (ascii.startsWith("UnityRaw") || ascii.startsWith("UnityFS")) return "Unity AssetBundle";
+    if (ascii.startsWith("GDPC")) return "Godot PCK archive";
+    if (ascii.startsWith("RGSSAD")) return "RPG Maker RGSS archive";
+    if (st.size > 0x8006) {
+      const isoMagic = readBytesAt(filePath, 0x8001, 5).toString("ascii");
+      if (isoMagic === "CD001") return "ISO9660 disc image";
+    }
+    if (st.size > 50 * 1024 * 1024) return `large binary payload (${Math.round(st.size / (1024 * 1024))} MB)`;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Single-file console image probe for `portify doctor --source <file.iso|cso|chd|pbp|z64|xex>`.
+ * Reads only headers via openSync/readSync — never loads multi-GB images into memory.
+ */
+function probeConsoleImage(imagePath) {
+  const checks = [];
+  const base = path.basename(imagePath);
+  const st = fs.statSync(imagePath);
+  const sizeMb = (st.size / (1024 * 1024)).toFixed(1);
+  const head = readHeadBytes(imagePath, 64);
+  const ascii = head.toString("ascii");
+
+  if (ascii.startsWith("CISO")) {
+    checks.push({
+      id: "doctor.source-image",
+      status: "warn",
+      message: `Detected compressed PSP CSO image '${base}' (${sizeMb} MB, magic CISO). Decompress to ISO to inspect PARAM.SFO / EBOOT.BIN (retail EBOOT.BIN is usually encrypted).`,
+    });
+    return { checks, forceConditional: true };
+  }
+  if (ascii.startsWith("MComprHD")) {
+    checks.push({
+      id: "doctor.source-image",
+      status: "warn",
+      message: `Detected compressed CHD image '${base}' (${sizeMb} MB, magic MComprHD). Compressed contents cannot be inspected directly without chdman; verify disc layout (PSP/PS2) externally.`,
+    });
+    return { checks, forceConditional: true };
+  }
+  if (head.length >= 4 && head[0] === 0 && ascii.slice(1, 4) === "PBP") {
+    checks.push({
+      id: "doctor.source-image",
+      status: "pass",
+      message: `Detected PSP PBP executable/package '${base}' (${sizeMb} MB). Check whether embedded DATA.PSP is encrypted retail EBOOT.`,
+    });
+    return { checks, forceConditional: true };
+  }
+  if (head.length >= 4 && head[0] === 0x80 && head[1] === 0x37 && head[2] === 0x12 && head[3] === 0x40) {
+    checks.push({
+      id: "doctor.source-image",
+      status: "pass",
+      message: `Detected N64 Z64 ROM '${base}' (${sizeMb} MB, big-endian 80 37 12 40). Compatible with static-recomp (N64Recomp) or embedded-emulator.`,
+    });
+    return { checks, forceConditional: false };
+  }
+  if (ascii.startsWith("XEX2")) {
+    checks.push({
+      id: "doctor.source-image",
+      status: "pass",
+      message: `Detected Xbox 360 XEX2 executable '${base}' (${sizeMb} MB). Compatible with XenonRecomp static-recomp.`,
+    });
+    return { checks, forceConditional: true };
+  }
+  if (st.size > 0x8006 && readBytesAt(imagePath, 0x8001, 5).toString("ascii") === "CD001") {
+    // Scan first 512 KB for PSP_GAME / PARAM.SFO / EBOOT.BIN / SYSTEM.CNF markers
+    const probe = readBytesAt(imagePath, 0x8000, Math.min(512 * 1024, st.size - 0x8000)).toString("latin1");
+    const isPsp = probe.includes("PSP_GAME") || probe.includes("UMD_DATA.BIN");
+    const isPs2 = probe.includes("SYSTEM.CNF") && !isPsp;
+    const platform = isPsp ? "PSP UMD ISO9660" : isPs2 ? "PS2/PS1 ISO9660" : "ISO9660 disc image";
+    checks.push({
+      id: "doctor.source-image",
+      status: "pass",
+      message: `Detected ${platform} '${base}' (${sizeMb} MB, CD001 at 0x8001).`,
+    });
+    if (isPsp) {
+      checks.push({
+        id: "doctor.psp-eboot-encryption",
+        status: "warn",
+        message: "PSP retail EBOOT.BIN is typically encrypted (~PSP); verify decryption workflow (e.g. pspdecrypt) and static-recomp/PPSSPP parity plan.",
+      });
+    }
+    return { checks, forceConditional: isPsp };
+  }
+
+  checks.push({
+    id: "doctor.source-image",
+    status: "warn",
+    message: `Single-file source '${base}' (${sizeMb} MB) has unrecognized magic header — inspect manually before choosing porting path.`,
+  });
+  return { checks, forceConditional: true };
+}
+
 function tokenizeName(str) {
   return String(str || "")
     .toLowerCase()
@@ -491,20 +665,25 @@ function tokenizeName(str) {
 }
 
 /**
- * Deterministic source-root scanner for `portify doctor --source <game-dir>`.
- * Supports RPG Maker MV/MZ/VX Ace, Godot, Native C/C++, and deep Unity binary probing.
+ * Deterministic source-root scanner for `portify doctor --source <game-dir-or-image>`.
  */
-function scanSourceGameDir(sourceDir) {
-  const checks = [];
-  if (!fs.existsSync(sourceDir)) {
-    checks.push({ id: "doctor.source-scan", status: "fail", message: `Source directory not found: ${sourceDir}` });
-    return checks;
+function scanSourceGameDir(sourcePath) {
+  if (!fs.existsSync(sourcePath)) {
+    return {
+      checks: [{ id: "doctor.source-scan", status: "fail", message: `Source path not found: ${sourcePath}` }],
+      forceConditional: false,
+    };
   }
-  const files = walkFiles(sourceDir, 6, 0, [], new Set([".git", "node_modules"]));
-  const rels = files.map((f) => path.relative(sourceDir, f).replace(/\\/g, "/"));
+  const st = fs.statSync(sourcePath);
+  if (st.isFile()) {
+    return probeConsoleImage(sourcePath);
+  }
+
+  const checks = [];
+  const files = walkFiles(sourcePath, 6, 0, [], new Set([".git", "node_modules"]));
+  const rels = files.map((f) => path.relative(sourcePath, f).replace(/\\/g, "/"));
   const lowerRels = rels.map((r) => r.toLowerCase());
 
-  // Engine detection (RPG Maker, Godot, Unity, Visual Novels, Native C/C++)
   const engines = [];
   if (lowerRels.some((r) => r.endsWith("js/rpg_core.js"))) engines.push("RPG Maker MV");
   if (lowerRels.some((r) => r.endsWith("js/rmmz_core.js"))) engines.push("RPG Maker MZ");
@@ -563,9 +742,8 @@ function scanSourceGameDir(sourceDir) {
     });
   }
 
-  // --- Deep Unity Binary Probe ---
+  // Deep Unity Binary Probe
   if (isUnity) {
-    // 1. Unity version from mainData / globalgamemanagers
     const metaIdx = lowerRels.findIndex(
       (r) => r.endsWith("/globalgamemanagers") || r === "globalgamemanagers" || r.endsWith("/maindata") || r === "maindata"
     );
@@ -575,11 +753,7 @@ function scanSourceGameDir(sourceDir) {
       if (vm) {
         const verStr = vm[1];
         const tup = parseUnityVerTuple(verStr);
-        checks.push({
-          id: "doctor.unity-version",
-          status: "pass",
-          message: `Detected Unity version ${verStr} from ${rels[metaIdx]}`,
-        });
+        checks.push({ id: "doctor.unity-version", status: "pass", message: `Detected Unity version ${verStr} from ${rels[metaIdx]}` });
         if (tup && verLt(tup, [2017, 4, 0])) {
           checks.push({
             id: "doctor.unity-arm64-gap",
@@ -596,7 +770,6 @@ function scanSourceGameDir(sourceDir) {
       }
     }
 
-    // 2. Shader SubProgram probe in sharedassets0.assets / resources.assets / mainData (bounded to 2 MB per file)
     const shaderCandidates = files.filter((f, idx) =>
       /(sharedassets0\.assets|resources\.assets|maindata)$/i.test(lowerRels[idx])
     );
@@ -611,41 +784,33 @@ function scanSourceGameDir(sourceDir) {
       checks.push({
         id: "doctor.unity-dxbc-only",
         status: "warn",
-        message: "PC-only Unity shaders detected (d3d9/d3d11/DXBC, 0 GLES subprograms). Evaluate Unity Shader Fallback & Runtime Remapping (unity_builtin_extra + selective GLES injection + dnlib shim) in references/asset-shader-pipeline.md.",
+        message: "PC-only Unity shaders detected (d3d9/d3d11/DXBC, 0 GLES subprograms). Evaluate Unity Shader Fallback & Runtime Remapping in references/asset-shader-pipeline.md.",
       });
     } else if (sawGlesShader) {
-      checks.push({
-        id: "doctor.unity-shaders",
-        status: "pass",
-        message: "Detected mobile GLES/GLES3/Vulkan shader SubPrograms in Unity assets.",
-      });
+      checks.push({ id: "doctor.unity-shaders", status: "pass", message: "Detected mobile GLES/GLES3/Vulkan shader SubPrograms in Unity assets." });
     }
 
-    // 3. MovieTexture (.ogv) & UnityRaw bundles
     const ogvCount = lowerRels.filter((r) => r.endsWith(".ogv")).length;
     if (ogvCount > 0) {
       checks.push({
         id: "doctor.unity-movietexture-ogv",
         status: "warn",
-        message: `Detected ${ogvCount} .ogv MovieTexture video(s) — Unity Android does not support desktop MovieTexture; convert to H.264 .mp4 + Handheld/VideoPlayer shim.`,
+        message: `Detected ${ogvCount} .ogv MovieTexture video(s) — Unity Android does not support desktop MovieTexture; convert to H.264 .mp4.`,
       });
     }
     let unityRawCount = 0;
     for (let i = 0; i < files.length; i++) {
       if (/\.(unity3d|assetbundle|bundle)$/i.test(lowerRels[i])) {
-        const hdr = readHeadBytes(files[i], 16).toString("ascii");
-        if (hdr.startsWith("UnityRaw")) unityRawCount++;
+        if (readHeadBytes(files[i], 16).toString("ascii").startsWith("UnityRaw")) unityRawCount++;
       }
     }
     if (unityRawCount > 0) {
       checks.push({
         id: "doctor.unity-raw-bundles",
         status: "warn",
-        message: `Detected ${unityRawCount} UnityRaw AssetBundle(s) — verify compression/memory budget and streaming loader on Android.`,
+        message: `Detected ${unityRawCount} UnityRaw AssetBundle(s) — verify compression/memory budget on Android.`,
       });
     }
-
-    // 4. Native desktop Plugins/*.dll PE architecture inspection
     const pluginDlls = [];
     for (let i = 0; i < files.length; i++) {
       if (lowerRels[i].includes("plugins/") && lowerRels[i].endsWith(".dll")) {
@@ -699,11 +864,9 @@ function scanSourceGameDir(sourceDir) {
     checks.push({
       id: "doctor.rpgmv-encrypted",
       status: "pass",
-      message: `Detected ${encryptedMv} encrypted RPG Maker MV assets (.rpgmvp/.rpgmvo) — handled natively by Decrypter if System.json key is preserved.`,
+      message: `Detected ${encryptedMv} encrypted RPG Maker MV assets (.rpgmvp/.rpgmvo).`,
     });
   }
-
-  // PC SDK & S3TC texture traps
   if (lowerRels.some((r) => r.includes("steam_api"))) {
     checks.push({
       id: "doctor.steamworks-detected",
@@ -720,11 +883,11 @@ function scanSourceGameDir(sourceDir) {
     });
   }
 
-  return checks;
+  return { checks, forceConditional: checks.some((c) => c.status === "warn") };
 }
 
 function cmdInit(args) {
-  const dir = path.resolve(args.dir || "./new-port");
+  const dir = path.resolve(args.dir || "./ports/new-port");
   const id = args.id || path.basename(dir);
   const from = args.from || "ps2";
   const to = args.to || "android-arm64";
@@ -788,10 +951,11 @@ function cmdInit(args) {
     ],
   };
 
+  const git = getGitInfo(dir);
   const profile = {
     schema_version: "1.0",
     game: { id, title: id, code_origin: "source", license: "UNKNOWN" },
-    baseline: { repo_commit: getGitHead(dir), toolchain: { ndk: "r28", sdl: "3" } },
+    baseline: { repo_commit: git.commit, toolchain: { ndk: "r28", sdl: "3" } },
     ports: [{ from, to, path: selectedPath, status: "in_progress", recorded_at: new Date().toISOString().slice(0, 10) }],
     layers: [
       { name: "game_logic", portability: "unknown", evidence: [] },
@@ -864,7 +1028,7 @@ function cmdInit(args) {
     const tplFolder = SHELL_TEMPLATE_MAP[templateKey];
     if (!tplFolder) {
       console.error(`Unknown --template '${templateKey}'. Supported: ${Object.keys(SHELL_TEMPLATE_MAP).join(", ")}`);
-      process.exit(1);
+      process.exit(2);
     }
     const tplSrc = path.join(PORTIFY_ROOT, "templates", "shells", tplFolder);
     if (fs.existsSync(tplSrc)) {
@@ -932,29 +1096,28 @@ function cmdDoctor(args) {
     }
   }
 
-  // Optional --source deterministic game scanner + Stale-Contract Guard
   if (args.source) {
     const resolvedSrc = path.resolve(args.source);
     if (plan) {
       const planTokens = new Set([...tokenizeName(plan.game_id), ...tokenizeName(plan.game_title)]);
-      const srcTokens = tokenizeName(path.basename(resolvedSrc));
+      const srcBase = path.basename(resolvedSrc, path.extname(resolvedSrc));
+      const srcTokens = tokenizeName(srcBase);
       if (planTokens.size > 0 && srcTokens.length > 0 && !srcTokens.some((t) => planTokens.has(t))) {
         if (feasibility === "feasible") feasibility = "conditional";
         checks.push({
           id: "doctor.stale-contract",
           status: "warn",
-          message: `Possible stale workspace contracts: port-plan.json ('${plan.game_id}') does not match --source folder ('${path.basename(resolvedSrc)}'). Run 'portify init' in a fresh folder for a new game.`,
+          message: `Possible stale workspace contracts: port-plan.json ('${plan.game_id}') does not match --source ('${path.basename(resolvedSrc)}'). Isolate per-game under ports/<game-id>.`,
         });
       }
     }
-    const srcChecks = scanSourceGameDir(resolvedSrc);
-    checks.push(...srcChecks);
-    if (srcChecks.some((c) => c.status === "warn") && feasibility === "feasible") {
+    const scanRes = scanSourceGameDir(resolvedSrc);
+    checks.push(...scanRes.checks);
+    if (scanRes.forceConditional && feasibility === "feasible") {
       feasibility = "conditional";
     }
   }
 
-  // Project scan: case collisions, hardcoded 4096, DXBC
   const files = walkFiles(projectDir, 4);
   const lowerMap = new Map();
   const collisions = [];
@@ -971,12 +1134,8 @@ function cmdDoctor(args) {
     }
     if (/\.(c|cc|cpp|h|hpp|rs|kt|java)$/i.test(f)) {
       const txt = fs.readFileSync(f, "utf8");
-      if (/\b4096\b/.test(txt) && /(page|mmap|align|alloc)/i.test(txt)) {
-        hardcoded4096.push(rel);
-      }
-      if (/DXBC/i.test(txt) && /shader/i.test(txt)) {
-        dxbcHits.push(rel);
-      }
+      if (/\b4096\b/.test(txt) && /(page|mmap|align|alloc)/i.test(txt)) hardcoded4096.push(rel);
+      if (/DXBC/i.test(txt) && /shader/i.test(txt)) dxbcHits.push(rel);
     }
   }
 
@@ -997,56 +1156,88 @@ function cmdDoctor(args) {
     checks.push({
       id: "doctor.dxbc-shader-trap",
       status: "warn",
-      message: `DXBC shader references found in ${dxbcHits.join(", ")} — confirm GLSL/SPIR-V/source availability`,
+      message: `DXBC shader references found in ${dxbcHits.join(", ")} — confirm GLSL/SPIR-V/source or shader remapping plan`,
     });
   }
 
-  const passed = feasibility !== "infeasible" && !checks.some((c) => c.status === "fail");
+  const required = ["schema.port-plan", "schema.port-profile", "doctor.vfs-case-collisions"];
+  const result = feasibility === "infeasible" ? "FAILED" : overall(required, checks);
   const { outPath, receipt } = writeReceipt(projectDir, "gate-doctor.json", {
-    schema_version: "1.0",
     command: "doctor",
     lane: "static",
     timestamp: new Date().toISOString(),
-    repo_commit: getGitHead(projectDir),
     feasibility,
-    passed,
+    result,
+    passed: result === "PASSED",
+    required_checks: required,
     checks,
     artifacts: [],
   });
 
   printSummary("doctor", receipt, outPath);
-  if (!passed) process.exitCode = 1;
+  process.exitCode = exitCodeForResult(result);
 }
 
 function cmdValidate(args) {
   const projectDir = path.resolve(args.project || ".");
   const { checks } = validateContracts(projectDir);
-  const passed = !checks.some((c) => c.status === "fail");
+  const required = ["schema.port-plan", "schema.port-profile"];
+  const result = overall(required, checks);
   const { outPath, receipt } = writeReceipt(projectDir, "gate-validate.json", {
-    schema_version: "1.0",
     command: "validate",
     lane: "static",
     timestamp: new Date().toISOString(),
-    repo_commit: getGitHead(projectDir),
-    passed,
+    result,
+    passed: result === "PASSED",
+    required_checks: required,
     checks,
     artifacts: ["port-plan.json", "port-profile.json", "controls.json"],
   });
   printSummary("validate", receipt, outPath);
-  if (!passed) process.exitCode = 1;
+  process.exitCode = exitCodeForResult(result);
+}
+
+function inspectCrashBuffer(crashLog, pkg) {
+  const lines = crashLog.split(/\r?\n/);
+  const hits = [];
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (/FATAL EXCEPTION/i.test(l)) {
+      const windowText = lines.slice(i, Math.min(lines.length, i + 6)).join(" ");
+      if (!pkg || windowText.includes(pkg)) {
+        hits.push(windowText.slice(0, 160));
+      }
+    } else if (/(SIGSEGV|SIGABRT|SIGBUS|SIGILL|JNI DETECTED ERROR|Fatal signal)/i.test(l)) {
+      const windowText = lines.slice(Math.max(0, i - 2), Math.min(lines.length, i + 5)).join(" ");
+      if (!pkg || windowText.includes(pkg)) {
+        hits.push(l.slice(0, 160));
+      }
+    }
+  }
+  return hits;
 }
 
 function cmdVerify(args) {
   const projectDir = path.resolve(args.project || ".");
   const lane = args.lane || "headless";
+  if (!VALID_LANES.includes(lane)) {
+    console.error(`Unknown verification lane '${lane}'. Valid lanes: ${VALID_LANES.join(", ")}`);
+    process.exit(2);
+  }
+
   const { checks, plan } = validateContracts(projectDir);
+  const required = ["schema.port-plan", "schema.port-profile"];
+  const apkPath = args.apk ? path.resolve(args.apk) : null;
+  const apkSha = apkPath && fs.existsSync(apkPath) ? sha256File(apkPath) : null;
+  let deviceSerial = null;
 
   if (lane === "headless") {
     const isAndroidTarget = plan && (plan.target_platform === "android-arm64" || plan.target_platform === "android-armv7-legacy");
     const isLegacy32 = plan && plan.target_platform === "android-armv7-legacy";
 
-    // 1. Original APK branding check (app_name + icon_source)
+    // 1. Original APK branding check
     if (isAndroidTarget) {
+      required.push("verify.apk-branding");
       const appName = (plan.packaging?.app_name || "").trim();
       const iconSource = (plan.packaging?.icon_source || "").trim();
       if (!appName || GENERIC_APP_NAMES.has(appName.toLowerCase())) {
@@ -1078,30 +1269,38 @@ function cmdVerify(args) {
       });
     }
 
-    // 2. Scoped clean-shell commercial asset check (--shell-dir or packaging.shell_dir)
+    // 2. Strict clean-shell commercial asset check (ONLY ignores .git!)
     if (plan && plan.packaging && plan.packaging.mode === "decoupled-shell") {
+      required.push("verify.clean-shell-assets");
       const shellDir = args["shell-dir"]
         ? path.resolve(args["shell-dir"])
         : plan.packaging.shell_dir
         ? path.resolve(projectDir, plan.packaging.shell_dir)
         : projectDir;
 
-      const files = walkFiles(shellDir, 5);
-      const forbidden = files
-        .filter((f) => COMMERCIAL_ASSET_REGEX.test(f))
-        .map((f) => path.relative(shellDir, f));
+      const files = walkFiles(shellDir, 6, 0, [], CLEAN_SHELL_IGNORED_DIRS);
+      const forbidden = [];
+      for (const f of files) {
+        const rel = path.relative(shellDir, f).replace(/\\/g, "/");
+        if (COMMERCIAL_ASSET_REGEX.test(f)) {
+          forbidden.push(rel);
+        } else if (GENERIC_BINARY_EXT_REGEX.test(f)) {
+          const magic = detectCommercialBinaryMagic(f);
+          if (magic) forbidden.push(`${rel} [${magic}]`);
+        }
+      }
       checks.push({
         id: "verify.clean-shell-assets",
         status: forbidden.length ? "fail" : "pass",
         message: forbidden.length
-          ? `Commercial/binary game files found in shell dir (${shellDir}): ${forbidden.join(", ")}`
-          : `Zero commercial/binary game archives bundled in scoped shell dir (${path.relative(projectDir, shellDir) || "."})`,
+          ? `Commercial/binary game files found in shell dir (${shellDir}): ${forbidden.slice(0, 10).join(", ")}`
+          : `Zero commercial/binary game archives bundled in shell dir (${path.relative(projectDir, shellDir) || "."})`,
       });
 
-      // Also inspect actual --apk ZIP entries if provided
-      if (args.apk && fs.existsSync(path.resolve(args.apk))) {
+      if (apkPath && fs.existsSync(apkPath)) {
+        required.push("verify.clean-shell-apk-entries");
         try {
-          const entries = listZipEntries(path.resolve(args.apk));
+          const entries = listZipEntries(apkPath);
           const badApk = entries.filter((e) => COMMERCIAL_ASSET_REGEX.test(e.name)).map((e) => e.name);
           checks.push({
             id: "verify.clean-shell-apk-entries",
@@ -1111,44 +1310,47 @@ function cmdVerify(args) {
               : `Inspected ${entries.length} APK ZIP entries — zero commercial game archives leaked`,
           });
         } catch (err) {
-          checks.push({ id: "verify.clean-shell-apk-entries", status: "warn", message: `Could not inspect APK ZIP entries: ${err.message}` });
+          checks.push({ id: "verify.clean-shell-apk-entries", status: "fail", message: `Could not inspect APK ZIP entries: ${err.message}` });
         }
       }
     }
 
-    // 3. 16 KB .so alignment check (supports --so-dir OR auto-extract from --apk)
+    // 3. 16 KB .so alignment check (required when --so-dir or --apk is provided on arm64)
     let soFiles = [];
     let tempSoDir = null;
     if (args["so-dir"]) {
-      soFiles = walkFiles(path.resolve(args["so-dir"]), 3).filter((f) => f.endsWith(".so"));
-    } else if (args.apk && fs.existsSync(path.resolve(args.apk))) {
+      soFiles = walkFiles(path.resolve(args["so-dir"]), 3, 0, [], CLEAN_SHELL_IGNORED_DIRS).filter((f) => f.endsWith(".so"));
+    } else if (apkPath && fs.existsSync(apkPath)) {
       try {
         tempSoDir = fs.mkdtempSync(path.join(os.tmpdir(), "portify-so-"));
-        soFiles = extractZipEntries(
-          path.resolve(args.apk),
-          (e) => /^lib\/arm64-v8a\/.+\.so$/i.test(e.name),
-          tempSoDir
-        );
+        soFiles = extractZipEntries(apkPath, (e) => /^lib\/arm64-v8a\/.+\.so$/i.test(e.name), tempSoDir);
       } catch (err) {
-        checks.push({ id: "verify.16kb-elf", status: "warn", message: `Failed to auto-extract .so from APK: ${err.message}` });
+        checks.push({ id: "verify.16kb-elf", status: "fail", message: `Failed to auto-extract .so from APK: ${err.message}` });
       }
     }
 
-    if (args["so-dir"] || (args.apk && soFiles.length > 0)) {
+    if (args["so-dir"] || apkPath) {
+      if (!isLegacy32) required.push("verify.16kb-elf");
       const objdumpBin = resolveTool("llvm-objdump");
-      if (!objdumpBin) {
+      if (soFiles.length === 0) {
+        checks.push({
+          id: "verify.16kb-elf",
+          status: isLegacy32 ? "skip" : "warn",
+          message: apkPath
+            ? `No lib/arm64-v8a/*.so found inside ${path.basename(apkPath)} (pure Dalvik/DEX APK or missing arm64 native libs)`
+            : `No .so files found in ${args["so-dir"]}`,
+        });
+      } else if (!objdumpBin) {
         checks.push({
           id: "verify.16kb-elf",
           status: "skip",
           message: `Found ${soFiles.length} .so lib(s)${tempSoDir ? " (auto-extracted from APK)" : ""}, but llvm-objdump not found in PATH or Android NDK`,
         });
-      } else if (soFiles.length === 0) {
-        checks.push({ id: "verify.16kb-elf", status: "warn", message: "No .so files found to inspect" });
       } else {
         const bad = [];
         for (const so of soFiles) {
           try {
-            const out = execFileSync(objdumpBin, ["-p", so], { stdio: ["ignore", "pipe", "pipe"] }).toString();
+            const out = execFileSync(objdumpBin, ["-p", so], { stdio: ["ignore", "pipe", "pipe"], maxBuffer: EXEC_MAX_BUFFER }).toString();
             const loads = out.split(/\r?\n/).filter((l) => l.includes("LOAD"));
             if (loads.length === 0 || loads.some((l) => !l.includes("2**14") && !l.includes("2**15") && !l.includes("2**16"))) {
               bad.push(path.basename(so));
@@ -1165,20 +1367,20 @@ function cmdVerify(args) {
             : `All ${soFiles.length} .so libraries${tempSoDir ? " (auto-extracted from APK)" : ""} aligned to >= 16 KB (${path.basename(objdumpBin)})`,
         });
       }
-    } else if (!args.apk) {
+    } else {
       checks.push({ id: "verify.16kb-elf", status: "skip", message: "Pass --so-dir <dir> or --apk <file.apk> to run llvm-objdump 16 KB LOAD alignment check" });
     }
     if (tempSoDir) fs.rmSync(tempSoDir, { recursive: true, force: true });
 
-    // 4. Optional zipalign -P 16 & aapt2 binary branding check
-    if (args.apk) {
-      const apkPath = path.resolve(args.apk);
+    // 4. zipalign -P 16 & aapt2 binary branding check (required when --apk is provided)
+    if (apkPath) {
+      if (!isLegacy32) required.push("verify.16kb-apk");
       const zipalignBin = resolveTool("zipalign");
       if (!zipalignBin) {
         checks.push({ id: "verify.16kb-apk", status: "skip", message: "zipalign not found in PATH or Android SDK build-tools" });
       } else {
         try {
-          execFileSync(zipalignBin, ["-v", "-c", "-P", "16", "4", apkPath], { stdio: "pipe" });
+          execFileSync(zipalignBin, ["-v", "-c", "-P", "16", "4", apkPath], { stdio: "pipe", maxBuffer: EXEC_MAX_BUFFER });
           checks.push({ id: "verify.16kb-apk", status: "pass", message: `zipalign -P 16 verified for ${path.basename(apkPath)} (${zipalignBin})` });
         } catch {
           checks.push({ id: "verify.16kb-apk", status: isLegacy32 ? "warn" : "fail", message: `zipalign -P 16 failed for ${path.basename(apkPath)}` });
@@ -1187,10 +1389,11 @@ function cmdVerify(args) {
 
       const aapt2Bin = resolveTool("aapt2");
       if (!aapt2Bin) {
-        checks.push({ id: "verify.apk-binary-branding", status: "skip", message: "aapt2 not found in PATH or Android SDK build-tools (cannot inspect APK label/icon)" });
+        checks.push({ id: "verify.apk-binary-branding", status: "skip", message: "aapt2 not found in PATH or Android SDK build-tools" });
       } else {
+        required.push("verify.apk-binary-branding");
         try {
-          const badging = execFileSync(aapt2Bin, ["dump", "badging", apkPath], { stdio: ["ignore", "pipe", "pipe"] }).toString();
+          const badging = execFileSync(aapt2Bin, ["dump", "badging", apkPath], { stdio: ["ignore", "pipe", "pipe"], maxBuffer: EXEC_MAX_BUFFER }).toString();
           const labelM = badging.match(/application-label:'([^']+)'/);
           const iconM = badging.match(/application-icon-\d+:'([^']+)'/) || badging.match(/icon='([^']+)'/);
           const apkLabel = labelM ? labelM[1] : "";
@@ -1203,63 +1406,114 @@ function cmdVerify(args) {
             checks.push({ id: "verify.apk-binary-branding", status: "pass", message: `APK binary branding verified via aapt2: label='${apkLabel}', icon='${apkIcon}'` });
           }
         } catch (err) {
-          checks.push({ id: "verify.apk-binary-branding", status: "warn", message: `aapt2 dump badging failed: ${err.message}` });
+          checks.push({ id: "verify.apk-binary-branding", status: "fail", message: `aapt2 dump badging failed: ${err.message}` });
         }
       }
     } else {
       checks.push({ id: "verify.16kb-apk", status: "skip", message: "Pass --apk <file.apk> to verify zipalign -P 16 & aapt2 branding" });
     }
   } else if (lane === "adb") {
+    required.push("verify.adb-device", "verify.adb-package", "verify.adb-alive", "verify.adb-crash-buffer", "verify.adb-exit-info");
     const adbBin = resolveTool("adb");
     if (!adbBin) {
-      checks.push({ id: "verify.adb", status: "fail", message: "adb not found in PATH or Android SDK platform-tools" });
+      checks.push({ id: "verify.adb-device", status: "fail", message: "adb not found in PATH or Android SDK platform-tools" });
     } else {
       try {
         const devSel = selectAdbSerial(adbBin, args.serial);
         if (!devSel.ok) {
           checks.push({ id: "verify.adb-device", status: "fail", message: devSel.error });
         } else {
-          const serial = devSel.serial;
-          const pageSize = execFileSync(adbBin, ["-s", serial, "shell", "getconf", "PAGE_SIZE"]).toString().trim();
+          deviceSerial = devSel.serial;
+          const pageSize = execFileSync(adbBin, ["-s", deviceSerial, "shell", "getconf", "PAGE_SIZE"], { maxBuffer: EXEC_MAX_BUFFER }).toString().trim();
           const note = devSel.note ? ` (${devSel.note})` : "";
           checks.push({
             id: "verify.adb-device",
             status: "pass",
-            message: `Connected device ${serial}, PAGE_SIZE=${pageSize}${note}`,
+            message: `Connected device ${deviceSerial}, PAGE_SIZE=${pageSize}${note}`,
           });
 
           const pkg = args.package || plan?.packaging?.package_name;
-          if (pkg) {
-            const pmOut = execFileSync(adbBin, ["-s", serial, "shell", "pm", "path", pkg], { stdio: ["ignore", "pipe", "pipe"] }).toString().trim();
+          if (!pkg) {
+            checks.push({ id: "verify.adb-package", status: "fail", message: "Missing --package <pkg> and packaging.package_name in port-plan.json" });
+          } else {
+            const pmOut = execFileSync(adbBin, ["-s", deviceSerial, "shell", "pm", "path", pkg], { stdio: ["ignore", "pipe", "pipe"], maxBuffer: EXEC_MAX_BUFFER })
+              .toString()
+              .trim();
             if (!pmOut.includes("package:")) {
-              checks.push({ id: "verify.adb-package", status: "fail", message: `Package '${pkg}' is not installed on ${serial}` });
+              checks.push({ id: "verify.adb-package", status: "fail", message: `Package '${pkg}' is not installed on ${deviceSerial}` });
             } else {
               checks.push({ id: "verify.adb-package", status: "pass", message: `Package '${pkg}' installed (${pmOut.split(/\r?\n/)[0]})` });
+
+              // Deterministic crash check sequence: logcat -c -> force-stop -> launch -> wait -> pidof -> crash buffer -> exit-info
+              const waitSec = args.wait !== undefined ? Number(args.wait) : 3;
+              try { execFileSync(adbBin, ["-s", deviceSerial, "logcat", "-c"], { stdio: "ignore" }); } catch {}
               if (args.launch) {
+                try { execFileSync(adbBin, ["-s", deviceSerial, "shell", "am", "force-stop", pkg], { stdio: "ignore" }); } catch {}
                 try {
-                  execFileSync(adbBin, ["-s", serial, "shell", "monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1"], { stdio: "ignore" });
-                  checks.push({ id: "verify.adb-launch", status: "pass", message: `Launched '${pkg}' via monkey LAUNCHER intent` });
+                  execFileSync(adbBin, ["-s", deviceSerial, "shell", "monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1"], { stdio: "ignore" });
+                  checks.push({ id: "verify.adb-launch", status: "pass", message: `Force-stopped and launched '${pkg}'` });
                 } catch (e) {
-                  checks.push({ id: "verify.adb-launch", status: "warn", message: `Launch command failed for '${pkg}': ${e.message}` });
+                  checks.push({ id: "verify.adb-launch", status: "fail", message: `Launch command failed for '${pkg}': ${e.message}` });
                 }
+                sleepMs(Math.max(0, waitSec) * 1000);
               }
+
+              // Check process alive via pidof
               try {
-                const logOut = execFileSync(adbBin, ["-s", serial, "logcat", "-d", "-t", "300"], { stdio: ["ignore", "pipe", "ignore"] }).toString();
-                const crashes = logOut
-                  .split(/\r?\n/)
-                  .filter((l) => l.includes(pkg) && /(FATAL EXCEPTION|SIGSEGV|SIGABRT|ANR in|JNI DETECTED ERROR)/i.test(l));
+                const pidOut = execFileSync(adbBin, ["-s", deviceSerial, "shell", "pidof", pkg], { stdio: ["ignore", "pipe", "ignore"], maxBuffer: EXEC_MAX_BUFFER })
+                  .toString()
+                  .trim();
+                if (!pidOut) {
+                  checks.push({ id: "verify.adb-alive", status: "fail", message: `Process '${pkg}' is NOT running (pidof returned empty)` });
+                } else {
+                  checks.push({ id: "verify.adb-alive", status: "pass", message: `Process '${pkg}' alive (PID=${pidOut})` });
+                }
+              } catch {
+                checks.push({ id: "verify.adb-alive", status: "fail", message: `Process '${pkg}' is NOT running (pidof failed)` });
+              }
+
+              // Multi-line crash buffer inspection (fixes Java FATAL EXCEPTION + Process:<pkg> on separate lines)
+              try {
+                const crashOut = execFileSync(adbBin, ["-s", deviceSerial, "logcat", "-b", "crash", "-d"], {
+                  stdio: ["ignore", "pipe", "ignore"],
+                  maxBuffer: EXEC_MAX_BUFFER,
+                }).toString();
+                const hits = inspectCrashBuffer(crashOut, pkg);
                 checks.push({
-                  id: "verify.adb-logcat-crashes",
-                  status: crashes.length ? "fail" : "pass",
-                  message: crashes.length
-                    ? `Detected ${crashes.length} crash/ANR line(s) for '${pkg}' in recent logcat: ${crashes[0].slice(0, 120)}`
-                    : `Zero FATAL/SIGSEGV/ANR lines for '${pkg}' in recent logcat`,
+                  id: "verify.adb-crash-buffer",
+                  status: hits.length ? "fail" : "pass",
+                  message: hits.length
+                    ? `Detected ${hits.length} crash block(s) for '${pkg}' in logcat crash buffer: ${hits[0]}`
+                    : `Zero crash blocks for '${pkg}' in logcat -b crash`,
                 });
               } catch {
-                checks.push({ id: "verify.adb-logcat-crashes", status: "skip", message: "Could not read logcat buffer" });
+                checks.push({ id: "verify.adb-crash-buffer", status: "skip", message: "Could not read logcat -b crash buffer" });
               }
+
+              // Android 11+ exit-info inspection
               try {
-                const memOut = execFileSync(adbBin, ["-s", serial, "shell", "dumpsys", "meminfo", pkg], { stdio: ["ignore", "pipe", "ignore"] }).toString();
+                const exitOut = execFileSync(adbBin, ["-s", deviceSerial, "shell", "dumpsys", "activity", "exit-info", pkg], {
+                  stdio: ["ignore", "pipe", "ignore"],
+                  maxBuffer: EXEC_MAX_BUFFER,
+                }).toString();
+                const badExit = exitOut.match(/reason=(CRASH|CRASH_NATIVE|ANR|LOW_MEMORY)/i);
+                checks.push({
+                  id: "verify.adb-exit-info",
+                  status: badExit ? "fail" : "pass",
+                  message: badExit
+                    ? `dumpsys activity exit-info reported abnormal exit for '${pkg}': ${badExit[0]}`
+                    : `dumpsys activity exit-info clean for '${pkg}'`,
+                });
+              } catch {
+                checks.push({ id: "verify.adb-exit-info", status: "skip", message: "Could not query dumpsys activity exit-info" });
+              }
+
+              // Memory snapshot
+              try {
+                const memOut = execFileSync(adbBin, ["-s", deviceSerial, "shell", "dumpsys", "meminfo", pkg], {
+                  stdio: ["ignore", "pipe", "ignore"],
+                  maxBuffer: EXEC_MAX_BUFFER,
+                }).toString();
                 const pssM = memOut.match(/TOTAL\s+PSS:\s*(\d+)/i) || memOut.match(/TOTAL\s+(\d+)/);
                 checks.push({
                   id: "verify.adb-meminfo",
@@ -1277,34 +1531,48 @@ function cmdVerify(args) {
       }
     }
   } else {
-    checks.push({ id: `verify.${lane}`, status: "skip", message: `Lane '${lane}' runner configured via project CI / reference scripts` });
+    // avd, pc, parity: explicitly require their runner check so they NEVER return false PASSED
+    const laneReq = `verify.${lane}-runner`;
+    required.push(laneReq);
+    checks.push({
+      id: laneReq,
+      status: "skip",
+      message: `Lane '${lane}' automated verifier is not yet implemented (returns INCOMPLETE, never PASSED)`,
+    });
   }
 
-  const passed = !checks.some((c) => c.status === "fail");
+  const result = overall(required, checks);
   const { outPath, receipt } = writeReceipt(projectDir, `gate-verify-${lane}.json`, {
-    schema_version: "1.0",
     command: "verify",
     lane,
     timestamp: new Date().toISOString(),
-    repo_commit: getGitHead(projectDir),
-    passed,
+    apk_sha256: apkSha,
+    device_serial: deviceSerial,
+    result,
+    passed: result === "PASSED",
+    required_checks: required,
     checks,
-    artifacts: args.apk ? [args.apk] : [],
+    artifacts: apkPath ? [apkPath] : [],
   });
 
   printSummary(`verify (${lane})`, receipt, outPath);
-  if (!passed) process.exitCode = 1;
+  process.exitCode = exitCodeForResult(result);
 }
 
 /**
- * `portify trace`: parses PortifyTrace state transitions from ADB logcat or a log file,
- * deduplicates observed transitions, and with --approve flips matching states in controls.json
- * to `hook_verified: true`.
+ * Strict `portify trace`:
+ * - Exact matching only (`observed === stateName || observed === hook_symbol`), zero `includes()`.
+ * - Ignores `TBD*` hook symbols.
+ * - Requires structured `src=game` (rejects `src=shell` or untagged Activity logs for approval).
+ * - Uses 32 MB maxBuffer to prevent ENOBUFS on large logcat dumps.
  */
 function cmdTrace(args) {
   const projectDir = path.resolve(args.project || ".");
   let rawLog = "";
   let sourceLabel = "";
+  let deviceSerial = null;
+  const apkPath = args.apk ? path.resolve(args.apk) : null;
+  const apkSha = apkPath && fs.existsSync(apkPath) ? sha256File(apkPath) : null;
 
   if (args.log) {
     const logPath = path.resolve(args.log);
@@ -1325,11 +1593,28 @@ function cmdTrace(args) {
       console.error(devSel.error);
       process.exit(1);
     }
-    rawLog = execFileSync(adbBin, ["-s", devSel.serial, "logcat", "-d", "-s", "PortifyTrace"]).toString();
-    sourceLabel = `adb:${devSel.serial}`;
+    deviceSerial = devSel.serial;
+    const plan = readJsonSafe(path.join(projectDir, "port-plan.json")).data;
+    const pkg = args.package || plan?.packaging?.package_name;
+    let pidArgs = [];
+    if (pkg) {
+      try {
+        const pid = execFileSync(adbBin, ["-s", deviceSerial, "shell", "pidof", pkg], { stdio: ["ignore", "pipe", "ignore"] })
+          .toString()
+          .trim()
+          .split(/\s+/)[0];
+        if (pid) pidArgs = [`--pid=${pid}`];
+      } catch {}
+    }
+    rawLog = execFileSync(adbBin, ["-s", deviceSerial, "logcat", "-d", ...pidArgs, "-s", "PortifyTrace"], {
+      maxBuffer: EXEC_MAX_BUFFER,
+    }).toString();
+    sourceLabel = `adb:${deviceSerial}`;
   }
 
-  const observedStates = new Set();
+  const gameStates = new Set();
+  const shellStates = new Set();
+  const observedRuns = new Set();
   const transitions = [];
   const seenTrans = new Set();
 
@@ -1340,24 +1625,25 @@ function cmdTrace(args) {
     const body = m[1].trim();
     if (!body) continue;
 
-    if (body.includes("->")) {
+    // Structured format: v=1 src=game run=<nonce> seq=12 op=push state=battle
+    const kv = {};
+    for (const part of body.split(/\s+/)) {
+      const eq = part.indexOf("=");
+      if (eq > 0) kv[part.slice(0, eq).toLowerCase()] = part.slice(eq + 1);
+    }
+    if (kv.run) observedRuns.add(kv.run);
+
+    const src = (kv.src || "").toLowerCase();
+    const stateVal = kv.state || kv.state_push || kv.state_pop;
+    if (stateVal) {
+      if (src === "game") {
+        gameStates.add(stateVal);
+      } else {
+        shellStates.add(stateVal);
+      }
       if (!seenTrans.has(body)) {
         seenTrans.add(body);
         transitions.push(body);
-      }
-      for (const seg of body.split("->").map((s) => s.trim()).filter(Boolean)) {
-        observedStates.add(seg);
-      }
-    } else {
-      const kvMatch = body.match(/^(?:state_push|state_pop|state)\s*=\s*([A-Za-z0-9_.-]+)/i);
-      const stateMatch = body.match(/^(?:STATE|PUSH|POP)\s+([A-Za-z0-9_.-]+)/i);
-      const token = kvMatch ? kvMatch[1] : stateMatch ? stateMatch[1] : body.split(/\s+/)[0];
-      if (token) {
-        observedStates.add(token);
-        if (!seenTrans.has(body)) {
-          seenTrans.add(body);
-          transitions.push(body);
-        }
       }
     }
   }
@@ -1368,39 +1654,49 @@ function cmdTrace(args) {
   const checks = [
     {
       id: "trace.capture",
-      status: observedStates.size > 0 ? "pass" : "warn",
-      message: observedStates.size > 0
-        ? `Captured ${observedStates.size} unique state(s) & ${transitions.length} unique transition(s) from ${sourceLabel}: ${[...observedStates].join(", ")}`
-        : `No PortifyTrace entries found in ${sourceLabel}`,
+      status: gameStates.size > 0 ? "pass" : "warn",
+      message:
+        gameStates.size > 0
+          ? `Captured ${gameStates.size} verified src=game state(s) from ${sourceLabel}: ${[...gameStates].join(", ")}`
+          : shellStates.size > 0
+          ? `Only non-game/shell states observed (${[...shellStates].join(", ")}); src=game structured trace required for hook approval`
+          : `No structured PortifyTrace (src=game state=<name>) entries found in ${sourceLabel}`,
     },
   ];
 
-  if (args.approve && controlsRes.ok && observedStates.size > 0) {
-    const c = controlsRes.data;
-    const lowerObserved = new Map([...observedStates].map((s) => [s.toLowerCase(), s]));
-    for (const [stateName, stateDef] of Object.entries(c.states || {})) {
-      const directMatch = lowerObserved.get(stateName.toLowerCase());
-      const symbolMatch = [...observedStates].find((obs) =>
-        (stateDef.hook_symbol || "").toLowerCase().includes(obs.toLowerCase()) ||
-        obs.toLowerCase().includes(stateName.toLowerCase())
-      );
-      if (directMatch || symbolMatch) {
-        stateDef.hook_verified = true;
-        if (!stateDef.hook_symbol || stateDef.hook_symbol.startsWith("TBD")) {
-          stateDef.hook_symbol = `PortifyTrace verified: ${directMatch || symbolMatch}`;
+  const required = ["trace.capture"];
+  if (args.approve) {
+    required.push("trace.approve-controls");
+    if (controlsRes.ok && gameStates.size > 0) {
+      const c = controlsRes.data;
+      for (const [stateName, stateDef] of Object.entries(c.states || {})) {
+        const hookSym = (stateDef.hook_symbol || "").trim();
+        const validHookSym = hookSym && !hookSym.startsWith("TBD") ? hookSym : null;
+        // Exact match ONLY — zero includes()!
+        const matched = gameStates.has(stateName) || (validHookSym && gameStates.has(validHookSym));
+        if (matched) {
+          stateDef.hook_verified = true;
+          if (!validHookSym) stateDef.hook_symbol = stateName;
+          approved.push(stateName);
         }
-        approved.push(stateName);
       }
+      fs.writeFileSync(controlsPath, JSON.stringify(c, null, 2) + "\n", "utf8");
+      checks.push({
+        id: "trace.approve-controls",
+        status: approved.length > 0 ? "pass" : "fail",
+        message:
+          approved.length > 0
+            ? `Approved hook_verified=true (exact src=game match) for: ${approved.join(", ")}`
+            : `No controls.json state matched observed src=game tokens (${[...gameStates].join(", ")}) via exact match`,
+      });
+    } else {
+      checks.push({
+        id: "trace.approve-controls",
+        status: "fail",
+        message: "Cannot approve controls: zero src=game trace states observed",
+      });
     }
-    fs.writeFileSync(controlsPath, JSON.stringify(c, null, 2) + "\n", "utf8");
-    checks.push({
-      id: "trace.approve-controls",
-      status: approved.length > 0 ? "pass" : "warn",
-      message: approved.length > 0
-        ? `Flipped hook_verified=true in controls.json for: ${approved.join(", ")}`
-        : "No state names in controls.json matched observed PortifyTrace tokens",
-    });
-  } else if (observedStates.size > 0) {
+  } else if (gameStates.size > 0) {
     checks.push({
       id: "trace.approve-controls",
       status: "skip",
@@ -1408,14 +1704,17 @@ function cmdTrace(args) {
     });
   }
 
-  const passed = !checks.some((c) => c.status === "fail") && observedStates.size > 0;
+  const result = overall(required, checks);
   const { outPath, receipt } = writeReceipt(projectDir, "gate-trace.json", {
-    schema_version: "1.0",
     command: "trace",
     lane: args.log ? "static" : "adb",
     timestamp: new Date().toISOString(),
-    repo_commit: getGitHead(projectDir),
-    passed,
+    apk_sha256: apkSha,
+    device_serial: deviceSerial,
+    trace_runs: [...observedRuns],
+    result,
+    passed: result === "PASSED",
+    required_checks: required,
     checks,
     artifacts: ["controls.json"],
   });
@@ -1426,6 +1725,7 @@ function cmdTrace(args) {
     for (const t of transitions) console.log(`  - ${t}`);
     console.log("");
   }
+  process.exitCode = exitCodeForResult(result);
 }
 
 function cmdPivot(args) {
@@ -1437,8 +1737,8 @@ function cmdPivot(args) {
     process.exit(1);
   }
   const pr = profileRes.data;
-  const head = getGitHead(projectDir);
-  const stale = pr.baseline.repo_commit !== "untracked" && head !== "untracked" && pr.baseline.repo_commit !== head;
+  const git = getGitInfo(projectDir);
+  const stale = pr.baseline.repo_commit !== "untracked" && git.commit !== "untracked" && pr.baseline.repo_commit !== git.commit;
 
   const counts = { agnostic: 0, adapt: 0, platform_specific: 0, unknown: 0 };
   for (const l of pr.layers || []) counts[l.portability] = (counts[l.portability] || 0) + 1;
@@ -1450,7 +1750,7 @@ function cmdPivot(args) {
       id: "pivot.baseline-commit",
       status: stale ? "warn" : "pass",
       message: stale
-        ? `Evidence stale: profile commit (${pr.baseline.repo_commit}) != HEAD (${head})`
+        ? `Evidence stale: profile commit (${pr.baseline.repo_commit}) != HEAD (${git.commit})`
         : `Baseline commit verified (${pr.baseline.repo_commit})`,
     },
     {
@@ -1463,17 +1763,20 @@ function cmdPivot(args) {
     },
   ];
 
+  const required = ["pivot.baseline-commit", "pivot.layer-audit"];
+  const result = overall(required, checks);
   const { outPath, receipt } = writeReceipt(projectDir, "gate-pivot.json", {
-    schema_version: "1.0",
     command: "pivot",
     lane: "static",
     timestamp: new Date().toISOString(),
-    repo_commit: head,
-    passed: true,
+    result,
+    passed: result === "PASSED",
+    required_checks: required,
     checks,
     artifacts: ["port-profile.json"],
   });
   printSummary(`pivot -> ${target}`, receipt, outPath);
+  process.exitCode = exitCodeForResult(result);
 }
 
 function cmdReport(args) {
@@ -1489,13 +1792,26 @@ function cmdReport(args) {
   const plan = readJsonSafe(path.join(projectDir, "port-plan.json")).data || null;
   const profile = readJsonSafe(path.join(projectDir, "port-profile.json")).data || null;
   const controls = readJsonSafe(path.join(projectDir, "controls.json")).data || null;
+  const currentGit = getGitInfo(projectDir);
 
   const receipts = [];
+  let invalidCount = 0;
   const rDir = path.join(projectDir, "receipts");
   if (fs.existsSync(rDir)) {
     for (const f of fs.readdirSync(rDir).filter((x) => x.endsWith(".json")).sort()) {
       const r = readJsonSafe(path.join(rDir, f));
-      if (r.ok) receipts.push({ file: f, ...r.data });
+      if (!r.ok) continue;
+      const expectedDigest = computeReceiptDigest(r.data);
+      const validDigest = r.data.digest_sha256 === expectedDigest;
+      const isStale =
+        validDigest &&
+        r.data.repo_commit &&
+        r.data.repo_commit !== "untracked" &&
+        currentGit.commit !== "untracked" &&
+        r.data.repo_commit !== currentGit.commit;
+      const integrity = !validDigest ? "INVALID" : isStale ? "STALE" : "VALID";
+      if (!validDigest) invalidCount++;
+      receipts.push({ file: f, integrity, ...r.data });
     }
   }
 
@@ -1515,12 +1831,15 @@ function cmdReport(args) {
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   fs.writeFileSync(outFile, html, "utf8");
   console.log(`[portify report] Interactive dashboard generated: ${outFile}`);
+  if (invalidCount > 0) {
+    console.warn(`[portify report] WARNING: ${invalidCount} receipt(s) failed SHA-256 digest verification and were flagged INVALID.`);
+  }
 }
 
 function printSummary(label, receipt, outPath) {
   console.log(`\n=== portify ${label} ===`);
   if (receipt.feasibility) console.log(`Feasibility : ${receipt.feasibility.toUpperCase()}`);
-  console.log(`Status      : ${receipt.passed ? "PASSED" : "FAILED"}`);
+  console.log(`Result      : ${receipt.result || (receipt.passed ? "PASSED" : "FAILED")}`);
   for (const c of receipt.checks) {
     const icon = c.status === "pass" ? "[PASS]" : c.status === "warn" ? "[WARN]" : c.status === "skip" ? "[SKIP]" : "[FAIL]";
     console.log(`  ${icon} ${c.id}: ${c.message}`);
@@ -1533,42 +1852,46 @@ function printHelp() {
   console.log(`portify v${VERSION} — Gated Cross-Platform Game Porting CLI
 
 Usage:
-  portify init     --dir <dir> --id <game-id> [--from windows-x64] [--to android-arm64] [--path engine-runtime-swap] [--mode decoupled-shell] [--template rpgmv|godot4|mkxpz]
-  portify doctor   --project <dir> [--source <game-dir>]
+  portify init     --dir <ports/game-id> --id <game-id> [--from windows-x64] [--to android-arm64|android-armv7-legacy] [--path engine-runtime-swap] [--mode decoupled-shell] [--template rpgmv|godot4|mkxpz]
+  portify doctor   --project <dir> [--source <game-dir-or-image>]
   portify validate --project <dir>
-  portify verify   --project <dir> [--lane headless|adb|avd|pc|parity] [--shell-dir <dir>] [--so-dir <dir>] [--apk <file.apk>] [--package <pkg>] [--serial <device-id>] [--launch]
-  portify trace    --project <dir> [--serial <device-id> | --log <trace.log>] [--approve]
+  portify verify   --project <dir> [--lane headless|adb|avd|pc|parity] [--shell-dir <dir>] [--so-dir <dir>] [--apk <file.apk>] [--package <pkg>] [--serial <device-id>] [--launch] [--wait <sec>]
+  portify trace    --project <dir> [--serial <device-id> | --log <trace.log>] [--apk <file.apk>] [--approve]
   portify pivot    --project <dir> --to <android-arm64|windows-x64|linux-x64>
   portify report   --project <dir> [--out <dashboard.html>]
 `);
 }
 
-const args = parseArgs(process.argv.slice(2));
-const cmd = args._[0];
+// Run CLI only when invoked directly (not when imported by unit tests)
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === __filename;
+if (isMain) {
+  const args = parseArgs(process.argv.slice(2));
+  const cmd = args._[0];
 
-switch (cmd) {
-  case "init":
-    cmdInit(args);
-    break;
-  case "doctor":
-    cmdDoctor(args);
-    break;
-  case "validate":
-    cmdValidate(args);
-    break;
-  case "verify":
-    cmdVerify(args);
-    break;
-  case "trace":
-    cmdTrace(args);
-    break;
-  case "pivot":
-    cmdPivot(args);
-    break;
-  case "report":
-    cmdReport(args);
-    break;
-  default:
-    printHelp();
-    break;
+  switch (cmd) {
+    case "init":
+      cmdInit(args);
+      break;
+    case "doctor":
+      cmdDoctor(args);
+      break;
+    case "validate":
+      cmdValidate(args);
+      break;
+    case "verify":
+      cmdVerify(args);
+      break;
+    case "trace":
+      cmdTrace(args);
+      break;
+    case "pivot":
+      cmdPivot(args);
+      break;
+    case "report":
+      cmdReport(args);
+      break;
+    default:
+      printHelp();
+      break;
+  }
 }

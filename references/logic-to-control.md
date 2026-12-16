@@ -26,14 +26,13 @@ AI may propose candidate game states, but **only verified runtime hooks may swit
 - Log candidate state transitions via `PortifyTrace` in parallel so `portify trace --approve` can upgrade the port to verified hooks later.
 
 ### Canonical `PortifyTrace` Log Specification
-Emit log lines with tag `PortifyTrace` (via Android `Log.i("PortifyTrace", ...)` or WebView `console.log("PortifyTrace: ...")`) using any of these standardized formats parsed by `portify trace`:
+Emit structured log lines with tag `PortifyTrace` (via Android `Log.i("PortifyTrace", ...)` or WebView `console.log("PortifyTrace: ...")`):
 ```text
-PortifyTrace: Scene_Boot -> Scene_Title
-PortifyTrace: STATE gameplay
-PortifyTrace: state_push=inventory
-PortifyTrace: state_pop=inventory
+PortifyTrace: v=1 src=game run=<nonce> seq=12 op=push state=battle
+PortifyTrace: v=1 src=game run=<nonce> seq=13 op=pop state=battle
 ```
-State names should match keys in `controls.json` (case-insensitive) or appear in `hook_symbol` so `portify trace --approve` can flip `hook_verified: true` deterministically.
+- **Only `src=game` entries may flip `hook_verified: true`** via `portify trace --approve`. Shell/Activity lifecycle logs (`src=shell`) are ignored for approval.
+- Matching is **exact** (`state` must equal the exact key in `controls.json` or a non-`TBD` `hook_symbol`—substring matching is forbidden).
 
 ## 2. Genre-Aware Control Strategy (Avoid Generic Gamepad Clutter)
 - **Console Action/RPG → Mobile:** Context-aware buttons (e.g., show Reload/Interact only in valid state), direct touch in menus/inventory, optional `FF>>` hold button.

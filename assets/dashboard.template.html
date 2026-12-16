@@ -514,18 +514,28 @@ function renderReceipts() {
     grid.innerHTML = `<div class="card muted">No gate receipts found yet. Run <code>portify doctor</code> or <code>portify verify</code>.</div>`;
     return;
   }
-  grid.innerHTML = receipts.map((r) => `
+  grid.innerHTML = receipts.map((r) => {
+    const res = r.result || (r.passed ? "PASSED" : "FAILED");
+    const resCls = res === "PASSED" ? "ok" : res === "INCOMPLETE" ? "warn" : "err";
+    const intg = r.integrity || "VALID";
+    const intgBadge = intg === "INVALID"
+      ? `<span class="badge err">TAMPERED / INVALID</span>`
+      : intg === "STALE"
+      ? `<span class="badge warn">STALE</span>`
+      : `<span class="badge ok">DIGEST OK</span>`;
+    return `
     <div class="card">
-      <h3>${esc(r.command)} (${esc(r.lane)}) <span class="badge ${r.passed ? "ok" : "err"}">${r.passed ? "PASSED" : "FAILED"}</span></h3>
+      <h3>${esc(r.command)} (${esc(r.lane)}) <span><span class="badge ${resCls}">${esc(res)}</span> ${intgBadge}</span></h3>
       <div class="muted" style="margin-bottom:6px;">
-        File: <code>${esc(r.file)}</code> • Commit: <code>${esc(r.repo_commit || "-")}</code><br/>
+        File: <code>${esc(r.file)}</code> • Commit: <code>${esc(r.repo_commit || "-")}</code>${r.repo_dirty ? ' <span class="badge warn">dirty</span>' : ""}<br/>
         SHA-256: <code>${esc((r.digest_sha256 || "").slice(0, 20))}...</code>
       </div>
       <ul style="padding-left:18px; margin:0; font-size:12px;">
         ${(r.checks || []).map((c) => `<li><span class="badge ${c.status === "pass" ? "ok" : c.status === "fail" ? "err" : "warn"}">${esc(c.status)}</span> <strong>${esc(c.id)}</strong>: ${esc(c.message)}</li>`).join("")}
       </ul>
     </div>
-  `).join("");
+  `;
+  }).join("");
 }
 
 renderHeader();

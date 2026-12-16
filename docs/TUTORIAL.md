@@ -163,18 +163,18 @@ You are porting a game using the `portify` gated porting skill.
 First, read `<PATH_TO_PORTIFY>/SKILL.md` and follow every invariant strictly.
 
 Project Context:
-- Port workspace: `./`
+- Port workspace (per-game isolated): `./ports/<game-id>`
 - Game title: [ORIGINAL GAME TITLE]
-- Source game directory: [PATH TO LEGALLY OWNED GAME FILES / SOURCE]
+- Source game directory or console image: [PATH TO LEGALLY OWNED GAME FILES / .iso / .cso / .chd]
 - Route: [e.g., windows-x64 -> android-arm64]
 - Preferred path (verify first): [static-recomp | decomp-reimpl | engine-runtime-swap | engine-rebuild | embedded-emulator | pivot-delta]
 - Packaging mode: [decoupled-shell | bundled-standalone]
 - Android rules: sideload arm64-v8a APK only, 16 KB page-size aligned, original game app_name and icon (never generic placeholders), no Google Play AAB/PAD.
 
 Mandatory Gated Workflow:
-1. Run `node <PATH_TO_PORTIFY>/bin/portify.mjs doctor --project . --source "<SOURCE_DIR>"` to audit engine, shaders/DXBC traps, textures/S3TC, `.ogg`-only traps, `+` plugin filenames, PC SDKs, and arm64 deps.
+1. Run `node <PATH_TO_PORTIFY>/bin/portify.mjs doctor --project ports/<game-id> --source "<SOURCE_PATH>"` to audit engine, shaders/DXBC traps, textures/S3TC, `.ogg`-only traps, `+` plugin filenames, PC SDKs, and arm64 deps.
 2. Populate `port-plan.json` (including `app_name`, `icon_source`, `shell_dir`), `port-profile.json` (verified facts + evidence only), and initial `controls.json`.
-3. Run `validate` and `report` to generate `./portify-dashboard.html`.
+3. Run `validate` and `report` to generate `./ports/<game-id>/portify-dashboard.html`.
 4. STOP after Phase 1 (`doctor`) and present the feasibility verdict, blockers, recommended path, and dashboard path for my approval before writing platform code.
-5. Maintain `HANDOFF.md` (with Proven Results and Ruled-Out List) and `MEMORY.md`, load only relevant playbooks from `<PATH_TO_PORTIFY>/references/`, and verify touch states via `portify trace` before flipping `hook_verified: true`.
+5. Maintain `HANDOFF.md` (with Proven Results and Ruled-Out List) and `MEMORY.md`, load only relevant playbooks from `<PATH_TO_PORTIFY>/references/`, and verify touch states via `portify trace` (`src=game`) before flipping `hook_verified: true`.
 ```
