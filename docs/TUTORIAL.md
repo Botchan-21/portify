@@ -127,17 +127,43 @@ portify verify --project ./my-game-port --lane adb --serial <DEVICE_SERIAL>
 
 ## 5. Verifying Runtime Control Hooks (`portify trace`)
 
-Never auto-switch touch layouts from guessed symbol names. Emit `PortifyTrace` log lines from your game/shim when states change (e.g., `PortifyTrace: STATE gameplay`, `PortifyTrace: Scene_Boot -> Scene_Title -> Scene_Map`), play through each state on your phone, then run:
+Never auto-switch touch layouts from guessed symbol names. Emit structured `src=game` `PortifyTrace` log lines from core game code when states change (`PortifyTrace: v=1 src=game run=<nonce> seq=12 op=push state=battle`), play through each state on your phone, then run:
 
 ```bash
 # Inspect deduplicated transitions from live ADB logcat:
-portify trace --project ./my-game-port --serial <DEVICE_SERIAL>
+portify trace --project ./ports/my-game --serial <DEVICE_SERIAL>
 
-# Or inspect a saved log file and approve matching states in controls.json:
-portify trace --project ./my-game-port --log ./portify-trace.log --approve
+# Or inspect a saved log file and approve exact-matching src=game states in controls.json:
+portify trace --project ./ports/my-game --log ./portify-trace.log --approve
 ```
 
-With `--approve`, `portify trace` marks matching states in `controls.json` as `"hook_verified": true` and writes a SHA-256 `receipts/gate-trace.json`.
+With `--approve`, `portify trace` marks exact-matching `src=game` states in `controls.json` as `"hook_verified": true` (rejecting `src=shell` or `TBD*` placeholders) and writes a SHA-256 `receipts/gate-trace.json`.
+
+---
+
+## 5b. Visual Sanity, Parity, 8-Gate Matrix & 3-Pass Localization (`v0.5.0`–`v0.6.0`)
+
+```bash
+# Run the Sabotage Selftest Suite to prove portify's own gates catch broken builds:
+portify selftest
+
+# Check visual sanity on a named checkpoint (rejects black/white screens, passes static menus):
+portify visual --project ./ports/my-game --shot ./shots/title.png --checkpoint title
+
+# Run 16x9 block-grid SSIM parity against a reference emulator screenshot:
+portify verify --project ./ports/my-game --lane parity --ref-shot ./ref/battle.png --port-shot ./port/battle.png --out-diff ./diff.png
+
+# Pinpoint the first divergent checkpoint across ordered frames:
+portify diverge --project ./ports/my-game --ref-dir ./ref_frames --port-dir ./port_frames
+
+# View the 8-Gate Verification Matrix or record explicit human playtest signoff:
+portify matrix --project ./ports/my-game
+portify matrix --project ./ports/my-game --signoff --reviewer "Your Name" --notes "Completed Chapter 1 on physical phone"
+
+# Initialize and deterministically validate 3-pass localization (tokens, glyphs, pixel width, max_bytes, glossary, SHA-256):
+portify loc init   --project ./ports/my-game --from ja --to id
+portify loc verify --project ./ports/my-game
+```
 
 ---
 

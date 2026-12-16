@@ -95,6 +95,24 @@
           "status": { "type": "string", "enum": ["pending", "in_progress", "passed", "blocked"] }
         }
       }
+    },
+    "streaming": {
+      "type": "object",
+      "description": "Fixed-budget lazy streaming policy (never rely on Android 14+ deprecated TRIM_MEMORY_RUNNING_*).",
+      "properties": {
+        "applicability": { "type": "string", "enum": ["custom_renderer", "engine_managed", "not_applicable"] },
+        "reason": { "type": "string" },
+        "texture_budget_mb": { "type": "integer", "minimum": 16 },
+        "upload_budget_kb_per_frame": { "type": "integer", "minimum": 64 },
+        "audio_ring_ms": { "type": "integer", "minimum": 20 },
+        "video": {
+          "type": "object",
+          "properties": {
+            "strategy": { "type": "string", "enum": ["transcode_mp4", "custom_demux_mediacodec", "engine_native", "none"] }
+          }
+        },
+        "telemetry": { "type": "array", "items": { "type": "string" } }
+      }
     }
   }
 }

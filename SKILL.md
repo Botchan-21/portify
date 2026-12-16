@@ -80,6 +80,8 @@ node <portify-dir>/bin/portify.mjs validate --project <project-dir>
 ### Stage 3 — Phased Implementation (Load Playbooks On Demand)
 Execute phases sequentially, loading only the relevant playbook from `references/`:
 - **Console Static Recompilation (PSP/N64/PS2, RenderDoc, PMF, Stub Debt, Parity):** read `references/console-static-recomp.md`
+- **Fixed-Budget Lazy Streaming (Textures, SPSC Audio Ring, Video, Android 14+):** read `references/lazy-streaming.md`
+- **3-Pass Localization Engine (`portify loc`, VWF/FreeType, Pixel Metrics):** read `references/localization-3pass.md`
 - **PAL, VFS & Android Lifecycle:** read `references/lifecycle-pal-vfs.md`
 - **Asset Cooker, Textures (ASTC/ETC2/KTX2) & Shaders (SPIR-V):** read `references/asset-shader-pipeline.md`
 - **PC SDK Stubbing (Godot C11, Unity `dnlib`, RGSS3 Ruby, Mono I/O):** read `references/stubbing-kit.md`
@@ -102,6 +104,9 @@ node <portify-dir>/bin/portify.mjs diverge --project <project-dir> --ref-dir <re
 node <portify-dir>/bin/portify.mjs trace --project <project-dir> [--serial <device-id> | --log <trace.log>] [--approve]
 # Inspect the 8-Gate Matrix or record human playtest signoff:
 node <portify-dir>/bin/portify.mjs matrix --project <project-dir>
+# Initialize & deterministically verify 3-pass localization (if translating the game):
+node <portify-dir>/bin/portify.mjs loc init --project <project-dir> --from ja --to id
+node <portify-dir>/bin/portify.mjs loc verify --project <project-dir>
 ```
 When `--apk` is provided without `--so-dir`, `verify` automatically extracts `lib/arm64-v8a/*.so` from the APK to run `llvm-objdump` 16 KB checks and invokes `aapt2 dump badging` to verify the actual embedded `application-label` and `application-icon`.
 

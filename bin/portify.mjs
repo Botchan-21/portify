@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * portify CLI (v0.5.0)
+ * portify CLI (v0.6.0)
  * Deterministic, gated game porting pipeline:
- *   init | doctor | validate | verify | visual | diverge | matrix | selftest | trace | pivot | report
+ *   init | doctor | validate | verify | visual | diverge | matrix | loc | selftest | trace | pivot | report
  *
  * Exit codes:
  *   0 = PASSED
@@ -38,11 +38,12 @@ import {
   parseStubDebt,
   matchFailurePatterns,
 } from "../lib/matrix.mjs";
+import { createLocalizationScaffold, verifyLocalization } from "../lib/localization.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORTIFY_ROOT = path.resolve(__dirname, "..");
-const VERSION = "0.5.0";
+const VERSION = "0.6.0";
 const IS_WIN = process.platform === "win32";
 const EXEC_MAX_BUFFER = 32 * 1024 * 1024;
 
@@ -1974,6 +1975,16 @@ function cmdReport(args) {
   const matrix = matrixRes.ok ? matrixRes.data : createDefaultMatrix(plan?.game_id || "unknown");
   const doctorReceipt = receipts.find((r) => r.command === "doctor");
   const matchedPatterns = doctorReceipt?.matched_patterns || [];
+  const locRes = readJsonSafe(path.join(projectDir, "localization.json"));
+  const localization = locRes.ok
+    ? {
+        source_lang: locRes.data.source_lang,
+        target_lang: locRes.data.target_lang,
+        pass3_mode: locRes.data.pass3_mode || "pass3_layout_lqa",
+        total_entries: (locRes.data.entries || []).length,
+        human_signoff: locRes.data.human_signoff || { approved: false },
+      }
+    : null;
 
   const payload = {
     generated_at: new Date().toISOString(),
@@ -1982,6 +1993,7 @@ function cmdReport(args) {
     profile,
     controls,
     matrix,
+    localization,
     matched_patterns: matchedPatterns,
     receipts,
   };
@@ -2093,6 +2105,78 @@ function cmdDiverge(args) {
   });
   printSummary("diverge", receipt, outPath);
   process.exitCode = exitCodeForResult(result);
+}
+
+function cmdLoc(args) {
+  const sub = args._[1];
+  const projectDir = path.resolve(args.project || ".");
+  const locPath = path.join(projectDir, "localization.json");
+  const plan = readJsonSafe(path.join(projectDir, "port-plan.json")).data;
+
+  if (sub === "init") {
+    const fromLang = args.from || "ja";
+    const toLang = args.to || "en";
+    const gameId = plan?.game_id || path.basename(projectDir);
+    const scaffold = createLocalizationScaffold(gameId, fromLang, toLang);
+    fs.mkdirSync(projectDir, { recursive: true });
+    fs.writeFileSync(locPath, JSON.stringify(scaffold, null, 2) + "\n", "utf8");
+    console.log(`[portify loc init] Created 3-pass localization scaffold (${fromLang} -> ${toLang}): ${locPath}`);
+    return;
+  }
+
+  if (sub === "verify") {
+    const locRes = readJsonSafe(locPath);
+    if (!locRes.ok) {
+      console.error(locRes.error);
+      process.exit(1);
+    }
+    const v = verifyLocalization(locRes.data);
+    const checks = [
+      {
+        id: "loc.deterministic-rules",
+        status: v.errors.length === 0 ? "pass" : "fail",
+        message:
+          v.errors.length === 0
+            ? `All ${v.total_entries} entry/entries passed 8 deterministic checks (tokens, tags, glyphs, pixel-width, max_bytes, glossary, source/target hashes)`
+            : `${v.errors.length} deterministic violation(s) across ${v.total_entries} entry/entries: ${v.errors.slice(0, 5).map((e) => e.message).join(" | ")}`,
+      },
+      {
+        id: "loc.human-signoff",
+        status: locRes.data.human_signoff?.approved ? "pass" : "warn",
+        message: locRes.data.human_signoff?.approved
+          ? `Human localization signoff approved by ${locRes.data.human_signoff.reviewer || "reviewer"}`
+          : v.disclaimer,
+      },
+    ];
+    for (const w of v.warnings.slice(0, 6)) {
+      if (w.rule === "human-signoff") continue;
+      checks.push({ id: `loc.warn.${w.rule}`, status: "warn", message: w.message });
+    }
+    const required = ["loc.deterministic-rules"];
+    const result = overall(required, checks);
+    const { outPath, receipt } = writeReceipt(projectDir, "gate-loc.json", {
+      command: "loc",
+      lane: "static",
+      timestamp: new Date().toISOString(),
+      source_lang: locRes.data.source_lang,
+      target_lang: locRes.data.target_lang,
+      pass3_mode: locRes.data.pass3_mode || "pass3_layout_lqa",
+      total_entries: v.total_entries,
+      error_count: v.errors.length,
+      disclaimer: v.disclaimer,
+      result,
+      passed: result === "PASSED",
+      required_checks: required,
+      checks,
+      artifacts: ["localization.json"],
+    });
+    printSummary("loc verify", receipt, outPath);
+    process.exitCode = exitCodeForResult(result);
+    return;
+  }
+
+  console.error("Usage:\n  portify loc init   --project <dir> [--from ja] [--to en|id]\n  portify loc verify --project <dir>");
+  process.exit(2);
 }
 
 function cmdMatrix(args) {
@@ -2277,6 +2361,7 @@ Usage:
   portify visual   --project <dir> --shot <img.png> [--prev-shot <img.png>] [--checkpoint <id>] [--expects-motion]
   portify diverge  --project <dir> --ref-dir <ref_frames/> --port-dir <port_frames/>
   portify matrix   --project <dir> [--set <GATE=pass|fail|not_run|not_applicable>] [--reason "..."] [--signoff --reviewer "Name"]
+  portify loc      <init|verify> --project <dir> [--from ja] [--to en|id]
   portify selftest
   portify trace    --project <dir> [--serial <device-id> | --log <trace.log>] [--apk <file.apk>] [--approve]
   portify pivot    --project <dir> --to <android-arm64|windows-x64|linux-x64>
@@ -2311,6 +2396,9 @@ if (isMain) {
       break;
     case "matrix":
       cmdMatrix(args);
+      break;
+    case "loc":
+      cmdLoc(args);
       break;
     case "selftest":
       cmdSelftest();

@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { overall } from "../bin/portify.mjs";
 import { encodePng } from "../lib/visual.mjs";
+import { verifyLocalization, sha256Text, createLocalizationScaffold } from "../lib/localization.mjs";
 
 function makeSolidPng(w, h, r, g, b) {
   const buf = Buffer.alloc(w * h * 4);
@@ -344,4 +345,61 @@ test("v0.5.0: portify selftest (Sabotage Suite) passes 100% and doctor matches f
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("v0.6.0: portify loc init & verify passes clean scaffold and includes prose disclaimer", () => {
+  const { root, proj } = makeTempProject("locclean");
+  try {
+    const rInit = runCli(["loc", "init", "--project", proj, "--from", "ja", "--to", "id"]);
+    assert.equal(rInit.status, 0, rInit.stderr);
+    const rVer = runCli(["loc", "verify", "--project", proj]);
+    assert.equal(rVer.status, 0, rVer.stdout);
+    const rec = JSON.parse(fs.readFileSync(path.join(proj, "receipts", "gate-loc.json"), "utf8"));
+    assert.equal(rec.result, "PASSED");
+    assert.match(rec.disclaimer, /cannot judge prose naturalness/i);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v0.6.0: verifyLocalization catches all 8 deterministic rules (tokens, tags, glyphs, pixel-width, max_bytes, glossary, source/target hash)", () => {
+  const loc = createLocalizationScaffold("loctest", "ja", "en");
+  loc.longest_player_name = "AlexandrosTheGreat";
+  loc.entries = [
+    {
+      id: "e1.token-and-tag",
+      speaker: "rin",
+      source: "{player_name} <color=red>大丈夫</color>\\n",
+      target: "<color=red>are you okay</bold>\\n",
+      tokens: ["{player_name}", "<color=red>", "</color>", "\\n"],
+      box: { width_px: 400, max_lines: 2, font: "main" },
+      max_bytes: null,
+      source_sha256: sha256Text("{player_name} <color=red>大丈夫</color>\\n"),
+      target_sha256: sha256Text("<color=red>are you okay</bold>\\n"),
+      status: { pass1: "done", pass2: "done", pass3: "done" },
+    },
+    {
+      id: "e2.pixel-bytes-glossary-glyph",
+      speaker: "rin",
+      source: "{player_name}、大丈夫？",
+      target: "{player_name}, this line is way too wide for the dialog box ★",
+      tokens: ["{player_name}"],
+      box: { width_px: 120, max_lines: 1, font: "main" },
+      max_bytes: 20,
+      source_sha256: "0".repeat(64), // stale source
+      target_sha256: "f".repeat(64), // edited after pass3
+      status: { pass1: "done", pass2: "done", pass3: "done" },
+    },
+  ];
+
+  const res = verifyLocalization(loc);
+  const rules = new Set(res.errors.map((e) => e.rule));
+  assert.equal(rules.has("token-multiset"), true, "must catch missing token");
+  assert.equal(rules.has("paired-tag-order"), true, "must catch mismatched closing tag");
+  assert.equal(rules.has("glyph-coverage"), true, "must catch unsupported glyph ★");
+  assert.equal(rules.has("pixel-overflow"), true, "must catch pixel-width overflow");
+  assert.equal(rules.has("max-bytes"), true, "must catch max_bytes overflow");
+  assert.equal(rules.has("glossary"), true, "must catch missing glossary term");
+  assert.equal(rules.has("source-stale"), true, "must catch stale source_sha256");
+  assert.equal(rules.has("pass-stale"), true, "must catch post-pass3 target edit");
 });

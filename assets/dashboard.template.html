@@ -185,6 +185,16 @@
       <h3>Matched Historical Failure Patterns</h3>
       <div id="patterns-list"></div>
     </div>
+    <div id="loc-stream-grid" class="grid" style="margin-bottom:14px; display:none;">
+      <div id="stream-card" class="card">
+        <h3>Fixed-Budget Lazy Streaming</h3>
+        <div id="stream-details" class="muted"></div>
+      </div>
+      <div id="loc-card" class="card">
+        <h3>3-Pass Localization Status</h3>
+        <div id="loc-details" class="muted"></div>
+      </div>
+    </div>
     <div class="grid" style="margin-bottom:14px;">
       <div class="card">
         <h3>Five Verification Lanes</h3>
@@ -593,6 +603,22 @@ function renderMatrixAndPatterns() {
         <div class="muted" style="font-size:12px;"><strong>Guidance:</strong> ${esc(p.fix_guidance)}</div>
       </div>
     `).join("");
+  }
+  const lsGrid = document.getElementById("loc-stream-grid");
+  const stream = state.data.plan?.streaming;
+  const loc = state.data.localization;
+  if ((stream || loc) && lsGrid) {
+    lsGrid.style.display = "grid";
+    document.getElementById("stream-details").innerHTML = stream
+      ? `<div><strong>Applicability:</strong> <code>${esc(stream.applicability || "custom_renderer")}</code></div>
+         <div><strong>Texture Budget:</strong> ${esc(stream.texture_budget_mb ?? "-")} MB • <strong>Upload/Frame:</strong> ${esc(stream.upload_budget_kb_per_frame ?? "-")} KB</div>
+         <div><strong>Audio Ring:</strong> ${esc(stream.audio_ring_ms ?? "-")} ms • <strong>Video:</strong> <code>${esc(stream.video?.strategy || "-")}</code></div>`
+      : `No <code>streaming</code> section declared in <code>port-plan.json</code>.`;
+    document.getElementById("loc-details").innerHTML = loc
+      ? `<div><strong>Route:</strong> <code>${esc(loc.source_lang)} -&gt; ${esc(loc.target_lang)}</code> (${esc(loc.total_entries)} entries)</div>
+         <div><strong>Pass 3 Mode:</strong> <code>${esc(loc.pass3_mode)}</code></div>
+         <div><strong>Human Signoff:</strong> ${loc.human_signoff?.approved ? '<span class="badge ok">APPROVED</span>' : '<span class="badge warn">PENDING</span>'}</div>`
+      : `No <code>localization.json</code> configured (run <code>portify loc init</code>).`;
   }
 }
 

@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portify.dev/schemas/localization.schema.json",
+  "title": "Portify 3-Pass Localization Contract",
+  "description": "Per-string localization data with token protection, pixel font metrics, byte budgets, glossary, source/target SHA-256 staleness binding, and mandatory human_signoff.",
+  "type": "object",
+  "required": ["schema_version", "game_id", "source_lang", "target_lang", "entries", "human_signoff"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "game_id": { "type": "string", "minLength": 1 },
+    "source_lang": { "type": "string", "minLength": 2 },
+    "target_lang": { "type": "string", "minLength": 2 },
+    "target_encoding": { "type": "string", "default": "utf-8" },
+    "longest_player_name": { "type": "string", "default": "Alexandros" },
+    "pass3_mode": {
+      "enum": ["pass3_layout_lqa", "in_game_playtest"],
+      "description": "Use 'in_game_playtest' ONLY when Pass 3 reviewed real screenshots from the running game."
+    },
+    "fonts": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "default_glyph_px": { "type": "number", "minimum": 1 },
+          "cjk_glyph_px": { "type": "number", "minimum": 1 },
+          "glyph_widths": { "type": "object" },
+          "allowed_charset_regex": { "type": "string" }
+        }
+      }
+    },
+    "glossary": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["source", "target"],
+        "properties": {
+          "source": { "type": "string" },
+          "target": { "type": ["string", "array"] },
+          "notes": { "type": "string" }
+        }
+      }
+    },
+    "character_voices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["speaker"],
+        "properties": {
+          "speaker": { "type": "string" },
+          "register": { "type": "string" },
+          "notes": { "type": "string" }
+        }
+      }
+    },
+    "human_signoff": {
+      "type": "object",
+      "required": ["approved"],
+      "properties": {
+        "approved": { "type": "boolean" },
+        "reviewer": { "type": "string" },
+        "date": { "type": "string" },
+        "notes": { "type": "string" }
+      }
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "source", "target", "source_sha256", "target_sha256", "status"],
+        "properties": {
+          "id": { "type": "string" },
+          "speaker": { "type": "string" },
+          "source": { "type": "string" },
+          "target": { "type": "string" },
+          "tokens": { "type": "array", "items": { "type": "string" } },
+          "box": {
+            "type": "object",
+            "properties": {
+              "width_px": { "type": "integer", "minimum": 1 },
+              "max_lines": { "type": "integer", "minimum": 1 },
+              "font": { "type": "string" }
+            }
+          },
+          "max_bytes": { "type": ["integer", "null"] },
+          "source_sha256": { "type": "string" },
+          "target_sha256": { "type": "string" },
+          "status": {
+            "type": "object",
+            "required": ["pass1", "pass2", "pass3"],
+            "properties": {
+              "pass1": { "enum": ["pending", "done", "review", "stale"] },
+              "pass2": { "enum": ["pending", "done", "review", "stale"] },
+              "pass3": { "enum": ["pending", "done", "review", "stale"] }
+            }
+          }
+        }
+      }
+    }
+  }
+}
