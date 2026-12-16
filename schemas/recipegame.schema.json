@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portify.dev/schemas/recipegame.schema.json",
+  "title": "portify Game Pack Conversion Recipe (recipegame.json)",
+  "description": "Portable, zero-asset conversion recipe shipped alongside a decoupled-shell APK/runner so end users can convert their legally owned original game copy into a ready-to-import Game Pack ZIP directly in portify-pack (browser/GitHub Pages).",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "game_id",
+    "game_title",
+    "target_platform",
+    "selected_path",
+    "shell",
+    "input",
+    "steps",
+    "output"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "portify_version": { "type": "string" },
+    "generated_at": { "type": "string" },
+    "game_id": { "type": "string", "minLength": 1 },
+    "game_title": { "type": "string", "minLength": 1 },
+    "source_platform": { "type": "string" },
+    "target_platform": {
+      "type": "string",
+      "enum": ["android-arm64", "android-armv7-legacy", "windows-x64", "linux-x64", "linux-arm64", "macos-arm64"]
+    },
+    "selected_path": {
+      "type": "string",
+      "enum": ["static-recomp", "decomp-reimpl", "engine-runtime-swap", "engine-rebuild", "embedded-emulator", "pivot-delta"]
+    },
+    "web_converter_url": { "type": "string" },
+    "shell": {
+      "type": "object",
+      "required": ["package_name", "shell_type"],
+      "properties": {
+        "package_name": { "type": "string" },
+        "shell_type": { "type": "string" },
+        "min_shell_version": { "type": "string" },
+        "game_abi_version": { "type": ["string", "integer", "null"] },
+        "requires_native_recomp_so": { "type": "boolean" },
+        "native_recomp_note": { "type": "string" }
+      }
+    },
+    "input": {
+      "type": "object",
+      "required": ["accepted_formats", "must_exist"],
+      "properties": {
+        "label": { "type": "string" },
+        "accepted_formats": {
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1
+        },
+        "auto_strip_root_folder": { "type": "boolean" },
+        "case_insensitive_match": { "type": "boolean" },
+        "must_exist": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "any_of": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "optional_files": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "exclude_globs": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["op"],
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "reject_drm",
+              "validate_files",
+              "normalize_paths",
+              "byteswap_n64",
+              "downscale_png",
+              "remap_paths",
+              "emit_manifest",
+              "pack_zip"
+            ]
+          },
+          "fix_backslash": { "type": "boolean" },
+          "lowercase_paths": { "type": "boolean" },
+          "strip_crlf_ext": { "type": "array", "items": { "type": "string" } },
+          "max_texture_dim": { "type": "integer", "minimum": 256 },
+          "target_profile": { "type": "string" },
+          "prefix": { "type": "string" },
+          "rename_map": { "type": "object" },
+          "output_name": { "type": "string" }
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "required": ["pack_filename", "format", "import_hint"],
+      "properties": {
+        "pack_filename": { "type": "string", "minLength": 1 },
+        "format": { "type": "string", "enum": ["zip", "z64"] },
+        "target_profile": { "type": "string" },
+        "import_hint": { "type": "string" }
+      }
+    }
+  }
+}

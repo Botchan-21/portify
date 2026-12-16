@@ -89,13 +89,14 @@ import {
   detectSteamEmulatorArtifacts,
 } from "../lib/tooling.mjs";
 import { cookDirectory } from "../templates/cooker/cook-manifest.mjs";
+import { generateRecipeGame } from "../lib/recipe.mjs";
 
 export { inspectExitInfo };
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORTIFY_ROOT = path.resolve(__dirname, "..");
-const VERSION = "2.0.0";
+const VERSION = "2.1.0";
 const IS_WIN = process.platform === "win32";
 const EXEC_MAX_BUFFER = 32 * 1024 * 1024;
 
@@ -531,6 +532,8 @@ function cmdInit(args) {
   fs.writeFileSync(path.join(dir, "port-plan.json"), JSON.stringify(plan, null, 2) + "\n");
   fs.writeFileSync(path.join(dir, "port-profile.json"), JSON.stringify(profile, null, 2) + "\n");
   fs.writeFileSync(path.join(dir, "controls.json"), JSON.stringify(controls, null, 2) + "\n");
+  const recipe = generateRecipeGame({ plan, profile, portifyVersion: VERSION });
+  fs.writeFileSync(path.join(dir, "recipegame.json"), JSON.stringify(recipe, null, 2) + "\n");
 
   for (const [tpl, dest] of [
     ["HANDOFF.template.md", "HANDOFF.md"],
@@ -858,7 +861,7 @@ function cmdValidate(args) {
   const projectDir = path.resolve(args.project || ".");
   const { checks } = validateProjectContracts(PORTIFY_ROOT, projectDir);
   const required = ["schema.port-plan", "schema.port-profile", "schema.controls"];
-  for (const optId of ["schema.checkpoints", "schema.matrix", "schema.localization"]) {
+  for (const optId of ["schema.checkpoints", "schema.matrix", "schema.localization", "schema.recipegame"]) {
     if (checks.some((c) => c.id === optId)) required.push(optId);
   }
   const result = overall(required, checks);
@@ -2853,6 +2856,54 @@ function cmdExportControls(args) {
   process.exitCode = 0;
 }
 
+/**
+ * v2.1.0 Subcommand: `portify recipe` — generate & validate `recipegame.json` for `portify-pack` web converter.
+ */
+function cmdRecipe(args) {
+  const projectDir = path.resolve(args.project || ".");
+  const { checks, plan, profile } = validateProjectContracts(PORTIFY_ROOT, projectDir);
+  if (!plan) {
+    console.error("Cannot generate recipegame.json without a valid port-plan.json");
+    process.exit(1);
+  }
+  const targetProfile = args.profile || "tier-4gb-mid";
+  const webUrl = args["web-url"] || "https://botchan-21.github.io/portify-pack/";
+  const recipe = generateRecipeGame({
+    plan,
+    profile,
+    portifyVersion: VERSION,
+    targetProfile,
+    webConverterUrl: webUrl,
+  });
+  const outFile = args.out ? path.resolve(args.out) : path.join(projectDir, "recipegame.json");
+  fs.writeFileSync(outFile, JSON.stringify(recipe, null, 2) + "\n", "utf8");
+
+  const recheck = validateProjectContracts(PORTIFY_ROOT, projectDir);
+  const recipeCheck = recheck.checks.find((c) => c.id === "schema.recipegame") || {
+    id: "schema.recipegame",
+    status: "pass",
+    message: `Generated recipegame.json -> ${outFile}`,
+  };
+  const outChecks = [
+    ...checks.filter((c) => c.id === "schema.port-plan"),
+    recipeCheck,
+  ];
+  const req = ["schema.port-plan", "schema.recipegame"];
+  const result = overall(req, outChecks);
+  const { outPath, receipt } = writeReceipt(projectDir, "gate-recipe.json", {
+    command: "recipe",
+    lane: "static",
+    timestamp: new Date().toISOString(),
+    result,
+    passed: result === "PASSED",
+    required_checks: req,
+    checks: outChecks,
+    artifacts: [outFile],
+  });
+  printSummary("recipe", receipt, outPath);
+  process.exitCode = exitCodeForResult(result);
+}
+
 function printSummary(label, receipt, outPath) {
   console.log(`\n=== portify ${label} ===`);
   if (receipt.feasibility) console.log(`Feasibility : ${receipt.feasibility.toUpperCase()}`);
@@ -2879,6 +2930,7 @@ Usage:
   portify verify          --project <dir> [--lane headless|adb|avd|pc|parity] [--shell-dir <dir>] [--so-dir <dir>] [--apk <file.apk>] [--bin <exe>] [--package <pkg>] [--serial <id>] [--launch] [--torture] [--wait <sec>] [--health-log <file>] [--shot <img.png>] [--ref-shot <ref.png>] [--port-shot <port.png>] [--auto-crop-bars] [--out-diff <diff.png>]
   portify shader-audit    --project <dir> [--dir <shader_dump_or_overrides>] [--no-glslang]
   portify cook            --project <dir> --source <game-assets-dir> [--out <cooked-dir>] [--profile tier-4gb-mid] [--dry-run]
+  portify recipe          --project <dir> [--out <recipegame.json>] [--profile tier-4gb-mid] [--web-url <url>]
   portify export-controls --project <dir> --format gptokeyb2 [--out <portname.ini>]
   portify visual          --project <dir> --shot <img.png> [--prev-shot <img.png>] [--checkpoint <id>] [--expects-motion]
   portify diverge         --project <dir> --ref-dir <ref_frames/> --port-dir <port_frames/> [--auto-crop-bars]
@@ -2926,6 +2978,9 @@ if (isMain) {
       break;
     case "cook":
       cmdCook(args);
+      break;
+    case "recipe":
+      cmdRecipe(args);
       break;
     case "export-controls":
       cmdExportControls(args);

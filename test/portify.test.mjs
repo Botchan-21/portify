@@ -924,3 +924,26 @@ test("v2.0.0: shader-audit, cook (atomic manifest + LF normalization), and expor
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("v2.1.0: init & portify recipe generate schema-valid recipegame.json for portify-pack", () => {
+  const { root, proj } = makeTempProject("felvidek", ["--from", "windows-x64", "--path", "engine-runtime-swap", "--template", "rpgmv"]);
+  try {
+    const recipePath = path.join(proj, "recipegame.json");
+    assert.equal(fs.existsSync(recipePath), true, "init must scaffold recipegame.json");
+    const rRec = runCli(["recipe", "--project", proj, "--profile", "tier-2gb-entry"]);
+    assert.equal(rRec.status, 0, rRec.stdout);
+    const recipe = JSON.parse(fs.readFileSync(recipePath, "utf8"));
+    assert.equal(recipe.game_id, "felvidek");
+    assert.equal(recipe.shell.shell_type, "rpgmv-webview");
+    assert.equal(recipe.output.target_profile, "tier-2gb-entry");
+    assert.ok(recipe.input.accepted_formats.includes("rar"));
+    assert.ok(recipe.input.accepted_formats.includes("zip"));
+    assert.ok(recipe.input.accepted_formats.includes("folder"));
+
+    const rVal = runCli(["validate", "--project", proj]);
+    assert.equal(rVal.status, 0, rVal.stdout);
+    assert.match(rVal.stdout, /schema\.recipegame: recipegame\.json valid/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
