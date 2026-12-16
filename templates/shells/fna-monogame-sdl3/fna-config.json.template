@@ -1,0 +1,9 @@
+{
+  "runtime": "dotnet-8.0-arm64",
+  "fna3d_driver": "Vulkan",
+  "fna3d_fallback_driver": "OpenGL",
+  "faudio_ring_ms": 120,
+  "max_texture_dim": 2048,
+  "steam_offline_stub": true,
+  "save_dir": "saves"
+}

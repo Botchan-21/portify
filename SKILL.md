@@ -44,9 +44,9 @@ You are executing a **strict, artifact-first, gated game porting pipeline**. Do 
 ## Stage-by-Stage Execution Protocol
 
 ### Stage 0 — Initialize or Inspect Workspace
-If starting fresh, initialize the porting metadata scaffold (optionally including a starter shell template: `rpgmv`, `godot4`, or `mkxpz`):
+If starting fresh, initialize the porting metadata scaffold (optionally including a starter shell template: `rpgmv`, `godot4`, `godot3`, `mkxpz`, `gamemaker`, `fna`, `love2d`, `renpy`, or `portmaster`):
 ```bash
-node <portify-dir>/bin/portify.mjs init --dir <project-dir> --id <game-id> --from <src> --to <dst> --path <path> [--template rpgmv|godot4|mkxpz]
+node <portify-dir>/bin/portify.mjs init --dir <project-dir> --id <game-id> --from <src> --to <dst> --path <path> [--template rpgmv|godot4|godot3|mkxpz|gamemaker|fna|love2d|renpy|portmaster]
 ```
 If an existing `port-profile.json` exists and the user wants to port to a new platform, run:
 ```bash
@@ -104,6 +104,14 @@ node <portify-dir>/bin/portify.mjs diverge --project <project-dir> --ref-dir <re
 node <portify-dir>/bin/portify.mjs trace --project <project-dir> [--serial <device-id> | --log <trace.log>] [--approve]
 # Inspect the 8-Gate Matrix or record human playtest signoff:
 node <portify-dir>/bin/portify.mjs matrix --project <project-dir>
+# Match detected engine/ABI against version-pinned runtime registry:
+node <portify-dir>/bin/portify.mjs runtime match --project <project-dir> --source <game-dir>
+# Audit dumped/override mobile shaders (gmloader-next hot-override pattern):
+node <portify-dir>/bin/portify.mjs shader-audit --project <project-dir> --dir <shader_overrides>
+# Run atomic PC Asset Cooker with content-addressed manifest & LF table normalization:
+node <portify-dir>/bin/portify.mjs cook --project <project-dir> --source <game-dir> --out <cooked-dir> --profile tier-4gb-mid
+# Compile controls.json -> LF-only gptokeyb2 INI for linux-arm64 handheld pivots:
+node <portify-dir>/bin/portify.mjs export-controls --project <project-dir> --format gptokeyb2
 # Initialize & deterministically verify 3-pass localization (if translating the game):
 node <portify-dir>/bin/portify.mjs loc init --project <project-dir> --from ja --to id
 node <portify-dir>/bin/portify.mjs loc verify --project <project-dir>

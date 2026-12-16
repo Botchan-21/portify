@@ -10,7 +10,7 @@
     "portify_version": { "type": "string" },
     "command": {
       "type": "string",
-      "enum": ["doctor", "validate", "verify", "visual", "diverge", "patch-check", "loc", "pivot", "trace"]
+      "enum": ["doctor", "validate", "verify", "visual", "diverge", "patch-check", "loc", "pivot", "trace", "runtime", "shader-audit", "cook", "export-controls"]
     },
     "lane": { "type": "string", "enum": ["static", "headless", "adb", "avd", "pc", "parity"] },
     "timestamp": { "type": "string" },
@@ -64,6 +64,11 @@
     "error_count": { "type": "integer" },
     "disclaimer": { "type": "string" },
     "torture_results": { "type": "object" },
+    "feasibility_scores": { "type": "object" },
+    "runtime_matches": { "type": "array" },
+    "soc_tier_report": { "type": "array" },
+    "shader_findings": { "type": "array" },
+    "cook_stats": { "type": "object" },
     "artifacts": { "type": "array", "items": { "type": "string" } },
     "digest_sha256": { "type": "string", "minLength": 64, "maxLength": 64 }
   }

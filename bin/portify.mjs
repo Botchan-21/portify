@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * portify CLI (v1.0.0)
+ * portify CLI (v2.0.0)
  * Deterministic, schema-validated gated game porting pipeline:
- *   init | doctor | validate | verify | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | report
+ *   init | doctor | runtime | validate | verify | shader-audit | cook | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | report
  *
  * Exit codes:
  *   0 = PASSED
@@ -31,6 +31,8 @@ import {
   extractZipEntries,
   inspectElfFile,
   inspectNativeBinary,
+  auditElfDependencyClosure,
+  inspectPeDetails,
 } from "../lib/archive-elf.mjs";
 import {
   sleepMs,
@@ -71,15 +73,29 @@ import {
   walkFiles,
   detectCommercialBinaryMagic,
   scanSourceGameDir,
+  inspectGameMakerArchive,
 } from "../lib/probes.mjs";
 import { analyzePivot } from "../lib/pivot.mjs";
+import {
+  loadRuntimeRegistry,
+  matchRuntimeForDetection,
+  evaluateFootprintAgainstTiers,
+  computeFeasibilityScores,
+} from "../lib/runtime.mjs";
+import {
+  auditShaderDir,
+  compileControlsToGptokeyb2,
+  auditLinuxArm64PortMasterShell,
+  detectSteamEmulatorArtifacts,
+} from "../lib/tooling.mjs";
+import { cookDirectory } from "../templates/cooker/cook-manifest.mjs";
 
 export { inspectExitInfo };
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORTIFY_ROOT = path.resolve(__dirname, "..");
-const VERSION = "1.0.0";
+const VERSION = "2.0.0";
 const IS_WIN = process.platform === "win32";
 const EXEC_MAX_BUFFER = 32 * 1024 * 1024;
 
@@ -101,7 +117,13 @@ const CLEAN_SHELL_IGNORED_DIRS = new Set([".git"]);
 const SHELL_TEMPLATE_MAP = {
   rpgmv: "rpgmv-webview",
   godot4: "godot4-decoupled",
+  godot3: "godot3-decoupled",
   mkxpz: "mkxpz-rgss3",
+  gamemaker: "gamemaker-runner",
+  fna: "fna-monogame-sdl3",
+  love2d: "love2d-decoupled",
+  renpy: "renpy-decoupled",
+  portmaster: "linux-arm64-portmaster",
 };
 
 /**
@@ -421,10 +443,18 @@ function cmdInit(args) {
       pal_base:
         templateKey === "rpgmv"
           ? "capacitor"
-          : templateKey === "godot4"
+          : templateKey === "godot4" || templateKey === "godot3"
           ? "godot"
           : templateKey === "mkxpz"
           ? "mkxp-z"
+          : templateKey === "gamemaker"
+          ? "gmloader-next"
+          : templateKey === "fna"
+          ? "fna"
+          : templateKey === "love2d"
+          ? "love2d"
+          : templateKey === "renpy"
+          ? "renpy"
           : "sdl3",
       case_insensitive_vfs: true,
       atomic_saves: true,
@@ -596,6 +626,7 @@ function cmdDoctor(args) {
     }
   }
 
+  let scanMeta = null;
   if (args.source) {
     const resolvedSrc = path.resolve(args.source);
     if (plan) {
@@ -613,12 +644,21 @@ function cmdDoctor(args) {
     }
     const scanRes = scanSourceGameDir(resolvedSrc);
     checks.push(...scanRes.checks);
-    // If Unity IL2CPP is paired with engine-runtime-swap, escalate clearly to conditional
+    scanMeta = scanRes.meta || null;
+    if (scanRes.forceInfeasible) {
+      feasibility = "infeasible";
+    }
+    // If Unity IL2CPP, Unreal binary, or GameMaker YYC is paired with engine-runtime-swap, escalate clearly
     if (
       plan?.selected_path === "engine-runtime-swap" &&
-      scanRes.checks.some((c) => c.id === "doctor.unity-il2cpp-aot" || c.id === "doctor.unreal-binary-only")
+      scanRes.checks.some(
+        (c) =>
+          c.id === "doctor.unity-il2cpp-aot" ||
+          c.id === "doctor.unreal-binary-only" ||
+          c.id === "doctor.gamemaker-yyc-aot"
+      )
     ) {
-      feasibility = "conditional";
+      if (feasibility === "feasible") feasibility = "conditional";
     }
     if (scanRes.forceConditional && feasibility === "feasible") {
       feasibility = "conditional";
@@ -749,6 +789,44 @@ function cmdDoctor(args) {
     });
   }
 
+  // v2.0.0 Runtime Registry match, SoC Memory-Tier evaluation & Quantitative Feasibility Scorer
+  let runtimeMatches = [];
+  let socTierReport = [];
+  if (scanMeta) {
+    runtimeMatches = matchRuntimeForDetection(PORTIFY_ROOT, {
+      engines: scanMeta.engines,
+      targetPlatform: plan?.target_platform || "android-arm64",
+      hasGodotMono: scanMeta.hasGodotMono,
+      gmMode: scanMeta.gmMode,
+    });
+    if (runtimeMatches.length > 0) {
+      checks.push({
+        id: "doctor.runtime-match",
+        status: "pass",
+        message: `Matched runtime(s): ${runtimeMatches.map((r) => `${r.runtime_id} -> shell=${r.shell_template} (${r.runtime_name})`).join("; ")}`,
+      });
+    }
+    if (scanMeta.footprint && (scanMeta.footprint.textureCount > 0 || scanMeta.footprint.uncompressedAudioMb > 0)) {
+      const tierEval = evaluateFootprintAgainstTiers(PORTIFY_ROOT, scanMeta.footprint, args.tier || null);
+      checks.push(...tierEval.checks);
+      socTierReport = tierEval.tier_report;
+    }
+  }
+
+  const feasibilityScores = computeFeasibilityScores({
+    sourcePlatform: plan?.source_platform || "windows-x64",
+    targetPlatform: plan?.target_platform || "android-arm64",
+    engines: scanMeta?.engines || [],
+    hasDrm: scanMeta?.hasDrm || false,
+    hasEncryptedArchive: scanMeta?.hasEncryptedArchive || false,
+    gmMode: scanMeta?.gmMode || null,
+    isUnityIl2Cpp: scanMeta?.isUnityIl2Cpp || false,
+    isUnreal: scanMeta?.isUnreal || false,
+    isConsoleImage: checks.some((c) => c.id === "doctor.source-image"),
+    codeOrigin: profile?.game?.code_origin || "binary_only",
+    hasPcOnlyShaders: scanMeta?.hasPcOnlyShaders || false,
+  });
+
   const required = ["schema.port-plan", "schema.port-profile", "schema.controls", "doctor.vfs-case-collisions"];
   const result = feasibility === "infeasible" ? "FAILED" : overall(required, checks);
   const { outPath, receipt } = writeReceipt(projectDir, "gate-doctor.json", {
@@ -759,6 +837,9 @@ function cmdDoctor(args) {
     result,
     passed: result === "PASSED",
     required_checks: required,
+    feasibility_scores: feasibilityScores,
+    ...(runtimeMatches.length > 0 ? { runtime_matches: runtimeMatches } : {}),
+    ...(socTierReport.length > 0 ? { soc_tier_report: socTierReport } : {}),
     matched_patterns: matchedPatterns.map((p) => ({
       id: p.id,
       title: p.title,
@@ -1281,6 +1362,29 @@ function cmdVerify(args) {
             : `Zero commercial/binary game archives bundled in shell dir (${path.relative(projectDir, shellDir) || "."})`,
           ...(forbidden.length ? { repair_hint: "Remove commercial ROMs/ISOs/archives from the decoupled-shell directory." } : {}),
         });
+
+        // PortMaster ethical DRM compliance gate: block Steam emulators / DRM-bypass tools
+        const drmTools = detectSteamEmulatorArtifacts(files.map((f) => path.relative(shellDir, f).replace(/\\/g, "/")));
+        if (drmTools.length > 0) {
+          required.push("verify.clean-drm-compliance");
+          checks.push({
+            id: "verify.clean-drm-compliance",
+            status: "fail",
+            message: `Forbidden DRM-bypass / Steam-emulator tooling detected in shell dir: ${drmTools.join(", ")}`,
+            repair_hint: "Remove Steam emulator / DRM-stripping tools; use compliant offline-Steam stubs (SteamAPI_Init=false) or DRM-free SKU.",
+          });
+        }
+
+        // PortMaster linux-arm64 packaging hygiene gate (LF endings, zero symlinks, <90MB, licenses)
+        if (plan.target_platform === "linux-arm64") {
+          const pmChecks = auditLinuxArm64PortMasterShell(shellDir);
+          for (const pc of pmChecks) {
+            if (pc.status === "fail" || pc.id === "verify.linux-arm64-symlinks" || pc.id === "verify.linux-arm64-lf-scripts") {
+              required.push(pc.id);
+            }
+            checks.push(pc);
+          }
+        }
       }
 
       if (apkPath && fs.existsSync(apkPath)) {
@@ -1375,6 +1479,38 @@ function cmdVerify(args) {
             : `All ${soFiles.length} .so libraries clean of DT_TEXTREL and forbidden seccomp symbols`,
           ...(hardenErrs.length ? { repair_hint: "Compile all native libraries with -fPIC and -DBOOST_FILESYSTEM_DISABLE_STATX (when min_sdk <= 29)." } : {}),
         });
+
+        // v2.0.0 PortMaster-inspired ELF DT_NEEDED dependency closure, versioned SONAME & host-library anti-poisoning gate
+        const depAudit = auditElfDependencyClosure(soFiles, plan?.target_platform || "android-arm64");
+        required.push("verify.elf-dependency-closure");
+        checks.push({
+          id: "verify.elf-dependency-closure",
+          status: depAudit.missingDeps.length ? "fail" : "pass",
+          message: depAudit.missingDeps.length
+            ? `Unresolved ELF DT_NEEDED dependencies: ${depAudit.missingDeps.slice(0, 8).map((d) => `${d.file} -> ${d.needed}`).join(", ")}`
+            : `All ELF DT_NEEDED dependencies resolved cleanly across ${depAudit.inspectedCount} library(ies) + target OS public ABI`,
+          ...(depAudit.missingDeps.length
+            ? { repair_hint: "Bundle missing arm64 .so (e.g. libc++_shared.so) or statically link non-system dependencies." }
+            : {}),
+        });
+        if (depAudit.versionedSonames.length > 0) {
+          required.push("verify.elf-versioned-soname");
+          checks.push({
+            id: "verify.elf-versioned-soname",
+            status: "fail",
+            message: `Android-incompatible versioned SONAME(s) in DT_NEEDED: ${depAudit.versionedSonames.slice(0, 6).map((d) => `${d.file} -> ${d.needed}`).join(", ")}`,
+            repair_hint: "Strip version suffixes (e.g. patchelf --replace-needed libfoo.so.1 libfoo.so) because Android PackageManager drops .so.<N> files.",
+          });
+        }
+        if (depAudit.poisonedLibs.length > 0) {
+          required.push("verify.elf-host-poisoning");
+          checks.push({
+            id: "verify.elf-host-poisoning",
+            status: "fail",
+            message: `Host-managed system/GPU libraries bundled in package: ${depAudit.poisonedLibs.map((p) => `${p.file} (${p.reason})`).join("; ")}`,
+            repair_hint: "Remove host-owned GPU/libc/SDL libraries from the package; link dynamically against target OS/CFW libraries.",
+          });
+        }
       }
     } else {
       checks.push({
@@ -2410,6 +2546,125 @@ function cmdSelftest() {
     fs.rmSync(tmpElf, { force: true });
   }
 
+  // 17. Sabotage: ELF64 DT_NEEDED missing dep + versioned SONAME (.so.1) + host libEGL.so poisoning -> MUST FAIL
+  const tmpDepDir = fs.mkdtempSync(path.join(os.tmpdir(), "portify-elfdep-"));
+  try {
+    const dynStr = Buffer.from("\0libc++_shared.so\0libfmod.so.13\0libc.so\0", "ascii");
+    const elfDep = Buffer.alloc(512);
+    elfDep.write("\x7fELF", 0, "binary");
+    elfDep[4] = 2;
+    elfDep[5] = 1;
+    elfDep[6] = 1;
+    elfDep.writeUInt16LE(183, 18); // EM_AARCH64
+    elfDep.writeBigUInt64LE(64n, 32); // e_phoff
+    elfDep.writeUInt16LE(56, 54);
+    elfDep.writeUInt16LE(2, 56);
+    // Phdr 0: PT_LOAD covering [0..512) at vaddr 0 with 16KB align
+    elfDep.writeUInt32LE(1, 64);
+    elfDep.writeBigUInt64LE(0n, 64 + 8);
+    elfDep.writeBigUInt64LE(0n, 64 + 16);
+    elfDep.writeBigUInt64LE(512n, 64 + 32);
+    elfDep.writeBigUInt64LE(0x4000n, 64 + 48);
+    // Phdr 1: PT_DYNAMIC at offset 192
+    elfDep.writeUInt32LE(2, 120);
+    elfDep.writeBigUInt64LE(192n, 120 + 8);
+    elfDep.writeBigUInt64LE(128n, 120 + 32);
+    // Dynstr at offset 384
+    dynStr.copy(elfDep, 384);
+    let dp = 192;
+    const writeDyn = (tag, val) => {
+      elfDep.writeBigInt64LE(BigInt(tag), dp);
+      elfDep.writeBigUInt64LE(BigInt(val), dp + 8);
+      dp += 16;
+    };
+    writeDyn(5, 384); // DT_STRTAB
+    writeDyn(10, dynStr.length); // DT_STRSZ
+    writeDyn(1, dynStr.indexOf("libc++_shared.so")); // DT_NEEDED -> libc++_shared.so
+    writeDyn(1, dynStr.indexOf("libfmod.so.13")); // DT_NEEDED -> libfmod.so.13
+    writeDyn(1, dynStr.indexOf("libc.so")); // DT_NEEDED -> libc.so
+    writeDyn(0, 0);
+
+    const gameSo = path.join(tmpDepDir, "libgame.so");
+    const poisonSo = path.join(tmpDepDir, "libEGL.so");
+    fs.writeFileSync(gameSo, elfDep);
+    fs.writeFileSync(poisonSo, elfDep);
+    const depAudit = auditElfDependencyClosure([gameSo, poisonSo], "android-arm64");
+    results.push({
+      id: "sabotage.elf-dt-needed-and-poison",
+      pass:
+        depAudit.missingDeps.some((d) => d.needed === "libc++_shared.so") &&
+        depAudit.versionedSonames.some((d) => d.needed === "libfmod.so.13") &&
+        depAudit.poisonedLibs.some((p) => p.file === "libEGL.so"),
+      detail: `missing=${depAudit.missingDeps.length}, versioned=${depAudit.versionedSonames.length}, poisoned=${depAudit.poisonedLibs.length}`,
+    });
+  } finally {
+    fs.rmSync(tmpDepDir, { recursive: true, force: true });
+  }
+
+  // 18. Sabotage: Windows PE with SteamStub `.bind` DRM section -> MUST DETECT DRM
+  const tmpPe = path.join(os.tmpdir(), `portify-pe-drm-${process.pid}.exe`);
+  try {
+    const peBuf = Buffer.alloc(512);
+    peBuf.write("MZ", 0, "ascii");
+    peBuf.writeUInt32LE(0x80, 60); // e_lfanew = 0x80
+    peBuf.write("PE\0\0", 0x80, "ascii");
+    peBuf.writeUInt16LE(0x8664, 0x80 + 4); // x64
+    peBuf.writeUInt16LE(2, 0x80 + 6); // 2 sections
+    peBuf.writeUInt16LE(0, 0x80 + 20); // optHeaderSize = 0
+    peBuf.write(".text\0\0\0", 0x80 + 24, "ascii");
+    peBuf.write(".bind\0\0\0", 0x80 + 24 + 40, "ascii");
+    fs.writeFileSync(tmpPe, peBuf);
+    const peDet = inspectPeDetails(tmpPe);
+    results.push({
+      id: "sabotage.pe-steamstub-drm",
+      pass: Boolean(peDet && peDet.drmMarkers.some((m) => m.includes("SteamStub"))),
+      detail: peDet ? `sections=[${peDet.sections.join(",")}], drm=[${peDet.drmMarkers.join(",")}]` : "parse failed",
+    });
+  } finally {
+    fs.rmSync(tmpPe, { force: true });
+  }
+
+  // 19. Sabotage: GameMaker YYC (empty CODE chunk) vs VM (populated CODE chunk) disambiguation
+  const tmpGm = path.join(os.tmpdir(), `portify-gm-yyc-${process.pid}.win`);
+  try {
+    const gmBuf = Buffer.alloc(64);
+    gmBuf.write("FORM", 0, "ascii");
+    gmBuf.writeUInt32LE(40, 4);
+    gmBuf.write("GEN8", 8, "ascii");
+    gmBuf.writeUInt32LE(8, 12);
+    gmBuf[17] = 17; // bytecode version 17
+    gmBuf.write("CODE", 24, "ascii");
+    gmBuf.writeUInt32LE(4, 28);
+    gmBuf.writeUInt32LE(0, 32); // 0 scripts -> YYC native AOT
+    fs.writeFileSync(tmpGm, gmBuf);
+    const gmRes = inspectGameMakerArchive(tmpGm);
+    results.push({
+      id: "sabotage.gamemaker-yyc-disambiguation",
+      pass: Boolean(gmRes && gmRes.mode === "yyc" && gmRes.bytecodeVersion === 17),
+      detail: gmRes ? `mode=${gmRes.mode}, bc=${gmRes.bytecodeVersion}` : "parse failed",
+    });
+  } finally {
+    fs.rmSync(tmpGm, { force: true });
+  }
+
+  // 20. Sabotage: shader-audit catches missing fragment precision & gl_FragColor in #version 300 es
+  const tmpShDir = fs.mkdtempSync(path.join(os.tmpdir(), "portify-shader-"));
+  try {
+    fs.writeFileSync(
+      path.join(tmpShDir, "broken.frag"),
+      "#version 300 es\nvoid main() { gl_FragColor = vec4(1.0); }\n",
+      "utf8"
+    );
+    const shRes = auditShaderDir(tmpShDir, null);
+    results.push({
+      id: "sabotage.shader-audit-essl300",
+      pass: !shRes.ok && shRes.findings.some((f) => f.rule === "missing-frag-precision") && shRes.findings.some((f) => f.rule === "essl300-gl-fragcolor"),
+      detail: `findings=[${shRes.findings.map((f) => f.rule).join(",")}]`,
+    });
+  } finally {
+    fs.rmSync(tmpShDir, { recursive: true, force: true });
+  }
+
   const allPassed = results.every((r) => r.pass);
   console.log(`\n=== portify selftest (Sabotage Suite v${VERSION}) ===`);
   console.log(`Result: ${allPassed ? "PASSED" : "FAILED"} (${results.filter((r) => r.pass).length}/${results.length} caught)`);
@@ -2418,6 +2673,184 @@ function cmdSelftest() {
   }
   console.log("");
   process.exitCode = allPassed ? 0 : 1;
+}
+
+/**
+ * v2.0.0 Subcommand: `portify runtime <list|match>` — PortMaster-inspired version-pinned runtime matcher.
+ */
+function cmdRuntime(args) {
+  const sub = args._[1] || "list";
+  const target = args.to || "android-arm64";
+  if (sub === "list") {
+    const reg = loadRuntimeRegistry(PORTIFY_ROOT);
+    console.log(`\n=== portify runtime registry (v${VERSION}, target=${target}) ===`);
+    for (const rt of reg.runtimes || []) {
+      const tSpec = rt.targets?.[target];
+      console.log(
+        `  - ${rt.id.padEnd(20)} [${rt.scripting_abi}] -> ${
+          tSpec ? `${tSpec.shell_template} (${tSpec.runtime_name})` : `no exact ${target} mapping`
+        }`
+      );
+    }
+    console.log("");
+    return;
+  }
+
+  if (sub === "match") {
+    const projectDir = path.resolve(args.project || ".");
+    const planRes = readJsonSafe(path.join(projectDir, "port-plan.json"));
+    const effTarget = args.to || planRes.data?.target_platform || "android-arm64";
+    let engines = args.engine ? [String(args.engine)] : [];
+    let hasGodotMono = Boolean(args.mono);
+    let gmMode = args["gm-mode"] || null;
+
+    if (args.source) {
+      const scanRes = scanSourceGameDir(path.resolve(args.source));
+      if (scanRes.meta) {
+        engines = scanRes.meta.engines;
+        hasGodotMono = scanRes.meta.hasGodotMono;
+        gmMode = scanRes.meta.gmMode;
+      }
+    }
+
+    const matches = matchRuntimeForDetection(PORTIFY_ROOT, {
+      engines,
+      targetPlatform: effTarget,
+      hasGodotMono,
+      gmMode,
+    });
+    const checks = [
+      {
+        id: "runtime.match",
+        status: matches.length > 0 ? "pass" : "warn",
+        message:
+          matches.length > 0
+            ? `Matched ${matches.length} runtime(s) for ${effTarget}: ${matches.map((m) => `${m.runtime_id} -> ${m.shell_template}`).join(", ")}`
+            : `No exact runtime-registry match for engines=[${engines.join(", ") || "none"}] on ${effTarget}`,
+      },
+    ];
+    const result = overall(["runtime.match"], checks);
+    const { outPath, receipt } = writeReceipt(projectDir, "gate-runtime.json", {
+      command: "runtime",
+      lane: "static",
+      timestamp: new Date().toISOString(),
+      result,
+      passed: result === "PASSED",
+      required_checks: ["runtime.match"],
+      runtime_matches: matches,
+      checks,
+      artifacts: [],
+    });
+    printSummary("runtime match", receipt, outPath);
+    process.exitCode = exitCodeForResult(result);
+    return;
+  }
+
+  console.error(`Unknown runtime subcommand '${sub}'. Use 'list' or 'match'.`);
+  process.exit(2);
+}
+
+/**
+ * v2.0.0 Subcommand: `portify shader-audit` — static & glslangValidator audit for dumped/override shaders.
+ */
+function cmdShaderAudit(args) {
+  const projectDir = path.resolve(args.project || ".");
+  const shaderDir = args.dir ? path.resolve(args.dir) : path.join(projectDir, "shader_overrides");
+  const glslangBin = args["no-glslang"] ? null : resolveTool("glslangValidator");
+  const audit = auditShaderDir(shaderDir, glslangBin);
+  const req = audit.checks.map((c) => c.id);
+  const result = overall(req, audit.checks);
+  const { outPath, receipt } = writeReceipt(projectDir, "gate-shader-audit.json", {
+    command: "shader-audit",
+    lane: "static",
+    timestamp: new Date().toISOString(),
+    result,
+    passed: result === "PASSED",
+    required_checks: req,
+    shader_findings: audit.findings,
+    checks: audit.checks,
+    artifacts: [shaderDir],
+  });
+  printSummary("shader-audit", receipt, outPath);
+  process.exitCode = exitCodeForResult(result);
+}
+
+/**
+ * v2.0.0 Subcommand: `portify cook` — deterministic atomic PC Asset Cooker with manifest hashing & LF normalization.
+ */
+function cmdCook(args) {
+  const projectDir = path.resolve(args.project || ".");
+  const sourceDir = args.source ? path.resolve(args.source) : null;
+  const outDir = args.out ? path.resolve(args.out) : path.join(projectDir, "cooked");
+  const targetProfile = args.profile || "tier-4gb-mid";
+  const dryRun = Boolean(args["dry-run"]);
+
+  if (!sourceDir) {
+    console.error("portify cook requires --source <game-assets-dir> [--out <cooked-dir>] [--profile tier-4gb-mid]");
+    process.exit(2);
+  }
+  const { manifestPath, manifest } = cookDirectory({ sourceDir, outDir, targetProfile, dryRun });
+  const checks = [
+    {
+      id: "cook.manifest",
+      status: "pass",
+      message: `${dryRun ? "[DRY-RUN] " : ""}Cooked ${manifest.stats.cooked} file(s), skipped ${manifest.stats.unchanged_skipped} unchanged, normalized ${manifest.stats.crlf_normalized} CRLF table(s) -> ${manifestPath}`,
+    },
+  ];
+  const { outPath, receipt } = writeReceipt(projectDir, "gate-cook.json", {
+    command: "cook",
+    lane: "static",
+    timestamp: new Date().toISOString(),
+    result: "PASSED",
+    passed: true,
+    required_checks: ["cook.manifest"],
+    cook_stats: manifest.stats,
+    checks,
+    artifacts: dryRun ? [] : [manifestPath],
+  });
+  printSummary("cook", receipt, outPath);
+  process.exitCode = 0;
+}
+
+/**
+ * v2.0.0 Subcommand: `portify export-controls` — compile `controls.json` -> LF-only `gptokeyb2` `.ini` FSM.
+ */
+function cmdExportControls(args) {
+  const projectDir = path.resolve(args.project || ".");
+  const format = String(args.format || "gptokeyb2").toLowerCase();
+  if (format !== "gptokeyb2") {
+    console.error(`Unsupported --format '${format}'. Supported: gptokeyb2`);
+    process.exit(2);
+  }
+  const controlsRes = readJsonSafe(path.join(projectDir, "controls.json"));
+  if (!controlsRes.ok) {
+    console.error(controlsRes.error);
+    process.exit(1);
+  }
+  const iniContent = compileControlsToGptokeyb2(controlsRes.data);
+  const outFile = args.out ? path.resolve(args.out) : path.join(projectDir, "controls.gptokeyb2.ini");
+  fs.mkdirSync(path.dirname(outFile), { recursive: true });
+  fs.writeFileSync(outFile, iniContent, "utf8");
+
+  const checks = [
+    {
+      id: "controls.export-gptokeyb2",
+      status: "pass",
+      message: `Compiled controls.json -> LF-only gptokeyb2 INI (${Object.keys(controlsRes.data.states || {}).length} states) at ${outFile}`,
+    },
+  ];
+  const { outPath, receipt } = writeReceipt(projectDir, "gate-export-controls.json", {
+    command: "export-controls",
+    lane: "static",
+    timestamp: new Date().toISOString(),
+    result: "PASSED",
+    passed: true,
+    required_checks: ["controls.export-gptokeyb2"],
+    checks,
+    artifacts: [outFile],
+  });
+  printSummary("export-controls", receipt, outPath);
+  process.exitCode = 0;
 }
 
 function printSummary(label, receipt, outPath) {
@@ -2439,19 +2872,23 @@ function printHelp() {
   console.log(`portify v${VERSION} — Gated Cross-Platform Game Porting CLI
 
 Usage:
-  portify init        --dir <ports/game-id> --id <game-id> [--from windows-x64] [--to android-arm64|android-armv7-legacy|windows-x64|linux-x64|linux-arm64|macos-arm64] [--path engine-runtime-swap] [--mode decoupled-shell] [--template rpgmv|godot4|mkxpz]
-  portify doctor      --project <dir> [--source <game-dir-or-console-image>]
-  portify validate    --project <dir>
-  portify verify      --project <dir> [--lane headless|adb|avd|pc|parity] [--shell-dir <dir>] [--so-dir <dir>] [--apk <file.apk>] [--bin <exe>] [--package <pkg>] [--serial <id>] [--launch] [--torture] [--wait <sec>] [--health-log <file>] [--shot <img.png>] [--ref-shot <ref.png>] [--port-shot <port.png>] [--auto-crop-bars] [--out-diff <diff.png>]
-  portify visual      --project <dir> --shot <img.png> [--prev-shot <img.png>] [--checkpoint <id>] [--expects-motion]
-  portify diverge     --project <dir> --ref-dir <ref_frames/> --port-dir <port_frames/> [--auto-crop-bars]
-  portify matrix      --project <dir> [--set <GATE=pass|fail|not_run|not_applicable>] [--reason "..."] [--signoff --reviewer "Name"]
-  portify loc         <init|verify> --project <dir> [--from ja] [--to en|id]
-  portify patch-check --project <dir> [--patches-dir patches]
+  portify init            --dir <ports/game-id> --id <game-id> [--from windows-x64] [--to android-arm64|android-armv7-legacy|windows-x64|linux-x64|linux-arm64|macos-arm64] [--path engine-runtime-swap] [--mode decoupled-shell] [--template rpgmv|godot4|godot3|mkxpz|gamemaker|fna|love2d|renpy|portmaster]
+  portify doctor          --project <dir> [--source <game-dir-or-console-image>] [--tier tier-1gb-handheld|tier-2gb-entry|tier-4gb-mid|tier-8gb-flagship]
+  portify runtime         <list|match> [--project <dir>] [--source <game-dir>] [--to <target>] [--engine <name>]
+  portify validate        --project <dir>
+  portify verify          --project <dir> [--lane headless|adb|avd|pc|parity] [--shell-dir <dir>] [--so-dir <dir>] [--apk <file.apk>] [--bin <exe>] [--package <pkg>] [--serial <id>] [--launch] [--torture] [--wait <sec>] [--health-log <file>] [--shot <img.png>] [--ref-shot <ref.png>] [--port-shot <port.png>] [--auto-crop-bars] [--out-diff <diff.png>]
+  portify shader-audit    --project <dir> [--dir <shader_dump_or_overrides>] [--no-glslang]
+  portify cook            --project <dir> --source <game-assets-dir> [--out <cooked-dir>] [--profile tier-4gb-mid] [--dry-run]
+  portify export-controls --project <dir> --format gptokeyb2 [--out <portname.ini>]
+  portify visual          --project <dir> --shot <img.png> [--prev-shot <img.png>] [--checkpoint <id>] [--expects-motion]
+  portify diverge         --project <dir> --ref-dir <ref_frames/> --port-dir <port_frames/> [--auto-crop-bars]
+  portify matrix          --project <dir> [--set <GATE=pass|fail|not_run|not_applicable>] [--reason "..."] [--signoff --reviewer "Name"]
+  portify loc             <init|verify> --project <dir> [--from ja] [--to en|id]
+  portify patch-check     --project <dir> [--patches-dir patches]
   portify selftest
-  portify trace       --project <dir> [--serial <device-id> | --log <trace.log>] [--apk <file.apk>] [--approve]
-  portify pivot       --project <dir> --to <target> [--record]
-  portify report      --project <dir> [--out <dashboard.html>]
+  portify trace           --project <dir> [--serial <device-id> | --log <trace.log>] [--apk <file.apk>] [--approve]
+  portify pivot           --project <dir> --to <target> [--record]
+  portify report          --project <dir> [--out <dashboard.html>]
 `);
 }
 
@@ -2475,11 +2912,23 @@ if (isMain) {
     case "doctor":
       cmdDoctor(args);
       break;
+    case "runtime":
+      cmdRuntime(args);
+      break;
     case "validate":
       cmdValidate(args);
       break;
     case "verify":
       cmdVerify(args);
+      break;
+    case "shader-audit":
+      cmdShaderAudit(args);
+      break;
+    case "cook":
+      cmdCook(args);
+      break;
+    case "export-controls":
+      cmdExportControls(args);
       break;
     case "visual":
       cmdVisual(args);

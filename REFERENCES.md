@@ -104,3 +104,12 @@ Deep forensic commit-history analysis across 9 production porting & agent-toolin
 | [`rafaelvcaetano/melonDS-android`](https://github.com/rafaelvcaetano/melonDS-android) | `requestUnbufferedDispatch()` low-latency touch, removing `android:largeHeap="true"`, bounded parallel ROM I/O, external frontend Intents | `doctor.manifest-largeheap`, unbuffered touch & frontend Intent guidance |
 | [`moritz-wundke/Boost-for-Android`](https://github.com/moritz-wundke/Boost-for-Android) | Android 10 `statx` syscall `seccomp` `SIGSYS` crash, NDK × library CI matrix | `doctor.android10-statx` probe |
 | [`tt-a1i/archify`](https://github.com/tt-a1i/archify) | `scripts/replay-corpus.mjs` deterministic replay, verified one-turn repair hints, offline Light-DOM HTML gate, `AGENTS.md`/`CLAUDE.md`/`llms.txt` | `scripts/replay-corpus.mjs`, `repair_hint` in CLI receipts, offline HTML test, root multi-agent entry points |
+
+---
+
+## 8. Porting Success-Rate Architecture (`v2.0.0` — `PortMaster-New` & `gmloader-next` Deep Synthesis)
+
+| Reference Repository | Key Architectural Patterns | Applied in `portify` v2.0.0 |
+| :--- | :--- | :--- |
+| [`PortsMaster/PortMaster-New`](https://github.com/PortsMaster/PortMaster-New) | Exact point-release runtime matrix (`runtimes/runtimes.json`), `DT_NEEDED` delta & host-library anti-poisoning (`AGENTS.md`), upfront SteamStub/DRM triage & honest offline-Steam stubbing, 1–8 GB SoC hardware tiering, LF-only minimal scripts & exFAT-safe `bind_directories`, `4:3` / `1:1` handheld viewports | `patterns/runtime-registry.json`, `patterns/soc-tiers.json`, `portify runtime match`, `auditElfDependencyClosure()`, `inspectPeDetails()` PE DRM probe, `portify cook`, `portify export-controls --format gptokeyb2`, `templates/shells/linux-arm64-portmaster`, 6 new starter shells, 4:3/1:1 simulator presets |
+| [`JohnnyonFlame/gmloader-next`](https://github.com/JohnnyonFlame/gmloader-next) | GameMaker `FORM/GEN8` VM-vs-YYC bytecode disambiguation, Android `arm64` ELF thunking on Linux ARM64, `GMLOADER_DUMP_SHADERS` + `shader_dir` content-addressed hot-override loop | `inspectGameMakerArchive()`, `templates/shells/gamemaker-runner`, `PORTIFY_DUMP_SHADERS` + `portify_record_shader_event()` in `portify_pal.h`, `portify shader-audit`, ABI bridge advisory in `computeFeasibilityScores()` |

@@ -1,0 +1,159 @@
+{
+  "schema_version": "1.0",
+  "description": "PortMaster-inspired version-pinned engine runtime & starter-shell compatibility matrix for deterministic engine-runtime-swap matching (v2.0.0).",
+  "runtimes": [
+    {
+      "id": "godot-3.x",
+      "engine_match": "Godot 3.",
+      "scripting_abi": "gdscript",
+      "targets": {
+        "android-arm64": {
+          "shell_template": "godot3-decoupled",
+          "runtime_name": "Godot 3.6 Android Export Template (arm64-v8a, 16 KB aligned)",
+          "notes": "Do not mix Godot 3.x PCKs with Godot 4.x shells; rebuild template with NDK r28+ (-Wl,-z,max-page-size=16384)."
+        },
+        "linux-arm64": {
+          "shell_template": "linux-arm64-portmaster",
+          "runtime_name": "frt_3.5.3.aarch64.squashfs / frt_3.6.aarch64.squashfs",
+          "notes": "Match PCK minor version (3.1..3.6) to the exact PortMaster FRT squashfs runtime."
+        }
+      }
+    },
+    {
+      "id": "godot-4.x-gdscript",
+      "engine_match": "Godot 4.",
+      "scripting_abi": "gdscript",
+      "targets": {
+        "android-arm64": {
+          "shell_template": "godot4-decoupled",
+          "runtime_name": "Godot 4.x Android Export Template (exact major.minor match, arm64-v8a 16 KB)",
+          "notes": "Pin Android export template to the exact Godot 4.x minor release detected in GDPC header (e.g. 4.2 vs 4.3 vs 4.4)."
+        },
+        "linux-arm64": {
+          "shell_template": "linux-arm64-portmaster",
+          "runtime_name": "godot_4.<minor>.aarch64.squashfs + weston_pkg_0.2.aarch64.squashfs",
+          "notes": "Mount exact Godot 4.<minor> squashfs runtime under Westonpack."
+        }
+      }
+    },
+    {
+      "id": "godot-4.x-mono",
+      "engine_match": "Godot 4.",
+      "scripting_abi": "mono-csharp",
+      "targets": {
+        "android-arm64": {
+          "shell_template": "godot4-decoupled",
+          "runtime_name": "Godot 4.x .NET/Mono Android Template (exact major.minor + .NET 8 arm64)",
+          "notes": "Requires Godot .NET export template; standard GDScript-only template will fail to load C# assemblies."
+        },
+        "linux-arm64": {
+          "shell_template": "linux-arm64-portmaster",
+          "runtime_name": "godot_4.<minor>.mono.aarch64.squashfs + dotnet-8.0.12.aarch64.squashfs",
+          "notes": "Requires both the .mono Godot squashfs and matching .NET runtime."
+        }
+      }
+    },
+    {
+      "id": "gamemaker-vm",
+      "engine_match": "GameMaker",
+      "scripting_abi": "gml-vm",
+      "targets": {
+        "android-arm64": {
+          "shell_template": "gamemaker-runner",
+          "runtime_name": "Android YoYo Runner (libyoyo.so arm64-v8a) + shader_overrides",
+          "notes": "Only VM bytecode archives (non-empty CODE chunk in data.win/game.unx) are portable via runtime swap. Enable PORTIFY_DUMP_SHADERS for Scribble/complex GLSL fixes."
+        },
+        "linux-arm64": {
+          "shell_template": "linux-arm64-portmaster",
+          "runtime_name": "gmloader-next.aarch64 + gmtoolkit.aarch64.squashfs",
+          "notes": "Uses JohnnyonFlame/gmloader-next Android-ELF-to-Linux thunking with gmloader.json shader_dir overrides."
+        }
+      }
+    },
+    {
+      "id": "fna-monogame",
+      "engine_match": "XNA / FNA / MonoGame",
+      "scripting_abi": "cil-dotnet",
+      "targets": {
+        "android-arm64": {
+          "shell_template": "fna-monogame-sdl3",
+          "runtime_name": "Mono/.NET 8 arm64 + FNA3D (Vulkan/GLES3) + FAudio + SDL3",
+          "notes": "Audit native P/Invoke DLLs, transcode XNB/DDS BCn textures to ASTC/ETC2 or clamp atlases for <=4 GB SoCs."
+        },
+        "linux-arm64": {
+          "shell_template": "linux-arm64-portmaster",
+          "runtime_name": "mono-6.12.0.122-aarch64.squashfs or dotnet-8.0.12.aarch64.squashfs + FNA3D/FAudio",
+          "notes": "Swap Windows XNA DLLs with FNA.dll + arm64 FNA3D/FAudio native libs; downscale 4K atlases on 1-2 GB handhelds."
+        }
+      }
+    },
+    {
+      "id": "love2d",
+      "engine_match": "LÖVE (Love2D)",
+      "scripting_abi": "lua",
+      "targets": {
+        "android-arm64": {
+          "shell_template": "love2d-decoupled",
+          "runtime_name": "love-android 11.5 (arm64-v8a, 16 KB aligned) + SAF .love importer",
+          "notes": "Lua scripts run unmodified; inject virtual gamepad/touch overlay via controls.json."
+        },
+        "linux-arm64": {
+          "shell_template": "linux-arm64-portmaster",
+          "runtime_name": "love_11.5.aarch64",
+          "notes": "Highest-feasibility engine; runs unmodified .love archives natively on low-spec handhelds."
+        }
+      }
+    },
+    {
+      "id": "renpy",
+      "engine_match": "Ren'Py",
+      "scripting_abi": "python-renpy",
+      "targets": {
+        "android-arm64": {
+          "shell_template": "renpy-decoupled",
+          "runtime_name": "Ren'Py 8.3 Android Shell (Python 3.11 arm64-v8a, 16 KB aligned)",
+          "notes": "Check for x86-only native Python wheels; transcode heavy VP9/4K cutscenes to 720p H.264."
+        },
+        "linux-arm64": {
+          "shell_template": "linux-arm64-portmaster",
+          "runtime_name": "renpy_8.3.4.aarch64.squashfs",
+          "notes": "Match Ren'Py 8.x runtime; downscale high-res movie cutscenes for 1-2 GB RAM handhelds."
+        }
+      }
+    },
+    {
+      "id": "rpgmaker-mv-mz",
+      "engine_match": "RPG Maker M",
+      "scripting_abi": "javascript-webview",
+      "targets": {
+        "android-arm64": {
+          "shell_template": "rpgmv-webview",
+          "runtime_name": "Android WebView + VirtualHttpsVfsIntercept (zero INTERNET permission) + portify-rpgmv-shim.js",
+          "notes": "Override AudioManager.audioFileExt() for .ogg-only builds, use RFC 3986 Uri.decode for '+' plugins, inject window.process before plugins.js."
+        },
+        "linux-arm64": {
+          "shell_template": "linux-arm64-portmaster",
+          "runtime_name": "pmjs_v1.aarch64.squashfs / NW.js arm64",
+          "notes": "Mount pmjs_v1 runtime and normalize Windows paths / CRLF configs."
+        }
+      }
+    },
+    {
+      "id": "rpgmaker-rgss",
+      "engine_match": "RGSS",
+      "scripting_abi": "ruby-rgss",
+      "targets": {
+        "android-arm64": {
+          "shell_template": "mkxpz-rgss3",
+          "runtime_name": "mkxp-z arm64-v8a (16 KB aligned) + win32_wrap.rb preload",
+          "notes": "Preserve Save*.rvdata2 across SAF ZIP re-imports; preload win32_wrap.rb to safely stub Win32API calls."
+        },
+        "linux-arm64": {
+          "shell_template": "linux-arm64-portmaster",
+          "runtime_name": "mkxp-z.aarch64 + win32_wrap.rb",
+          "notes": "Use bind_directories for Save*.rvdata2 on exFAT SD cards."
+        }
+      }
+    }
+  ]
+}

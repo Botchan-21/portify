@@ -148,6 +148,8 @@
           <option value="800x450">16:9 Phone (800x450 dp)</option>
           <option value="900x405">20:9 Tall Phone (900x405 dp)</option>
           <option value="640x560">Foldable (640x560 dp)</option>
+          <option value="640x480">4:3 Retro Handheld (640x480 dp)</option>
+          <option value="720x720">1:1 Square Handheld (720x720 dp)</option>
         </select>
       </label>
       <label>Mode:
@@ -316,7 +318,7 @@ function renderHeader() {
   if (!plan) return;
   document.getElementById("hdr-game").textContent = plan.game_title || plan.game_id;
   document.getElementById("hdr-route").textContent = `${plan.source_platform} -> ${plan.target_platform} (${plan.selected_path})`;
-  document.getElementById("hdr-meta").textContent = `portify v${state.data.portify_version || "1.0.0"} • Generated ${state.data.generated_at || ""}`;
+  document.getElementById("hdr-meta").textContent = `portify v${state.data.portify_version || "2.0.0"} • Generated ${state.data.generated_at || ""}`;
 }
 
 function renderPathInspector(altMap) {

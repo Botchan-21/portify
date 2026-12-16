@@ -1,4 +1,4 @@
-# portify (v0.7.1)
+# portify (v2.0.0)
 
 **Gated, schema-validated AI Agent Skill and deterministic CLI pipeline for cross-platform game porting** — spanning Console → Android, Console → PC, PC → Android, and chained pivots (e.g., Console → PC → Android or Mobile → PC).
 
@@ -42,7 +42,7 @@ portify/
 ├── CLAUDE.md                       # Claude Code entry point (@AGENTS.md)
 ├── llms.txt                        # Concise cold-start index for AI coding agents
 ├── bin/
-│   └── portify.mjs                 # Deterministic CLI: init | doctor | validate | verify | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | report
+│   └── portify.mjs                 # Deterministic CLI: init | doctor | runtime | validate | verify | shader-audit | cook | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | report
 ├── scripts/
 │   └── replay-corpus.mjs           # Deterministic corpus replay & offline HTML self-containment verifier
 ├── lib/
@@ -51,7 +51,9 @@ portify/
 │   └── localization.mjs            # 3-Pass Localization deterministic validator (8 rules + pixel font metrics)
 ├── patterns/
 │   ├── failure-patterns.json       # Living Failure Pattern Library (Sol Trigger, Felvidek, DreadOut, Yosuga no Sora)
-│   └── mobile-gpu-quirks.json      # Android 17, Adreno, Mali, Xclipse, FUSE, statx & largeHeap quirks database
+│   ├── mobile-gpu-quirks.json      # Android 17, Adreno, Mali, Xclipse, FUSE, statx & largeHeap quirks database
+│   ├── runtime-registry.json       # PortMaster-inspired version-pinned engine runtime & shell matrix (v2.0.0)
+│   └── soc-tiers.json              # 1 GB–8 GB SoC RAM/VRAM budgeting tiers (RK3326..Snapdragon 8) (v2.0.0)
 ├── schemas/
 │   ├── port-plan.schema.json       # Multi-path strategy, dual-output packaging, milestones, cooker, streaming
 │   ├── port-profile.schema.json    # Facts + evidence per layer, assumptions, pivot history

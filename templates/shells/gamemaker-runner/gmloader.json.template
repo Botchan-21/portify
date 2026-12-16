@@ -1,0 +1,10 @@
+{
+  "save_dir": "saves",
+  "apk_path": "gamedata/game.port",
+  "shader_dir": "./shader_overrides/",
+  "show_cursor": false,
+  "disable_controller": false,
+  "disable_depth": false,
+  "force_platform": "os_android",
+  "portify_dump_shaders_env": "PORTIFY_DUMP_SHADERS"
+}

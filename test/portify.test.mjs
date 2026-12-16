@@ -757,3 +757,170 @@ test("v1.0.0: pivot detects assumption conflicts, pc lane verifies native binary
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("v2.0.0: ELF DT_NEEDED closure, versioned SONAME (.so.1) & host libEGL.so poisoning fail verify --lane headless", () => {
+  const { root, proj } = makeTempProject("elfdepgate");
+  try {
+    const soDir = path.join(root, "libs");
+    fs.mkdirSync(soDir, { recursive: true });
+    const dynStr = Buffer.from("\0libc++_shared.so\0libfmod.so.13\0libc.so\0", "ascii");
+    const elf = Buffer.alloc(512);
+    elf.write("\x7fELF", 0, "binary");
+    elf[4] = 2;
+    elf[5] = 1;
+    elf[6] = 1;
+    elf.writeUInt16LE(183, 18); // EM_AARCH64
+    elf.writeBigUInt64LE(64n, 32);
+    elf.writeUInt16LE(56, 54);
+    elf.writeUInt16LE(2, 56);
+    elf.writeUInt32LE(1, 64); // PT_LOAD 16KB aligned
+    elf.writeBigUInt64LE(0n, 64 + 8);
+    elf.writeBigUInt64LE(0n, 64 + 16);
+    elf.writeBigUInt64LE(512n, 64 + 32);
+    elf.writeBigUInt64LE(0x4000n, 64 + 48);
+    elf.writeUInt32LE(2, 120); // PT_DYNAMIC
+    elf.writeBigUInt64LE(192n, 120 + 8);
+    elf.writeBigUInt64LE(128n, 120 + 32);
+    dynStr.copy(elf, 384);
+    let dp = 192;
+    const writeDyn = (tag, val) => {
+      elf.writeBigInt64LE(BigInt(tag), dp);
+      elf.writeBigUInt64LE(BigInt(val), dp + 8);
+      dp += 16;
+    };
+    writeDyn(5, 384);
+    writeDyn(10, dynStr.length);
+    writeDyn(1, dynStr.indexOf("libc++_shared.so")); // libc++_shared.so (missing)
+    writeDyn(1, dynStr.indexOf("libfmod.so.13")); // libfmod.so.13 (versioned SONAME)
+    writeDyn(1, dynStr.indexOf("libc.so")); // libc.so (NDK public)
+    writeDyn(0, 0);
+
+    fs.writeFileSync(path.join(soDir, "libgame.so"), elf);
+    fs.writeFileSync(path.join(soDir, "libEGL.so"), elf); // forbidden host GPU lib
+
+    const res = runCli(["verify", "--project", proj, "--lane", "headless", "--so-dir", soDir]);
+    assert.equal(res.status, 1, `Expected FAILED on broken DT_NEEDED/poisoned libs, got ${res.status}\n${res.stdout}`);
+    const receipt = JSON.parse(fs.readFileSync(path.join(proj, "receipts", "gate-verify-headless.json"), "utf8"));
+    assert.equal(receipt.checks.find((c) => c.id === "verify.elf-dependency-closure")?.status, "fail");
+    assert.equal(receipt.checks.find((c) => c.id === "verify.elf-versioned-soname")?.status, "fail");
+    assert.equal(receipt.checks.find((c) => c.id === "verify.elf-host-poisoning")?.status, "fail");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v2.0.0: doctor halts as infeasible on PE SteamStub .bind DRM and emits quantitative feasibility scores", () => {
+  const { root, proj } = makeTempProject("drmgame", ["--from", "windows-x64", "--path", "engine-runtime-swap"]);
+  try {
+    const srcDir = path.join(root, "drmgame-src");
+    fs.mkdirSync(srcDir, { recursive: true });
+    const pe = Buffer.alloc(512);
+    pe.write("MZ", 0, "ascii");
+    pe.writeUInt32LE(0x80, 60);
+    pe.write("PE\0\0", 0x80, "ascii");
+    pe.writeUInt16LE(0x8664, 0x80 + 4);
+    pe.writeUInt16LE(2, 0x80 + 6);
+    pe.writeUInt16LE(0, 0x80 + 20);
+    pe.write(".text\0\0\0", 0x80 + 24, "ascii");
+    pe.write(".bind\0\0\0", 0x80 + 24 + 40, "ascii");
+    fs.writeFileSync(path.join(srcDir, "drmgame.exe"), pe);
+
+    const res = runCli(["doctor", "--project", proj, "--source", srcDir]);
+    assert.equal(res.status, 1, `Expected FAILED/INFEASIBLE on SteamStub .bind DRM, got ${res.status}\n${res.stdout}`);
+    const receipt = JSON.parse(fs.readFileSync(path.join(proj, "receipts", "gate-doctor.json"), "utf8"));
+    assert.equal(receipt.feasibility, "infeasible");
+    assert.equal(receipt.checks.find((c) => c.id === "doctor.drm-encrypted-binary")?.status, "fail");
+    assert.equal(receipt.feasibility_scores.recommended_path, null);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v2.0.0: runtime match, GameMaker VM vs YYC & new starter shells (gamemaker, portmaster)", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-v2-shells-"));
+  try {
+    const gmProj = path.join(root, "gm-port");
+    const rInit = runCli([
+      "init",
+      "--dir",
+      gmProj,
+      "--id",
+      "gm-port",
+      "--from",
+      "windows-x64",
+      "--to",
+      "linux-arm64",
+      "--path",
+      "engine-runtime-swap",
+      "--template",
+      "gamemaker",
+    ]);
+    assert.equal(rInit.status, 0, rInit.stderr);
+    assert.equal(fs.existsSync(path.join(gmProj, "shell", "gmloader.json.template")), true);
+
+    const gmSrc = path.join(root, "gm-port-src");
+    fs.mkdirSync(gmSrc, { recursive: true });
+    const vmBuf = Buffer.alloc(64);
+    vmBuf.write("FORM", 0, "ascii");
+    vmBuf.writeUInt32LE(40, 4);
+    vmBuf.write("GEN8", 8, "ascii");
+    vmBuf.writeUInt32LE(8, 12);
+    vmBuf[17] = 17;
+    vmBuf.write("CODE", 24, "ascii");
+    vmBuf.writeUInt32LE(4, 28);
+    vmBuf.writeUInt32LE(25, 32); // 25 GML VM scripts
+    fs.writeFileSync(path.join(gmSrc, "data.win"), vmBuf);
+
+    const rRt = runCli(["runtime", "match", "--project", gmProj, "--source", gmSrc]);
+    assert.equal(rRt.status, 0, rRt.stdout);
+    const rtReceipt = JSON.parse(fs.readFileSync(path.join(gmProj, "receipts", "gate-runtime.json"), "utf8"));
+    assert.equal(rtReceipt.runtime_matches[0].runtime_id, "gamemaker-vm");
+    assert.match(rtReceipt.runtime_matches[0].runtime_name, /gmloader-next/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v2.0.0: shader-audit, cook (atomic manifest + LF normalization), and export-controls gptokeyb2", () => {
+  const { root, proj } = makeTempProject("v2tools", ["--to", "linux-arm64", "--template", "portmaster"]);
+  try {
+    // 1. shader-audit fails on broken ESSL 300, passes on clean ESSL 300
+    const shDir = path.join(root, "shaders");
+    fs.mkdirSync(shDir, { recursive: true });
+    fs.writeFileSync(path.join(shDir, "bad.frag"), "#version 300 es\nvoid main(){ gl_FragColor = vec4(1.0); }\n");
+    const rShBad = runCli(["shader-audit", "--project", proj, "--dir", shDir, "--no-glslang"]);
+    assert.equal(rShBad.status, 1);
+
+    fs.writeFileSync(path.join(shDir, "bad.frag"), "#version 300 es\nprecision highp float;\nlayout(location=0) out vec4 c;\nvoid main(){ c = vec4(1.0); }\n");
+    const rShOk = runCli(["shader-audit", "--project", proj, "--dir", shDir, "--no-glslang"]);
+    assert.equal(rShOk.status, 0, rShOk.stdout);
+
+    // 2. cook normalizes CRLF .tsv and writes content-addressed manifest
+    const rawAssets = path.join(root, "raw-assets");
+    const cookedOut = path.join(root, "cooked");
+    fs.mkdirSync(rawAssets, { recursive: true });
+    fs.writeFileSync(path.join(rawAssets, "table.tsv"), "a\tb\r\n1\t2\r\n");
+    const rCook = runCli(["cook", "--project", proj, "--source", rawAssets, "--out", cookedOut, "--profile", "tier-2gb-entry"]);
+    assert.equal(rCook.status, 0, rCook.stdout);
+    assert.equal(fs.readFileSync(path.join(cookedOut, "table.tsv"), "utf8").includes("\r\n"), false);
+    assert.equal(fs.existsSync(path.join(cookedOut, "cooked-manifest.json")), true);
+
+    // 3. export-controls compiles LF-only gptokeyb2 INI
+    const outIni = path.join(proj, "shell", "v2tools.ini");
+    const rExp = runCli(["export-controls", "--project", proj, "--format", "gptokeyb2", "--out", outIni]);
+    assert.equal(rExp.status, 0, rExp.stdout);
+    const iniText = fs.readFileSync(outIni, "utf8");
+    assert.equal(iniText.includes("\r\n"), false);
+    assert.match(iniText, /\[controls:gameplay\]/);
+    assert.match(iniText, /left_analog_up = w/);
+
+    // 4. linux-arm64 PortMaster shell verify passes clean template & catches DRM emulator leak
+    const rPmOk = runCli(["verify", "--project", proj, "--lane", "headless"]);
+    assert.equal(rPmOk.status, 0, rPmOk.stdout);
+    fs.writeFileSync(path.join(proj, "shell", "goldberg_steam_api64.dll"), "MZ");
+    const rPmBad = runCli(["verify", "--project", proj, "--lane", "headless"]);
+    assert.equal(rPmBad.status, 1, "Must fail when forbidden Steam emulator is placed in shell");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -1,12 +1,13 @@
 /*
- * portify_pal.h — Single-Header C11/C++17 Instrumentation & Frame-Stall Watchdog SDK (v1.0.0)
+ * portify_pal.h — Single-Header C11/C++17 Instrumentation, Shader Dump & Frame-Stall Watchdog SDK (v2.0.0)
  *
  * Drop into native SDL3, static-recomp, and decomp-reimpl ports to emit canonical,
- * schema-compliant telemetry consumed directly by `portify verify` and `portify trace --approve`:
+ * schema-compliant telemetry consumed directly by `portify verify`, `portify shader-audit`, and `portify trace --approve`:
  *   - PortifyTrace    : v=1 src=game run=<nonce> seq=<n> op=push|pop state=<name>
  *   - PortifyHealth   : run=<nonce> frame=<n> draws=<n> present_err=<n> audio_frames=<n> audio_peak=<f> xrun=<n> video_frames=<n> state=<name>
  *   - PortifyStub     : fn=<symbol> count=<n>
  *   - PortifyFallback : addr=0x<hex> count=<n>
+ *   - PortifyShader   : hash=0x<hex> stage=<vert|frag|comp> ok=<0|1> ms=<f> err=<msg>
  *
  * Zero external dependencies. Thread-safe atomic counters in C11 / C++11+.
  * Routes automatically to Android `__android_log_print` on `__ANDROID__` and `stderr` on PC (Windows/Linux/macOS).
@@ -17,6 +18,7 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -165,6 +167,33 @@ static inline void portify_record_fallback(uint64_t guest_addr, uint32_t count) 
         "addr=0x%08llX count=%u",
         (unsigned long long)guest_addr,
         (unsigned int)(count ? count : 1U)
+    );
+}
+
+/**
+ * gmloader-next inspired Runtime Shader Dump & Hot-Override Helpers (v2.0.0).
+ * Enable via `PORTIFY_DUMP_SHADERS=1` to dump failing/slow shaders by content hash.
+ */
+static inline int portify_should_dump_shaders(void) {
+    const char *v = getenv("PORTIFY_DUMP_SHADERS");
+    return (v && v[0] == '1') ? 1 : 0;
+}
+
+static inline void portify_record_shader_event(
+    uint64_t shader_hash,
+    const char *stage,
+    int compiled_ok,
+    float compile_ms,
+    const char *err_summary
+) {
+    PORTIFY_RAW_LOG(
+        "PortifyShader",
+        "hash=0x%016llx stage=%s ok=%d ms=%.2f err=%s",
+        (unsigned long long)shader_hash,
+        (stage && stage[0]) ? stage : "unknown",
+        compiled_ok ? 1 : 0,
+        (double)compile_ms,
+        (err_summary && err_summary[0]) ? err_summary : "none"
     );
 }
 

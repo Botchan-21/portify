@@ -70,13 +70,14 @@
         "backend": { "type": "string", "enum": ["vulkan", "gles3", "opengl", "dx11", "dx12", "metal", "software"] },
         "texture_target": { "type": "string", "enum": ["astc", "etc2", "ktx2-uastc", "bcn", "rgba8"] },
         "shader_pipeline": { "type": "string" },
+        "shader_override_dir": { "type": "string", "description": "Content-addressed runtime shader override directory (gmloader-next pattern)." },
         "pipeline_cache": { "type": "boolean" }
       }
     },
     "pal_vfs": {
       "type": "object",
       "properties": {
-        "pal_base": { "type": "string", "enum": ["sdl3", "sdl2", "godot", "unity", "mkxp-z", "capacitor", "custom"] },
+        "pal_base": { "type": "string", "enum": ["sdl3", "sdl2", "godot", "unity", "mkxp-z", "capacitor", "gmloader-next", "fna", "love2d", "renpy", "custom"] },
         "case_insensitive_vfs": { "type": "boolean" },
         "atomic_saves": { "type": "boolean" },
         "thermal_scaling": { "type": "boolean" }
