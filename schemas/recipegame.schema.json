@@ -24,13 +24,31 @@
     "source_platform": { "type": "string" },
     "target_platform": {
       "type": "string",
-      "enum": ["android-arm64", "android-armv7-legacy", "windows-x64", "linux-x64", "linux-arm64", "macos-arm64"]
+      "enum": ["android-arm64", "android-armv7-legacy", "windows-x64", "linux-x64", "linux-arm64", "macos-arm64", "web-wasm", "ios-arm64"]
     },
     "selected_path": {
       "type": "string",
-      "enum": ["static-recomp", "decomp-reimpl", "engine-runtime-swap", "engine-rebuild", "embedded-emulator", "pivot-delta"]
+      "enum": ["static-recomp", "decomp-reimpl", "engine-runtime-swap", "engine-rebuild", "embedded-emulator", "pivot-delta", "lazy-jit-hybrid", "direct-isa-shim", "hybrid-recomp-emu"]
     },
     "web_converter_url": { "type": "string" },
+    "source_identity": {
+      "type": "object",
+      "description": "Strict dump pinning so the browser converter rejects mismatched user dumps with a specific error.",
+      "properties": {
+        "title_id": { "type": "string" },
+        "region": { "type": "string" },
+        "revision": { "type": "string" },
+        "expected_hashes": {
+          "type": "object",
+          "properties": {
+            "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            "sha1": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+            "crc32": { "type": "string", "pattern": "^[0-9a-f]{8}$" }
+          }
+        },
+        "required_branch_or_update": { "type": "string" }
+      }
+    },
     "shell": {
       "type": "object",
       "required": ["package_name", "shell_type"],

@@ -1,11 +1,11 @@
 {
   "schema_version": "1.0",
-  "portify_version": "1.0.0",
-  "repo_commit": "37c8007",
+  "portify_version": "2.2.0",
+  "repo_commit": "1dbc07f",
   "repo_dirty": false,
   "command": "validate",
   "lane": "static",
-  "timestamp": "2026-12-16T12:58:30.204Z",
+  "timestamp": "2026-12-17T09:59:33.649Z",
   "result": "PASSED",
   "passed": true,
   "required_checks": [
@@ -40,5 +40,5 @@
     "port-profile.json",
     "controls.json"
   ],
-  "digest_sha256": "1c1b72de909a694e2b78fbc8e0ae70050f4f782473b7ea7f77b3a9dcd07d5d73"
+  "digest_sha256": "2f5619ed23e26a3d861c4fee190388ac280e9dbde28b1e17d312c2d97e970f85"
 }

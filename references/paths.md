@@ -2,7 +2,7 @@
 
 Load this playbook during **Stage 1 (`doctor`)** and **Stage 2 (`port-plan.json`)** to choose the right porting path and document viable alternatives.
 
-## The Six Paths
+## The Nine Paths
 
 ### 1. `static-recomp` (Ahead-of-Time Binary Recompilation)
 - **When to use:** Console binary (N64, PSP, PS2, Xbox 360) with an active static recompiler (`N64Recomp`, `PS2Recomp`, `XenonRecomp`, `Yakumo`).
@@ -39,3 +39,28 @@ Load this playbook during **Stage 1 (`doctor`)** and **Stage 2 (`port-plan.json`
   - Run `portify pivot --project <dir> --to <target>`.
   - Reuse all verified `agnostic` layers; only schedule work for `adapt`, `platform_specific`, and `unknown` layers.
   - Validate with the same deterministic replay test across both old and new targets.
+
+### 7. `lazy-jit-hybrid` (Clean-Room On-Device Lazy JIT + Self-Build AOT Dual-Edition)
+- **When to use:** PC Win32/x64 binary-only game with no portable engine source, targeting Android `arm64-v8a`. Eliminates the PC/Docker requirement of static-recomp.
+- **Architecture:**
+  - Ship ~4 MB clean-room APK shell (zero game code).
+  - On-device runtime (Rust + Cranelift) compiles x86/x64 → ARM64 lazily into a persistent local code cache.
+  - Optional Self-Build AOT with automatic fallback to lazy JIT on cache miss.
+  - Cache keyed to game binary SHA-256 + runtime version; invalidate and re-JIT on mismatch (`lazy-jit-cache-invalidation`).
+- **Doc:** `references/lazy-jit-and-direct-shim.md`.
+
+### 8. `direct-isa-shim` (Same-ISA Native Execution + Syscall/GPU Replay)
+- **When to use:** Same-ISA CPU (ARM64→ARM64 Switch/Switch 2 → Android; or x86-64→x86-64 PS4 → PC).
+- **Architecture:**
+  - Game machine code runs directly on host CPU.
+  - Runtime provides loader (NSO/FSELF/SELF), syscall host, AOT shader translation (NVN/GNM → Vulkan).
+  - Same-ISA extensions missing on host → AOT trampoline or lazy-JIT fallback (`cpu-isa-extension-sigill`).
+- **Doc:** `references/lazy-jit-and-direct-shim.md`.
+
+### 9. `hybrid-recomp-emu` (Static Recompiled CPU + Emulated Hardware Services)
+- **When to use:** Complex consoles where only the CPU main core benefits from static recomp while peripherals (DMA, audio DSP, kernel, GPU) borrow an emulator core.
+- **Architecture:**
+  - Main CPU statically recompiled to native code; DMA/audio/kernel/GPU services from open-source emulator core (melonDS for DS, Azahar for 3DS).
+  - Drastically faster time-to-boot than full static recomp.
+- **Doc:** `references/console-static-recomp.md` §8 (multi-emulator parity), `references/lazy-jit-and-direct-shim.md`.
+

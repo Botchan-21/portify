@@ -12,11 +12,11 @@
     "source_platform": { "type": "string", "minLength": 1 },
     "target_platform": {
       "type": "string",
-      "enum": ["android-arm64", "android-armv7-legacy", "windows-x64", "linux-x64", "linux-arm64", "macos-arm64"]
+      "enum": ["android-arm64", "android-armv7-legacy", "windows-x64", "linux-x64", "linux-arm64", "macos-arm64", "web-wasm", "ios-arm64"]
     },
     "selected_path": {
       "type": "string",
-      "enum": ["static-recomp", "decomp-reimpl", "engine-runtime-swap", "engine-rebuild", "embedded-emulator", "pivot-delta"]
+      "enum": ["static-recomp", "decomp-reimpl", "engine-runtime-swap", "engine-rebuild", "embedded-emulator", "pivot-delta", "lazy-jit-hybrid", "direct-isa-shim", "hybrid-recomp-emu"]
     },
     "alternative_paths": {
       "type": "array",
@@ -26,7 +26,7 @@
         "properties": {
           "path": {
             "type": "string",
-            "enum": ["static-recomp", "decomp-reimpl", "engine-runtime-swap", "engine-rebuild", "embedded-emulator", "pivot-delta"]
+            "enum": ["static-recomp", "decomp-reimpl", "engine-runtime-swap", "engine-rebuild", "embedded-emulator", "pivot-delta", "lazy-jit-hybrid", "direct-isa-shim", "hybrid-recomp-emu"]
           },
           "feasibility": { "type": "string", "enum": ["recommended", "viable", "experimental", "infeasible"] },
           "effort": { "type": "string", "enum": ["low", "medium", "high", "very-high"] },
@@ -60,7 +60,8 @@
         "target_sdk": { "type": "integer", "minimum": 28 },
         "page_size_16kb": { "type": "boolean" },
         "offline_by_design": { "type": "boolean" },
-        "cooker_location": { "type": "string", "enum": ["pc-build-time", "pc-companion-pack", "on-device-resumable"] }
+        "cooker_location": { "type": "string", "enum": ["pc-build-time", "pc-companion-pack", "on-device-resumable"] },
+        "zero_copy_container": { "type": "string", "enum": ["none", "obb", "iso-direct", "saf-stream"] }
       }
     },
     "graphics": {
@@ -71,7 +72,62 @@
         "texture_target": { "type": "string", "enum": ["astc", "etc2", "ktx2-uastc", "bcn", "rgba8"] },
         "shader_pipeline": { "type": "string" },
         "shader_override_dir": { "type": "string", "description": "Content-addressed runtime shader override directory (gmloader-next pattern)." },
-        "pipeline_cache": { "type": "boolean" }
+        "pipeline_cache": { "type": "boolean" },
+        "upscaler": { "type": "string", "enum": ["none", "fsr3", "gsr2", "lsfg", "mako-fg"] },
+        "driver_selector": { "type": "string", "enum": ["none", "adrenotools-turnip"] }
+      }
+    },
+    "source_identity": {
+      "type": "object",
+      "description": "Strict dump pinning (Title ID + Region + Revision + expected hashes + required branch/update) for zero-PC BYOR and iOS IPA verification.",
+      "properties": {
+        "title_id": { "type": "string", "description": "Console title / app ID (e.g. NPAxxxxx, 0100ABC, CUSAxxxxx)." },
+        "region": { "type": "string", "description": "Dump region (e.g. USA, EUR, JPN, KOR)." },
+        "revision": { "type": "string", "description": "Dump revision / app version (e.g. 1.0.2, v1.09, 1.4.2 IPA)." },
+        "expected_hashes": {
+          "type": "object",
+          "description": "Expected content-addressed hashes for the original dump (any missing key means not required).",
+          "properties": {
+            "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            "sha1": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+            "crc32": { "type": "string", "pattern": "^[0-9a-f]{8}$" }
+          }
+        },
+        "required_branch_or_update": { "type": "string", "description": "Required Steam branch, console firmware, or store update track (e.g. dx11_non-rt, PS4 v1.09, iOS 1.4.2 IPA)." }
+      }
+    },
+    "collection": {
+      "type": "object",
+      "description": "Multi-game shared runtime / collection: several games behind one host APK/launcher with per-game config and save isolation.",
+      "properties": {
+        "title": { "type": "string" },
+        "shared_runtime": {
+          "type": "object",
+          "description": "The shared engine/runtime backing all games in the collection.",
+          "properties": {
+            "id": { "type": "string", "description": "Runtime id (e.g. godot-4.x-gdscript, custom-sdl3-vulkan)." },
+            "version": { "type": "string" },
+            "shell_template": { "type": "string" },
+            "abi_version": { "type": "integer" },
+            "hash_pinned": { "type": "boolean", "description": "When true, verify runtime SHA-256 before loading any game pack." }
+          },
+          "required": ["id", "version"]
+        },
+        "games": {
+          "type": "array",
+          "description": "Per-game entries with isolated save/config roots.",
+          "items": {
+            "type": "object",
+            "required": ["game_id", "pack_filename", "save_isolation_root"],
+            "properties": {
+              "game_id": { "type": "string" },
+              "pack_filename": { "type": "string" },
+              "save_isolation_root": { "type": "string" },
+              "selected_path": { "type": "string" },
+              "target_platform": { "type": "string" }
+            }
+          }
+        }
       }
     },
     "pal_vfs": {

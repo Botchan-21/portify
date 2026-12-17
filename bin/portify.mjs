@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * portify CLI (v2.2.0)
+ * portify CLI (v3.0.0)
  * Deterministic, schema-validated gated game porting pipeline:
- *   init | doctor | runtime | validate | verify | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | report
+ *   init | doctor | runtime | validate | verify | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | re | report
  *
  * Exit codes:
  *   0 = PASSED
@@ -21,6 +21,7 @@ import { cmdValidate } from "../commands/validate.mjs";
 import { cmdVerify } from "../commands/verify.mjs";
 import { cmdTrace } from "../commands/trace.mjs";
 import { cmdPivot } from "../commands/pivot.mjs";
+import { cmdRe } from "../commands/re.mjs";
 import { cmdReport } from "../commands/report.mjs";
 import { cmdVisual } from "../commands/visual.mjs";
 import { cmdDiverge } from "../commands/diverge.mjs";
@@ -43,7 +44,7 @@ function printHelp() {
   console.log(`portify v${VERSION} — Gated Cross-Platform Game Porting CLI
 
 Usage:
-  portify init            --dir <ports/game-id> --id <game-id> [--from windows-x64] [--to android-arm64|android-armv7-legacy|windows-x64|linux-x64|linux-arm64|macos-arm64] [--path engine-runtime-swap] [--mode decoupled-shell] [--template rpgmv|godot4|godot3|mkxpz|gamemaker|fna|love2d|renpy|portmaster]
+  portify init            --dir <ports/game-id> --id <game-id> [--from windows-x64] [--to android-arm64|android-armv7-legacy|windows-x64|linux-x64|linux-arm64|macos-arm64|web-wasm|ios-arm64] [--path static-recomp|decomp-reimpl|engine-runtime-swap|engine-rebuild|embedded-emulator|pivot-delta|lazy-jit-hybrid|direct-isa-shim|hybrid-recomp-emu] [--mode decoupled-shell|bundled-standalone] [--template rpgmv|godot4|godot3|mkxpz|gamemaker|fna|love2d|renpy|portmaster|recomp-byor]
   portify doctor          --project <dir> [--source <game-dir-or-console-image>] [--tier tier-1gb-handheld|tier-2gb-entry|tier-4gb-mid|tier-8gb-flagship]
   portify runtime         <list|match> [--project <dir>] [--source <game-dir>] [--to <target>] [--engine <name>]
   portify validate        --project <dir>
@@ -60,6 +61,7 @@ Usage:
   portify selftest
   portify trace           --project <dir> [--serial <device-id> | --log <trace.log>] [--apk <file.apk>] [--approve]
   portify pivot           --project <dir> --to <target> [--record]
+  portify re              <init|progress|check> --project <dir>
   portify report          --project <dir> [--out <dashboard.html>]
 `);
 }
@@ -128,6 +130,9 @@ if (isMain) {
       break;
     case "pivot":
       cmdPivot(args);
+      break;
+    case "re":
+      cmdRe(args);
       break;
     case "report":
       cmdReport(args);

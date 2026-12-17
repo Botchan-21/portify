@@ -102,6 +102,46 @@ export function cmdDoctor(args) {
     ) {
       if (feasibility === "feasible") feasibility = "conditional";
     }
+    // ARM32-only APK detected → offer ARM32→ARM64 static-recomp revival path
+    if (
+      scanRes.checks.some((c) => c.id === "doctor.apk-abi" && c.status === "warn") &&
+      plan?.target_platform === "android-arm64"
+    ) {
+      if (feasibility === "feasible") feasibility = "conditional";
+      checks.push({
+        id: "doctor.arm32-to-arm64-revival",
+        status: "warn",
+        message:
+          "ARM32-only APK detected but target is android-arm64 — modern SoCs (Snapdragon 8 Elite) drop hardware ARM32. Use selected_path 'static-recomp' for a clean ARM32→ARM64 revival (no 32-bit sideload on unsupported hardware).",
+      });
+    }
+    // Same-ISA ARM64 source (Switch/Switch 2) targeting android-arm64 → recommend direct-isa-shim
+    if (
+      plan?.target_platform === "android-arm64" &&
+      plan?.source_platform &&
+      /^(switch|switch 2|switch2)$/.test(plan.source_platform.toLowerCase())
+    ) {
+      checks.push({
+        id: "doctor.direct-isa-shim-advisory",
+        status: "pass",
+        message:
+          "Same-ISA ARM64→ARM64 source detected (Switch/Switch 2). Recommended selected_path: 'direct-isa-shim' (native execution + syscall host + AOT NVN→Vulkan shader replay) instead of static-recomp or embedded-emulator.",
+      });
+    }
+    // PC Win32/x64 → android-arm64 without source → lazy-jit-hybrid alternative to embedded-emulator
+    if (
+      plan?.target_platform === "android-arm64" &&
+      plan?.source_platform &&
+      /^(windows-x64|windows-x32|pc)$/.test(plan.source_platform.toLowerCase()) &&
+      !scanRes.checks.some((c) => c.id.startsWith("doctor.source-engine"))
+    ) {
+      checks.push({
+        id: "doctor.lazy-jit-hybrid-advisory",
+        status: "pass",
+        message:
+          "PC Win32/x64 binary-only source targeting android-arm64 with no portable engine detected. Consider selected_path 'lazy-jit-hybrid' (on-device lazy JIT + persistent code cache, optional Self-Build AOT) as an alternative to embedded-emulator.",
+      });
+    }
     if (scanRes.forceConditional && feasibility === "feasible") {
       feasibility = "conditional";
     }

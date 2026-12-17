@@ -71,6 +71,34 @@
       "source_commit": "rafaelvcaetano/melonDS-android@663bc68",
       "symptom": "Long GC pauses and hidden memory leaks culminating in sudden LMK kills.",
       "mitigation": "Remove android:largeHeap=\"true\" from AndroidManifest.xml; enforce bounded parallel I/O and fixed native/GPU memory budgets."
+    },
+    {
+      "id": "adreno-stock-vs-turnip-selector",
+      "os_or_gpu": "Qualcomm Adreno 730 / 740 / 750 / 830 (Snapdragon 8 Gen 2 / 8 Elite)",
+      "source_commit": "libadrenotools / Turnip vs Stock Adreno driver matrix (Bloodborne-Android, ds3-recomp, resident-evil-2-android, PrinceOfPersia2008)",
+      "symptom": "Heavy desktop-class ports render black, crash, or fail feature checks on stock Adreno drivers; other titles regress only on Turnip.",
+      "mitigation": "Ship an explicit graphics.driver_selector ('adrenotools-turnip' vs stock). Load Turnip per-app only when the stock driver caps out (feature gaps / false GL/VK version detection); keep a driver auto-rollback path and a stock-driver profile for titles that require vendor quirks."
+    },
+    {
+      "id": "mali-xclipse-feature-gaps",
+      "os_or_gpu": "ARM Mali / Samsung Xclipse",
+      "source_commit": "luisxl15/GOD-OF-WAR-HD-COLLECTION-ANDROID-PORT; Bloodborne-Android (Mali profile)",
+      "symptom": "Vulkan feature/format gaps (missing extensions, limited limits) cause crashes or black screens on ports that only tested Adreno.",
+      "mitigation": "Query Vulkan features/limits at boot and gate optional extension paths with fallbacks. Block unsupported paths or enable a conservative fallback mode (no direct banked swapchain blit, pre-rotation + 3-image FIFO, reduced extension use) on Mali/Xclipse."
+    },
+    {
+      "id": "adpf-frame-pacing",
+      "os_or_gpu": "Android 12+ ADPF (APerformanceHintManager / Thermal)",
+      "source_commit": "new-marais-recomp-android (ADPF thermal/performance hints)",
+      "symptom": "Frame pacing swings or sudden thermal throttling drops below a locked 30/60/120 FPS target.",
+      "mitigation": "Use Android Dynamic Performance Framework (APerformanceHintManager) to hint target frame rate / workload session, pair with a frame-pacing clock (CLOCK_MONOTONIC/Choreographer), and back off quality on thermal pressure rather than hard-dropping frames."
+    },
+    {
+      "id": "legacy-gpu-profile-spoofing",
+      "os_or_gpu": "Legacy Android/iOS titles (2011–2015 era) on modern GPUs",
+      "source_commit": "RedMemories/ModernCombat3Revived, luisxl15/METAL-GEAR-SOLID-2-Sons-of-Liberty-for-Android",
+      "symptom": "Old titles detect modern GPUs as 'unknown/low-end' and force lowest quality or refuse to start (missing hardware profile string).",
+      "mitigation": "Spoof a known legacy GPU profile string / GL_RENDERER for old titles so they select a sane quality tier, then unlock higher textures (e.g. iPhone HD texture backport) behind a port-side override profile."
     }
   ]
 }

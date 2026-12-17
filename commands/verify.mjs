@@ -407,6 +407,8 @@ export function cmdVerify(args) {
     process.exit(2);
   }
 
+  const emulatorAdapter = args["ref-emu"] ? String(args["ref-emu"]).toLowerCase() : null;
+
   const { checks, plan } = validateProjectContracts(PORTIFY_ROOT, projectDir);
   const required = ["schema.port-plan", "schema.port-profile", "schema.controls"];
   if (args["require-verified-hooks"]) {
@@ -422,6 +424,28 @@ export function cmdVerify(args) {
     const isAndroidTarget = plan && (plan.target_platform === "android-arm64" || plan.target_platform === "android-armv7-legacy");
     const isLegacy32 = plan && plan.target_platform === "android-armv7-legacy";
     const minSdk = plan?.packaging?.min_sdk ?? 26;
+
+    // v3.0.0 source_identity manifest check (strict dump pinning)
+    if (plan?.source_identity) {
+      const si = plan.source_identity;
+      const siErrs = [];
+      if (si.expected_hashes) {
+        for (const [algo, val] of Object.entries(si.expected_hashes)) {
+          if (algo === "sha256" && !/^[0-9a-f]{64}$/i.test(val)) siErrs.push(`sha256 '${val}' malformed`);
+          if (algo === "sha1" && !/^[0-9a-f]{40}$/i.test(val)) siErrs.push(`sha1 '${val}' malformed`);
+          if (algo === "crc32" && !/^[0-9a-f]{8}$/i.test(val)) siErrs.push(`crc32 '${val}' malformed`);
+        }
+      }
+      checks.push({
+        id: "verify.source-identity",
+        status: siErrs.length ? "fail" : "pass",
+        message: siErrs.length
+          ? `Invalid source_identity hashes: ${siErrs.join("; ")}`
+          : `source_identity declared (title_id=${si.title_id || "-"}, region=${si.region || "-"}, revision=${si.revision || "-"})`,
+      });
+    }
+
+    // v3.0.0 ARM32-only libs gate already handled above with required.push("verify.arm32-only-libs")
 
     // 1. Original APK branding check
     if (isAndroidTarget) {
@@ -464,6 +488,48 @@ export function cmdVerify(args) {
         apkEntries = listZipEntries(apkPath);
       } catch (err) {
         checks.push({ id: "verify.apk-zip-parse", status: "fail", message: `Invalid APK/ZIP structure: ${err.message}` });
+      }
+    }
+
+    // v3.0.0 ARM32-only libs detection: armeabi-v7a present without arm64-v8a on an arm64 target
+    if (apkEntries && plan?.target_platform === "android-arm64") {
+      const hasV7a = apkEntries.some((e) => /^lib\/armeabi-v7a\/.+\.so$/i.test(e.name));
+      const hasV8a = apkEntries.some((e) => /^lib\/arm64-v8a\/.+\.so$/i.test(e.name));
+      if (hasV7a && !hasV8a) {
+        required.push("verify.arm32-only-libs");
+        checks.push({
+          id: "verify.arm32-only-libs",
+          status: "fail",
+          message: "APK contains only armeabi-v7a native libs (no arm64-v8a) — installs fail on Snapdragon 8 Elite and other ARM32-dropped SoCs.",
+          repair_hint: "Recompile native code ARM32→ARM64 via static-recomp, or target android-armv7-legacy for legacy 32-bit devices only.",
+        });
+      } else if (hasV7a && hasV8a) {
+        checks.push({ id: "verify.arm32-only-libs", status: "pass", message: "APK ships both armeabi-v7a and arm64-v8a native libs" });
+      }
+    }
+
+    // v3.0.0 recomp-progress.json validation (if present in project)
+    const rpPath = path.join(projectDir, "recomp-progress.json");
+    if (fs.existsSync(rpPath)) {
+      const rpRes = readJsonSafe(rpPath);
+      if (rpRes.ok) {
+        const p = rpRes.data;
+        const rpErrs = [];
+        const total = Number(p.total_functions || 0);
+        const rec = Number(p.recompiled_functions || 0);
+        const ver = Number(p.verified_functions || 0);
+        const fb = Number(p.fallback_functions || 0);
+        if (rec + fb > total) rpErrs.push(`recompiled(${rec})+fallback(${fb}) > total(${total})`);
+        if (ver > rec) rpErrs.push(`verified(${ver}) > recompiled(${rec})`);
+        checks.push({
+          id: "verify.recomp-progress",
+          status: rpErrs.length ? "fail" : "pass",
+          message: rpErrs.length
+            ? `recomp-progress.json inconsistent: ${rpErrs.join("; ")}`
+            : `recomp-progress.json consistent (${rec}/${total} recompiled, ${ver} verified, ${fb} fallback)`,
+        });
+      } else {
+        checks.push({ id: "verify.recomp-progress", status: "fail", message: `Invalid recomp-progress.json: ${rpRes.error}` });
       }
     }
 

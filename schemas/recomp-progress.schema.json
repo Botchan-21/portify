@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portify.dev/schemas/recomp-progress.schema.json",
+  "title": "portify Recompilation Progress Tracker",
+  "description": "Deterministic RE coverage receipt for static recompilation: total/recompiled/verified/fallback functions, overlays, and previous snapshot for regression detection. Replaces free-form AI '100% recompiled' claims.",
+  "type": "object",
+  "required": ["schema_version", "game_id", "total_functions", "recompiled_functions", "verified_functions", "fallback_functions", "overlays", "updated_at"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "game_id": { "type": "string", "minLength": 1 },
+    "updated_at": { "type": "string" },
+    "total_functions": { "type": "integer", "minimum": 0 },
+    "recompiled_functions": { "type": "integer", "minimum": 0 },
+    "verified_functions": { "type": "integer", "minimum": 0 },
+    "fallback_functions": { "type": "integer", "minimum": 0 },
+    "total_instructions": { "type": "integer", "minimum": 0 },
+    "verified_instructions": { "type": "integer", "minimum": 0 },
+    "overlays": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "total_functions", "recompiled_functions", "verified_functions"],
+        "properties": {
+          "name": { "type": "string" },
+          "total_functions": { "type": "integer", "minimum": 0 },
+          "recompiled_functions": { "type": "integer", "minimum": 0 },
+          "verified_functions": { "type": "integer", "minimum": 0 },
+          "fallback_functions": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "previous": {
+      "type": ["object", "null"],
+      "description": "Snapshot of prior counters (for fallback regression detection)."
+    },
+    "notes": { "type": "string" }
+  }
+}

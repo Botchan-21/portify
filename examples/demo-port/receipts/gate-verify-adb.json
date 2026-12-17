@@ -1,0 +1,77 @@
+{
+  "schema_version": "1.0",
+  "portify_version": "2.2.0",
+  "repo_commit": "1dbc07f",
+  "repo_dirty": false,
+  "command": "verify",
+  "lane": "adb",
+  "timestamp": "2026-12-17T10:01:49.598Z",
+  "apk_sha256": null,
+  "device_serial": "102682538N007594",
+  "result": "FAILED",
+  "passed": false,
+  "required_checks": [
+    "schema.port-plan",
+    "schema.port-profile",
+    "schema.controls",
+    "verify.adb-device",
+    "verify.adb-package",
+    "verify.adb-alive",
+    "verify.adb-crash-buffer",
+    "verify.adb-exit-info"
+  ],
+  "checks": [
+    {
+      "id": "schema.port-plan",
+      "status": "pass",
+      "message": "port-plan.json valid (JSON Schema + cross-field target rules)"
+    },
+    {
+      "id": "schema.port-profile",
+      "status": "pass",
+      "message": "port-profile.json valid (JSON Schema + game_id match)"
+    },
+    {
+      "id": "schema.controls",
+      "status": "pass",
+      "message": "controls.json valid (JSON Schema, all targets >= 48dp, all actions declared)"
+    },
+    {
+      "id": "controls.hook-verification",
+      "status": "pass",
+      "message": "All control states have verified runtime hooks (hook_verified=true)"
+    },
+    {
+      "id": "verify.adb-device",
+      "status": "pass",
+      "message": "Connected device 102682538N007594, PAGE_SIZE=4096"
+    },
+    {
+      "id": "verify.adb-package",
+      "status": "pass",
+      "message": "Package 'com.reddit.frontpage' installed (package:/data/app/~~vPBWRO8vFZFxDZR8PFjAtw==/com.reddit.frontpage-XmZJfnMoLksOd-p8VkSmPg==/base.apk)"
+    },
+    {
+      "id": "verify.adb-alive",
+      "status": "pass",
+      "message": "Process(es) alive: com.reddit.frontpage (PID=21742)"
+    },
+    {
+      "id": "verify.adb-crash-buffer",
+      "status": "pass",
+      "message": "Zero crash blocks for 'com.reddit.frontpage' in logcat -b crash"
+    },
+    {
+      "id": "verify.adb-exit-info",
+      "status": "fail",
+      "message": "dumpsys activity exit-info reported 18 abnormal exit(s) for 'com.reddit.frontpage': reason=3 (LOW_MEMORY)"
+    },
+    {
+      "id": "verify.adb-meminfo",
+      "status": "pass",
+      "message": "dumpsys meminfo 'com.reddit.frontpage': TOTAL PSS = 152178 KB"
+    }
+  ],
+  "artifacts": [],
+  "digest_sha256": "7cff209fabc3268e44480cbe594163548f2ff54ff7070d073e0783cb9e379f51"
+}

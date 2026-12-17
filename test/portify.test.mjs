@@ -1053,3 +1053,37 @@ test("v2.2.0 regression: cooker emits output_hash matching normalized file, stan
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("v3.0.0: Zed MCP server speaks line-delimited JSON-RPC, lists portify tools, and runs doctor on a project", () => {
+  const { root, proj } = makeTempProject("mcpcheck");
+  try {
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+    const server = path.join(repoRoot, "mcp", "portify-mcp.mjs");
+    const requests = [
+      { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "0" } } },
+      { jsonrpc: "2.0", method: "notifications/initialized" },
+      { jsonrpc: "2.0", id: 2, method: "tools/list" },
+      { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "portify.doctor", arguments: { project: proj } } },
+    ];
+    const res = spawnSync(process.execPath, [server], {
+      input: requests.map((r) => JSON.stringify(r)).join("\n") + "\n",
+      encoding: "utf8",
+    });
+    assert.equal(res.status, 0, res.stderr);
+    const replies = res.stdout.trim().split("\n").map((line) => JSON.parse(line));
+
+    const init = replies.find((r) => r.id === 1);
+    assert.equal(init.result.protocolVersion, "2025-06-18");
+    assert.equal(init.result.serverInfo.name, "portify");
+
+    const list = replies.find((r) => r.id === 2);
+    const names = list.result.tools.map((t) => t.name).sort();
+    assert.deepEqual(names, ["portify.doctor", "portify.re", "portify.selftest", "portify.verify"]);
+
+    const call = replies.find((r) => r.id === 3);
+    assert.equal(call.result.isError, false);
+    assert.match(call.result.content[0].text, /=== portify doctor ===/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

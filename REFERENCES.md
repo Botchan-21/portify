@@ -113,3 +113,25 @@ Deep forensic commit-history analysis across 9 production porting & agent-toolin
 | :--- | :--- | :--- |
 | [`PortsMaster/PortMaster-New`](https://github.com/PortsMaster/PortMaster-New) | Exact point-release runtime matrix (`runtimes/runtimes.json`), `DT_NEEDED` delta & host-library anti-poisoning (`AGENTS.md`), upfront SteamStub/DRM triage & honest offline-Steam stubbing, 1–8 GB SoC hardware tiering, LF-only minimal scripts & exFAT-safe `bind_directories`, `4:3` / `1:1` handheld viewports | `patterns/runtime-registry.json`, `patterns/soc-tiers.json`, `portify runtime match`, `auditElfDependencyClosure()`, `inspectPeDetails()` PE DRM probe, `portify cook`, `portify export-controls --format gptokeyb2`, `templates/shells/linux-arm64-portmaster`, 6 new starter shells, 4:3/1:1 simulator presets |
 | [`JohnnyonFlame/gmloader-next`](https://github.com/JohnnyonFlame/gmloader-next) | GameMaker `FORM/GEN8` VM-vs-YYC bytecode disambiguation, Android `arm64` ELF thunking on Linux ARM64, `GMLOADER_DUMP_SHADERS` + `shader_dir` content-addressed hot-override loop | `inspectGameMakerArchive()`, `templates/shells/gamemaker-runner`, `PORTIFY_DUMP_SHADERS` + `portify_record_shader_event()` in `portify_pal.h`, `portify shader-audit`, ABI bridge advisory in `computeFeasibilityScores()` |
+
+---
+
+## 9. 135-Repository Research Synthesis (`v3.0.0` — Generational Recomp Ecosystem)
+
+Deep study of 135 public porting repositories across 25+ platforms (8-bit through Switch 2, PS4, PC Steam, iOS, SHIELD, ARM32 Android) directly shaped `v3.0.0`. Key architectural attribution:
+
+| Research Cluster | Repositories | Patterns Applied in `portify` v3.0.0 |
+| :--- | :--- | :--- |
+| **New porting paths** | `zwaetschge/resident-evil-2-android`, `far-cry-3-android`, `assassins-creed-android` (lazy JIT); `EddizEge/AnkaNative`, `igawa6/peanuts-native`, `gabew100/GR2port-android` (direct shim); `dguillot-gh/phantom-tracks`, `jhounson77/PokemonX-RecompAndroid` (hybrid) | `selected_path` enum `lazy-jit-hybrid`, `direct-isa-shim`, `hybrid-recomp-emu`; `references/lazy-jit-and-direct-shim.md` |
+| **Generational recompilers** | `N64Recomp`, `XenonRecomp`/`ReXGlue`, `ps3recomp`, `DolRecomp`/`RecompCore`, `PSXRecomp`, `PortableKit`, `segagenesisrecomp`, `gbarecomp`, `ndsrecomp`/`Hexlith` | `patterns/recomp-ecosystem.json` (20+ platforms: ISA, binary formats, GPU backends, reference emulators, maturity) |
+| **ARM32→ARM64 revival** | `luisxl15/METAL-GEAR-SOLID-2...`, `RedMemories/ModernCombat3Revived`, `Tralalerotralala-png/Castlevania-GoS-Android` | `doctor.arm32-to-arm64-revival`, `doctor.apk-abi` (armeabi-v7a-only detection), failure pattern `arm32-snapdragon8-elite-install-block` |
+| **Zero-PC BYOR + dump pinning** | `ZeldaWWHDRecomp`, `EmblemDS`/`3comp`, `AM2R-Autopatcher-Android` | `source_identity` schema block (`title_id`/`region`/`revision`/`expected_hashes`/`required_branch_or_update`), `verify` manifest check, `templates/shells/android-recomp-byor/` |
+| **Dual-screen & collapse UX** | `peanuts-native`, `Bloodborne-Android`, `EmblemDS`, `3DNewLand`, `albs`, `BanjoRecomp-Android` | `controls.schema.json` `display_modes` (single-screen collapse, dual-screen `secondary_screen_widgets`), `widescreen_hud_anchor`, `hold_to_aim`, `gyro_toggle_chord`; AYN Thor dashboard preset |
+| **Mobile GPU/thermal stack** | `libadrenotools`/Turnip matrix, `new-marais-recomp-android` (ADPF), `ModernCombat3Revived` (legacy GPU spoof) | `graphics.driver_selector` (`adrenotools-turnip`), `patterns/mobile-gpu-quirks.json` Adreno/Mali/ADPF/spoofing entries, `graphics.upscaler` (`fsr3`/`gsr2`/`lsfg`/`mako-fg`) |
+| **Zero-copy containers** | `lego-marvel-ps3-android-obb`, `GT4-revisited` | `packaging.zero_copy_container` (`obb`/`iso-direct`/`saf-stream`), failure pattern `zero-copy-obb-fuse-stall` |
+| **Multi-game collections** | `AladdinCollection`, `nimbus-recompilation-project`, `3comp`, `megarocket` | `collection`/`shared_runtime` schema block (per-game `save_isolation_root`) |
+| **AI RE workspace & coverage** | `akeem000-ship-it/re-skill`, `HarvestMoonSnesDecomp`, `ac3-decomp`, `ModernCombat3Revived` | `commands/re.mjs` (`portify re init|progress|check`), `schemas/recomp-progress.schema.json`, `templates/re/REVERSE.template.md`, `templates/re/labels.template.csv` |
+| **Multi-emulator parity** | `sunset-port`, `AfterBurner2-Recomp` (MAME), `megarocket` (DOS), Dolphin/PCSX2/melonDS/Azahar | `references/console-static-recomp.md` §8 parity matrix, `verify`/`diverge` emulator adapter presets |
+| **WebAssembly target** | `akmw40`, `psz-decomp`, `alphaville` | `target_platform` enum `web-wasm` (+ `ios-arm64`) |
+| **CPU ISA extension traps** | `GR2port-android` (SSE4a/AVX2/BMI1 AOT trampoline) | failure pattern `cpu-isa-extension-sigill`, `direct-isa-shim` guidance |
+

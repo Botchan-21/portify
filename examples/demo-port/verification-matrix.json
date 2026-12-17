@@ -1,0 +1,82 @@
+{
+  "schema_version": "1.0",
+  "game_id": "demo-action-rpg",
+  "updated_at": "2026-12-17T10:01:49.597Z",
+  "repo_commit": "1dbc07f",
+  "apk_sha256": null,
+  "gates": {
+    "BOOT": {
+      "status": "fail",
+      "reason": "Process missing, crashed, or abnormal exit",
+      "receipt": "gate-verify-adb.json",
+      "updated_at": "2026-12-17T10:01:49.597Z",
+      "repo_commit": "1dbc07f",
+      "apk_sha256": null
+    },
+    "VISUAL": {
+      "status": "not_run",
+      "reason": "Not yet executed",
+      "receipt": null,
+      "updated_at": null,
+      "repo_commit": null,
+      "apk_sha256": null
+    },
+    "INPUT": {
+      "status": "not_run",
+      "reason": "Not yet executed",
+      "receipt": null,
+      "updated_at": null,
+      "repo_commit": null,
+      "apk_sha256": null
+    },
+    "AUDIO": {
+      "status": "not_run",
+      "reason": "Not yet executed",
+      "receipt": null,
+      "updated_at": null,
+      "repo_commit": null,
+      "apk_sha256": null
+    },
+    "VIDEO": {
+      "status": "not_run",
+      "reason": "Not yet executed",
+      "receipt": null,
+      "updated_at": null,
+      "repo_commit": null,
+      "apk_sha256": null
+    },
+    "LIFECYCLE": {
+      "status": "not_run",
+      "reason": "Not yet executed",
+      "receipt": null,
+      "updated_at": null,
+      "repo_commit": null,
+      "apk_sha256": null
+    },
+    "PARITY": {
+      "status": "not_run",
+      "reason": "Not yet executed",
+      "receipt": null,
+      "updated_at": null,
+      "repo_commit": null,
+      "apk_sha256": null
+    },
+    "SOAK": {
+      "status": "not_run",
+      "reason": "Not yet executed",
+      "receipt": null,
+      "updated_at": null,
+      "repo_commit": null,
+      "apk_sha256": null
+    }
+  },
+  "human_signoff": {
+    "approved": false,
+    "reviewer": "",
+    "date": "",
+    "notes": "CLI cannot auto-grant PLAYABLE_OK; human playtest signoff is required.",
+    "repo_commit": "",
+    "apk_sha256": null
+  },
+  "playable_ok": false
+}

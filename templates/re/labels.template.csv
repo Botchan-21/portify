@@ -1,0 +1,2 @@
+addr,size,name,kind,recompiled,verified,notes
+0x00000000,0x40,example_function,function,false,false,replace with real disassembly rows

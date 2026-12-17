@@ -11,13 +11,33 @@
       "type": "string",
       "enum": ["verified-runtime-stack", "manual-layout-switcher"]
     },
+    "display_modes": {
+      "type": "object",
+      "description": "Single-screen collapse (NDS/3DS/Wii U top-screen to 16:9/21:9/32:9) vs dual-screen companion (AYN Thor / foldable secondary widgets).",
+      "properties": {
+        "mode": { "type": "string", "enum": ["single-screen", "dual-screen"] },
+        "dual_to_single_collapse": { "type": "boolean", "description": "Collapse two screens into one top-screen-dominant layout; bottom-screen interaction mapped to hotkey/overlay." },
+        "top_screen_ratio": { "type": "string", "enum": ["16:9", "21:9", "32:9"] },
+        "secondary_screen_widgets": {
+          "type": "array",
+          "description": "AYN Thor / foldable secondary screen companion widgets.",
+          "items": {
+            "type": "string",
+            "enum": ["minimap", "hud", "inventory", "touch_deck", "ewram_companion"]
+          }
+        }
+      }
+    },
     "runtime_rules": {
       "type": "object",
       "properties": {
         "lock_pointer_per_control": { "type": "boolean" },
         "release_all_on_state_change": { "type": "boolean" },
         "auto_hide_on_gamepad": { "type": "boolean" },
-        "min_touch_target_dp": { "type": "number", "minimum": 48 }
+        "min_touch_target_dp": { "type": "number", "minimum": 48 },
+        "widescreen_hud_anchor": { "type": "string", "enum": ["left-edge", "right-edge", "center-4-3", "safe-area"] },
+        "hold_to_aim": { "type": "boolean" },
+        "gyro_toggle_chord": { "type": "string", "description": "Gamepad chord that toggles gyro input (e.g. L3+R3)." }
       }
     },
     "actions": {

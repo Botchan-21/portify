@@ -1,11 +1,11 @@
 {
   "schema_version": "1.0",
-  "portify_version": "1.0.0",
-  "repo_commit": "37c8007",
+  "portify_version": "3.0.0",
+  "repo_commit": "8d551ca",
   "repo_dirty": false,
   "command": "doctor",
   "lane": "static",
-  "timestamp": "2026-12-16T12:58:29.314Z",
+  "timestamp": "2026-12-17T23:15:17.622Z",
   "feasibility": "feasible",
   "result": "PASSED",
   "passed": true,
@@ -15,6 +15,42 @@
     "schema.controls",
     "doctor.vfs-case-collisions"
   ],
+  "feasibility_scores": {
+    "recommended_path": "decomp-reimpl",
+    "ranked_paths": [
+      {
+        "path": "decomp-reimpl",
+        "score": 88,
+        "tier": "recommended"
+      },
+      {
+        "path": "embedded-emulator",
+        "score": 85,
+        "tier": "recommended"
+      },
+      {
+        "path": "static-recomp",
+        "score": 80,
+        "tier": "recommended"
+      },
+      {
+        "path": "engine-rebuild",
+        "score": 78,
+        "tier": "recommended"
+      },
+      {
+        "path": "pivot-delta",
+        "score": 75,
+        "tier": "recommended"
+      },
+      {
+        "path": "engine-runtime-swap",
+        "score": 5,
+        "tier": "blocked"
+      }
+    ],
+    "abi_bridge_advisory": null
+  },
   "matched_patterns": [],
   "checks": [
     {
@@ -38,6 +74,11 @@
       "message": "All control states have verified runtime hooks (hook_verified=true)"
     },
     {
+      "id": "schema.matrix",
+      "status": "pass",
+      "message": "verification-matrix.json valid"
+    },
+    {
       "id": "doctor.code-origin",
       "status": "pass",
       "message": "code_origin 'decompiled' compatible with path 'pivot-delta'"
@@ -59,5 +100,5 @@
     }
   ],
   "artifacts": [],
-  "digest_sha256": "fc06de208dce2e4e3c888e29dbc8859cc02b530ed49d35f740e9891c43d4e405"
+  "digest_sha256": "519d992e7be097ca8a27b4dc51c13b4e6d4f8d9e145df5c06d1bf9d58219fad7"
 }

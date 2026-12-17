@@ -72,3 +72,33 @@ PortifyFallback: addr=0x08F30010 count=420
   - **ARM Mali & Samsung Xclipse:** Never blit directly to the swapchain image (outputs solid black); always present via a Vulkan render pass with pre-rotation and 3-image **FIFO** (avoid `MAILBOX` touch flicker).
   - **Qualcomm Adreno:** Emit one `VkWriteDescriptorSet` per binding (prevents green video cutscenes), promote missing `USCALED`/`SSCALED` vertex attributes to float individually (never CPU-fallback the whole draw), and pad unsupported 3-component attributes to 4 on GPU.
   - **Env-Gated Diagnostics:** Gate verbose diagnostic dumps behind environment variables (e.g., `PORTIFY_DIAG_*`, `VITART_VK_THREAD=0`) and remove temporary logging once the bug is verified fixed.
+
+## 8. Multi-Emulator Reference Parity
+
+Static-recomp parity must be validated against the canonical emulator for each source platform — never a single emulator across all generations. `portify verify --lane parity --ref-emu <id>` selects the adapter preset.
+
+| Source platform | Reference emulator(s) | Parity adapter id |
+| --- | --- | --- |
+| PSP | PPSSPP (headless framedump) | `ppsspp` |
+| Arcade / early hardware (NES/SMS/Genesis/DOS) | MAME (state + picture + sound), DOSBox-X | `mame` / `dosbox` |
+| GameCube / Wii | Dolphin (framedump) | `dolphin` |
+| PS2 | PCSX2 (GS dump) | `pcsx2` |
+| NDS | melonDS | `melonds` |
+| 3DS | Azahar / Citra | `azahar` |
+| Xbox 360 | Xenia | `xenia` |
+| PS3 / PS4 | RPCS3 / orbital | `rpcs3` |
+| Xbox (original) | CXBX-Reloaded | `cxxbx` |
+
+- Always drive the reference emulator with the **exact same input script or save state** as the port.
+- MAME parity (`sunset-port`, `AfterBurner2-Recomp`) requires **frame-by-frame state + picture + sound** diffs, not just a screenshot; DOS parity (`megarocket`) uses DOSBox frame-by-frame.
+- Run `portify verify --lane parity --ref-shot ref.png --port-shot port.png --out-diff diff.png` for 16×9 **block-grid SSIM**, then `portify diverge --ref-dir ref_frames/ --port-dir port_frames/` to find the first divergent checkpoint.
+- Keep the **AI Vision Triage-Only Rule** from §6: vision models flag *"inspect this frame"*, never final pass/fail.
+
+## 9. Recompiler Ecosystem Notes (v3.0)
+
+- **ReXGlue SDK** is the emerging standard for Xbox 360 → Android/PC static recomp (successor pattern to `XenonRecomp`); prefer it for new 360 ports.
+- **`ps3recomp`** composites Cell PPU+SPU → C++ plus RSX → Vulkan/DX12; treat PS3 as `experimental` maturity in `patterns/recomp-ecosystem.json`.
+- **`DolRecomp` / `RecompCore`** formalize the GameCube/Wii AOT path (`.dol` / `.rel` executables) with Dolphin as the parity oracle.
+- **`PortableKit`** (SDL3 + Vulkan) is the modern PSP portable shell; pair with PPSSPP parity and PGO.
+- Never claim "100% recompiled" from an AI assertion — track deterministic coverage via `portify re progress` (`schemas/recomp-progress.schema.json`, `total_functions` / `recompiled_functions` / `verified_functions` / `fallback_functions` / `overlays[]`). A rising `fallback_functions` count between commits is a regression.
+

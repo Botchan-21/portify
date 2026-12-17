@@ -1,0 +1,53 @@
+// Project-scoped portify tasks (zed: open project tasks).
+// ZED_WORKTREE_ROOT = project root opened in Zed; node is on PATH in the login shell.
+[
+  {
+    "label": "portify doctor",
+    "command": "node",
+    "args": ["./bin/portify.mjs", "doctor", "--project", "${ZED_WORKTREE_ROOT}"],
+    "cwd": "${ZED_WORKTREE_ROOT}",
+    "tags": ["portify"]
+  },
+  {
+    "label": "portify verify (headless)",
+    "command": "node",
+    "args": ["./bin/portify.mjs", "verify", "--project", "${ZED_WORKTREE_ROOT}", "--lane", "headless"],
+    "cwd": "${ZED_WORKTREE_ROOT}",
+    "tags": ["portify"]
+  },
+  {
+    "label": "portify re init",
+    "command": "node",
+    "args": ["./bin/portify.mjs", "re", "init", "--project", "${ZED_WORKTREE_ROOT}"],
+    "cwd": "${ZED_WORKTREE_ROOT}",
+    "tags": ["portify"]
+  },
+  {
+    "label": "portify re progress",
+    "command": "node",
+    "args": ["./bin/portify.mjs", "re", "progress", "--project", "${ZED_WORKTREE_ROOT}"],
+    "cwd": "${ZED_WORKTREE_ROOT}",
+    "tags": ["portify"]
+  },
+  {
+    "label": "portify re check",
+    "command": "node",
+    "args": ["./bin/portify.mjs", "re", "check", "--project", "${ZED_WORKTREE_ROOT}"],
+    "cwd": "${ZED_WORKTREE_ROOT}",
+    "tags": ["portify"]
+  },
+  {
+    "label": "portify selftest",
+    "command": "node",
+    "args": ["./bin/portify.mjs", "selftest"],
+    "cwd": "${ZED_WORKTREE_ROOT}",
+    "tags": ["portify"]
+  },
+  {
+    "label": "portify replay-corpus",
+    "command": "node",
+    "args": ["./scripts/replay-corpus.mjs"],
+    "cwd": "${ZED_WORKTREE_ROOT}",
+    "tags": ["portify"]
+  }
+]

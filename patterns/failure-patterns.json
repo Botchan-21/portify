@@ -67,6 +67,61 @@
       "root_cause": "Scripts and archive file tables are encoded in Shift-JIS (CP932) rather than UTF-8.",
       "detection": "doctor --source detects .noa/.csx/.xp3/.nsa signatures and flags Shift-JIS encoding risk.",
       "fix_guidance": "Use code_origin='clean_room_reimpl', decode archive headers with CP932->UTF-8 conversion inside VFS, and keep original copyrighted scripts out of git."
+    },
+    {
+      "id": "arm32-snapdragon8-elite-install-block",
+      "title": "ARM32 APK Rejected on 64-bit-Only SoC (Snapdragon 8 Elite)",
+      "source_platforms": ["android-armv7-legacy", "shield"],
+      "paths": ["engine-runtime-swap", "static-recomp"],
+      "engine_tags": ["Unity Mono", "legacy Android"],
+      "symptom": "32-bit APK fails to install ('INSTALL_FAILED_NO_MATCHING_ABIS' / app not compatible) on modern flagship SoCs.",
+      "root_cause": "Snapdragon 8 Elite and newer flagship SoCs removed hardware ARM32 execution; armeabi-v7a-only APKs cannot run.",
+      "detection": "doctor.apk-abi flags armeabi-v7a-only APK without arm64-v8a; target arm64 + ARM32-only source.",
+      "fix_guidance": "Use static-recomp ARM32→ARM64 revival (recompile game code to 64-bit; ModernCombat3Revived pattern: 28,964/28,968 functions). Keep android-armv7-legacy only for legacy 32-bit devices."
+    },
+    {
+      "id": "lazy-jit-cache-invalidation",
+      "title": "Lazy JIT Persistent Code Cache Corruption After APK / Game Update",
+      "source_platforms": ["windows-x64", "windows-x32"],
+      "paths": ["lazy-jit-hybrid"],
+      "engine_tags": ["x86/x64 lazy JIT"],
+      "symptom": "Crashes or wrong behavior after updating the APK or the game version; stale JIT code cache no longer matches the loaded binary.",
+      "root_cause": "Persistent on-device JIT code cache not keyed to the source binary hash; a version mismatch reuses invalid translated code.",
+      "detection": "Compare JIT cache manifest hash against current game binary SHA-256 on boot; Stub Debt / cache-validation counters.",
+      "fix_guidance": "Key the JIT cache to the game binary SHA-256 + runtime version; invalidate and re-JIT on mismatch; fall back to Self-Build AOT or interpreter for the affected functions."
+    },
+    {
+      "id": "dual-screen-aspect-clipping",
+      "title": "Dual-Screen / Widescreen HUD Clipping & Lost Re-Anchor",
+      "source_platforms": ["3ds", "nds", "wiiu", "switch"],
+      "paths": ["static-recomp", "embedded-emulator"],
+      "engine_tags": ["dual-screen", "widescreen"],
+      "symptom": "HUD elements or the bottom-screen companion widget clip off-screen or fail to re-anchor when collapsing to 16:9/21:9/32:9 or spanning a foldable/AYN Thor.",
+      "root_cause": "HUD drawn at fixed original-aspect coordinates; no widescreen re-anchor and no single-screen collapse mapping for the secondary screen.",
+      "detection": "VISUAL gate parity fails at HUD-heavy checkpoints; controls.json display_modes has no widescreen_hud_anchor / dual_to_single_collapse.",
+      "fix_guidance": "Set controls.json display_modes (single-screen collapse + top_screen_ratio, or dual-screen secondary_screen_widgets) and runtime_rules.widescreen_hud_anchor; re-anchor HUD to safe-area and map bottom-screen interaction to a hotkey/PiP overlay."
+    },
+    {
+      "id": "zero-copy-obb-fuse-stall",
+      "title": "Zero-Copy OBB / ISO Direct Streaming I/O Stall on FUSE Storage",
+      "source_platforms": ["ps3", "ps4", "xbox360"],
+      "paths": ["static-recomp", "embedded-emulator"],
+      "engine_tags": ["large container"],
+      "symptom": "Multi-second boot freezes and stutter when streaming a 4 GB+ OBB/ISO container directly from /sdcard or scoped storage.",
+      "root_cause": "Reading thousands of small offsets or a huge container through the Android FUSE layer (scoped storage) is far slower than app-internal storage.",
+      "detection": "doctor / boot 10s-hang watchdog fires on first container open; FUSE mount path in storage volume.",
+      "fix_guidance": "Use packaging.zero_copy_container 'obb'/'iso-direct' from app-internal storage (filesDir), build a single binary index/pack asynchronously, or use 'saf-stream' with a bounded read-ahead buffer instead of random FUSE reads."
+    },
+    {
+      "id": "cpu-isa-extension-sigill",
+      "title": "SIGILL from Missing CPU ISA Extension (SSE4a / AVX2 / BMI1 / ARMv8.x)",
+      "source_platforms": ["ps4", "xbox360", "windows-x64", "switch"],
+      "paths": ["direct-isa-shim", "lazy-jit-hybrid", "static-recomp"],
+      "engine_tags": ["same-ISA", "x86-64", "ARM64"],
+      "symptom": "Immediate SIGILL / illegal instruction crash when running same-ISA code that uses extensions absent on the host CPU.",
+      "root_cause": "Source binary uses ISA extensions (SSE4a/AVX2/BMI1 on x86; ARMv8.x features) the host CPU/driver does not expose.",
+      "detection": "Same-ISA shim runs but hits SIGILL on hot paths; host CPUID / HWCAP feature probe vs binary feature usage.",
+      "fix_guidance": "Provide an AOT trampoline / emulation stub for the missing instructions (GR2port pattern), or fall back to a lazy-JIT path that translates only the unsupported instructions."
     }
   ]
 }
