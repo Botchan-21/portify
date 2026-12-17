@@ -1,0 +1,200 @@
+/** `portify init` */
+import fs from "node:fs";
+import path from "node:path";
+import { VALID_PATHS, VALID_TARGETS, VALID_PACKAGING_MODES } from "../lib/schema.mjs";
+import { generateRecipeGame } from "../lib/recipe.mjs";
+import { PORTIFY_ROOT, VERSION, SHELL_TEMPLATE_MAP, getGitInfo, copyDirRecursive } from "./_shared.mjs";
+
+export function cmdInit(args) {
+  const dir = path.resolve(args.dir || "./ports/new-port");
+  const id = args.id || path.basename(dir);
+  const from = args.from || "ps2";
+  const to = args.to || "android-arm64";
+  if (!VALID_TARGETS.includes(to)) {
+    console.error(`Unknown --to target '${to}'. Valid targets: ${VALID_TARGETS.join(", ")}`);
+    process.exit(2);
+  }
+  const selectedPath = args.path ? String(args.path) : "decomp-reimpl";
+  if (!VALID_PATHS.includes(selectedPath)) {
+    console.error(`Unknown --path '${selectedPath}'. Valid paths: ${VALID_PATHS.join(", ")}`);
+    process.exit(2);
+  }
+  const mode = args.mode ? String(args.mode) : "decoupled-shell";
+  if (!VALID_PACKAGING_MODES.includes(mode)) {
+    console.error(`Unknown --mode '${mode}'. Valid modes: ${VALID_PACKAGING_MODES.join(", ")}`);
+    process.exit(2);
+  }
+  const templateKey = args.template ? String(args.template).toLowerCase() : null;
+  if (templateKey && !SHELL_TEMPLATE_MAP[templateKey]) {
+    console.error(`Unknown --template '${templateKey}'. Supported: ${Object.keys(SHELL_TEMPLATE_MAP).join(", ")}`);
+    process.exit(2);
+  }
+
+  fs.mkdirSync(path.join(dir, "receipts"), { recursive: true });
+  const isAndroid = to === "android-arm64" || to === "android-armv7-legacy";
+
+  const plan = {
+    schema_version: "1.0",
+    game_id: id,
+    game_title: id,
+    source_platform: from,
+    target_platform: to,
+    selected_path: selectedPath,
+    alternative_paths: VALID_PATHS.filter((p) => p !== selectedPath).map((p) => ({
+      path: p,
+      feasibility: p === "embedded-emulator" ? "viable" : "experimental",
+      effort: "medium",
+      summary: `Alternative ${p} pathway (audit required before switching).`,
+      blockers: [],
+      steps: [],
+    })),
+    packaging: {
+      mode,
+      distribution:
+        to === "android-arm64"
+          ? "android-sideload-apk-arm64"
+          : to === "android-armv7-legacy"
+          ? "android-sideload-apk-armv7-legacy"
+          : "pc-portable",
+      package_name: `id.portify.${id.replace(/[^a-z0-9]/gi, "").toLowerCase() || "game"}`,
+      app_name: id,
+      icon_source: "Extract original game icon from game executable/assets at build time",
+      shell_dir: templateKey ? "shell" : ".",
+      ...(isAndroid ? { min_sdk: to === "android-armv7-legacy" ? 21 : 26, target_sdk: to === "android-armv7-legacy" ? 28 : 35 } : {}),
+      page_size_16kb: to === "android-arm64",
+      offline_by_design: true,
+      cooker_location: mode === "decoupled-shell" ? "pc-companion-pack" : "pc-build-time",
+    },
+    graphics: {
+      backend: to === "macos-arm64" ? "metal" : "vulkan",
+      texture_target: isAndroid ? "ktx2-uastc" : "bcn",
+      shader_pipeline: "source -> glslang/DXC -> SPIR-V -> Vulkan",
+      pipeline_cache: true,
+    },
+    pal_vfs: {
+      pal_base:
+        templateKey === "rpgmv"
+          ? "capacitor"
+          : templateKey === "godot4" || templateKey === "godot3"
+          ? "godot"
+          : templateKey === "mkxpz"
+          ? "mkxp-z"
+          : templateKey === "gamemaker"
+          ? "gmloader-next"
+          : templateKey === "fna"
+          ? "fna"
+          : templateKey === "love2d"
+          ? "love2d"
+          : templateKey === "renpy"
+          ? "renpy"
+          : "sdl3",
+      case_insensitive_vfs: true,
+      atomic_saves: true,
+      thermal_scaling: isAndroid,
+    },
+    milestones: [
+      { id: "M0", title: "Doctor & PC Baseline Build", gate: "portify doctor feasible + PC build passes", status: "pending" },
+      { id: "M1", title: "PAL & VFS Boot", gate: "Main menu boots on target platform", status: "pending" },
+      { id: "M2", title: "Renderer & Shaders", gate: "One level renders cleanly across target GPUs", status: "pending" },
+      { id: "M3", title: "Lifecycle, Saves & Cooker", gate: "8-point torture tests + reproducible import SHA-256", status: "pending" },
+      { id: "M4", title: "Verified Controls & Pivot", gate: "Game completable via controls + port-profile.json extracted", status: "pending" },
+    ],
+  };
+
+  const git = getGitInfo(dir);
+  const profile = {
+    schema_version: "1.0",
+    game: { id, title: id, code_origin: "source", license: "UNKNOWN" },
+    baseline: { repo_commit: git.commit, toolchain: { ndk: "r28", sdl: "3" } },
+    ports: [{ from, to, path: selectedPath, status: "in_progress", recorded_at: new Date().toISOString().slice(0, 10) }],
+    layers: [
+      { name: "game_logic", portability: "unknown", evidence: [] },
+      { name: "renderer", api: "unknown", portability: "unknown", evidence: [] },
+      { name: "window_input", portability: "platform_specific", evidence: [] },
+      { name: "audio", portability: "unknown", evidence: [] },
+      { name: "vfs_saves", portability: "adapt", evidence: [] },
+    ],
+    assumptions: [{ claim: "little_endian", verified: false }],
+    dependencies: [],
+    patches: [],
+    assets: { manifest: "assets.manifest.json", profiles: [] },
+  };
+
+  const controls = {
+    schema_version: "1.0",
+    hook_policy: "verified-runtime-stack",
+    runtime_rules: {
+      lock_pointer_per_control: true,
+      release_all_on_state_change: true,
+      auto_hide_on_gamepad: true,
+      min_touch_target_dp: 48,
+    },
+    actions: ["move", "confirm", "cancel", "menu"],
+    desktop_bindings: {
+      move: { keyboard: ["W", "A", "S", "D"], gamepad: "left_stick" },
+      confirm: { keyboard: ["Space", "Enter"], gamepad: "south" },
+      cancel: { keyboard: ["Escape", "Backspace"], gamepad: "east" },
+      menu: { keyboard: ["Tab"], gamepad: "start" },
+    },
+    states: {
+      gameplay: {
+        hook_verified: false,
+        hook_symbol: "TBD_verify_via_portify_trace",
+        canvas_touch_enabled: false,
+        controls: [
+          { id: "stick_move", label: "Move", type: "stick", action: "move", anchor: "bottom-left", x: 96, y: 96, size: 128 },
+          { id: "btn_confirm", label: "A", type: "button", action: "confirm", anchor: "bottom-right", x: 84, y: 80, size: 68 },
+          { id: "btn_cancel", label: "B", type: "button", action: "cancel", anchor: "bottom-right", x: 168, y: 112, size: 60 },
+          { id: "btn_menu", label: "Menu", type: "button", action: "menu", anchor: "top-right", x: 48, y: 36, size: 52 },
+        ],
+      },
+      menu: {
+        hook_verified: false,
+        hook_symbol: "TBD_verify_via_portify_trace",
+        canvas_touch_enabled: true,
+        controls: [
+          { id: "direct_ui", label: "Direct Touch", type: "direct-touch", action: "confirm", anchor: "full-screen" },
+          { id: "btn_back", label: "Back", type: "button", action: "cancel", anchor: "top-left", x: 48, y: 36, size: 52 },
+        ],
+      },
+    },
+  };
+
+  fs.writeFileSync(path.join(dir, "port-plan.json"), JSON.stringify(plan, null, 2) + "\n");
+  fs.writeFileSync(path.join(dir, "port-profile.json"), JSON.stringify(profile, null, 2) + "\n");
+  fs.writeFileSync(path.join(dir, "controls.json"), JSON.stringify(controls, null, 2) + "\n");
+  const recipe = generateRecipeGame({ plan, profile, portifyVersion: VERSION });
+  fs.writeFileSync(path.join(dir, "recipegame.json"), JSON.stringify(recipe, null, 2) + "\n");
+
+  for (const [tpl, dest] of [
+    ["HANDOFF.template.md", "HANDOFF.md"],
+    ["MEMORY.template.md", "MEMORY.md"],
+  ]) {
+    const src = path.join(PORTIFY_ROOT, "templates", tpl);
+    if (fs.existsSync(src) && !fs.existsSync(path.join(dir, dest))) {
+      fs.copyFileSync(src, path.join(dir, dest));
+    }
+  }
+
+  // Copy drop-in native C/C++ instrumentation SDK header for native/recomp/decomp paths
+  if (["static-recomp", "decomp-reimpl", "engine-rebuild"].includes(selectedPath)) {
+    const palHdr = path.join(PORTIFY_ROOT, "templates", "sdk", "portify_pal.h");
+    if (fs.existsSync(palHdr)) {
+      const includeDir = path.join(dir, "include");
+      fs.mkdirSync(includeDir, { recursive: true });
+      const destHdr = path.join(includeDir, "portify_pal.h");
+      if (!fs.existsSync(destHdr)) fs.copyFileSync(palHdr, destHdr);
+    }
+  }
+
+  if (templateKey) {
+    const tplFolder = SHELL_TEMPLATE_MAP[templateKey];
+    const tplSrc = path.join(PORTIFY_ROOT, "templates", "shells", tplFolder);
+    if (fs.existsSync(tplSrc)) {
+      copyDirRecursive(tplSrc, path.join(dir, "shell"));
+      console.log(`[portify init] Copied starter shell template '${tplFolder}' -> ${path.join(dir, "shell")}`);
+    }
+  }
+
+  console.log(`[portify init] Initialized porting workspace at ${dir}`);
+}

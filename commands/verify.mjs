@@ -1,0 +1,874 @@
+/** `portify verify` */
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { execFileSync, spawnSync } from "node:child_process";
+import { readJsonSafe, validateProjectContracts } from "../lib/schema.mjs";
+import { listZipEntries, extractZipEntries, inspectElfFile, inspectNativeBinary, auditElfDependencyClosure } from "../lib/archive-elf.mjs";
+import { sleepMs, selectAdbSerial, findPackageProcesses, inspectExitInfo, inspectCrashBuffer, runAdbLifecycleTorture } from "../lib/adb.mjs";
+import { decodePng, frameStats, classifyFrame, blockGridParity } from "../lib/visual.mjs";
+import { updateMatrix, parseHealthLog, evaluateHealthSamples, parseStubDebt } from "../lib/matrix.mjs";
+import { walkFiles, detectCommercialBinaryMagic } from "../lib/probes.mjs";
+import { auditLinuxArm64PortMasterShell, detectSteamEmulatorArtifacts } from "../lib/tooling.mjs";
+import {
+  PORTIFY_ROOT, EXEC_MAX_BUFFER, VALID_LANES, GENERIC_APP_NAMES,
+  COMMERCIAL_ASSET_REGEX, GENERIC_BINARY_EXT_REGEX, CLEAN_SHELL_IGNORED_DIRS,
+  overall, exitCodeForResult, sha256File, getGitInfo, resolveTool, writeReceipt, printSummary,
+} from "./_shared.mjs";
+
+function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, apkSha, gitCommit }) {
+  const isAvd = lane === "avd";
+  required.push("verify.adb-device", "verify.adb-package", "verify.adb-alive", "verify.adb-crash-buffer", "verify.adb-exit-info");
+  if (isAvd && plan?.packaging?.page_size_16kb !== false) {
+    required.push("verify.avd-16kb-page");
+  }
+  let deviceSerial = null;
+  let tortureResults = undefined;
+
+  const adbBin = resolveTool("adb");
+  if (!adbBin) {
+    checks.push({ id: "verify.adb-device", status: "fail", message: "adb not found in PATH or Android SDK platform-tools" });
+    return { deviceSerial, tortureResults };
+  }
+
+  try {
+    const devSel = selectAdbSerial(adbBin, args.serial, isAvd);
+    if (!devSel.ok) {
+      checks.push({
+        id: "verify.adb-device",
+        status: isAvd && !args.serial ? "skip" : "fail",
+        message: devSel.error,
+      });
+      return { deviceSerial, tortureResults };
+    }
+
+    deviceSerial = devSel.serial;
+    const pageSizeStr = execFileSync(adbBin, ["-s", deviceSerial, "shell", "getconf", "PAGE_SIZE"], {
+      maxBuffer: EXEC_MAX_BUFFER,
+    })
+      .toString()
+      .trim();
+    const pageSize = Number(pageSizeStr) || 0;
+    const note = devSel.note ? ` (${devSel.note})` : "";
+    checks.push({
+      id: "verify.adb-device",
+      status: "pass",
+      message: `Connected ${isAvd ? "AVD" : "device"} ${deviceSerial}, PAGE_SIZE=${pageSizeStr}${note}`,
+    });
+
+    if (isAvd && plan?.packaging?.page_size_16kb !== false) {
+      checks.push({
+        id: "verify.avd-16kb-page",
+        status: pageSize >= 16384 ? "pass" : "warn",
+        message:
+          pageSize >= 16384
+            ? `AVD kernel confirmed running 16 KB page size (PAGE_SIZE=${pageSize})`
+            : `AVD is running ${pageSize || pageSizeStr}-byte pages; boot an Android 15+ 16 KB system image to prove 16 KB runtime safety`,
+        ...(pageSize < 16384 ? { repair_hint: "Select an Android 15/16/17 google_apis_ps16k arm64-v8a AVD image." } : {}),
+      });
+    }
+
+    const pkg = args.package || plan?.packaging?.package_name;
+    if (!pkg) {
+      checks.push({ id: "verify.adb-package", status: "fail", message: "Missing --package <pkg> and packaging.package_name in port-plan.json" });
+      return { deviceSerial, tortureResults };
+    }
+
+    const pmOut = execFileSync(adbBin, ["-s", deviceSerial, "shell", "pm", "path", pkg], {
+      stdio: ["ignore", "pipe", "pipe"],
+      maxBuffer: EXEC_MAX_BUFFER,
+    })
+      .toString()
+      .trim();
+    if (!pmOut.includes("package:")) {
+      checks.push({ id: "verify.adb-package", status: "fail", message: `Package '${pkg}' is not installed on ${deviceSerial}` });
+      return { deviceSerial, tortureResults };
+    }
+    checks.push({ id: "verify.adb-package", status: "pass", message: `Package '${pkg}' installed (${pmOut.split(/\r?\n/)[0]})` });
+
+    const waitSec = args.wait !== undefined ? Number(args.wait) : 3;
+    let launchTimestampMs = 0;
+    try {
+      execFileSync(adbBin, ["-s", deviceSerial, "logcat", "-c"], { stdio: "ignore" });
+    } catch {}
+
+    if (args.launch) {
+      try {
+        const devSec = Number(
+          execFileSync(adbBin, ["-s", deviceSerial, "shell", "date", "+%s"], { stdio: ["ignore", "pipe", "ignore"] })
+            .toString()
+            .trim()
+        );
+        launchTimestampMs = Number.isFinite(devSec) && devSec > 1e9 ? devSec * 1000 - 2000 : Date.now() - 2000;
+      } catch {
+        launchTimestampMs = Date.now() - 2000;
+      }
+      try {
+        execFileSync(adbBin, ["-s", deviceSerial, "shell", "am", "force-stop", pkg], { stdio: "ignore" });
+      } catch {}
+      try {
+        execFileSync(
+          adbBin,
+          ["-s", deviceSerial, "shell", "monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1"],
+          { stdio: "ignore" }
+        );
+        checks.push({ id: "verify.adb-launch", status: "pass", message: `Force-stopped and launched '${pkg}'` });
+      } catch (e) {
+        checks.push({ id: "verify.adb-launch", status: "fail", message: `Launch command failed for '${pkg}': ${e.message}` });
+      }
+      sleepMs(Math.max(0, waitSec) * 1000);
+    }
+
+    // Multi-process discovery (`<pkg>` AND `<pkg>:godot`, `<pkg>:unity`, etc.)
+    const procs = findPackageProcesses(adbBin, deviceSerial, pkg);
+    if (procs.length === 0) {
+      checks.push({
+        id: "verify.adb-alive",
+        status: "fail",
+        message: `No running process found for '${pkg}' (checked base package & '${pkg}:*' subprocesses)`,
+      });
+    } else {
+      checks.push({
+        id: "verify.adb-alive",
+        status: "pass",
+        message: `Process(es) alive: ${procs.map((p) => `${p.name} (PID=${p.pid})`).join(", ")}`,
+      });
+    }
+
+    // Multi-line crash buffer inspection
+    try {
+      const crashOut = execFileSync(adbBin, ["-s", deviceSerial, "logcat", "-b", "crash", "-d"], {
+        stdio: ["ignore", "pipe", "ignore"],
+        maxBuffer: EXEC_MAX_BUFFER,
+      }).toString();
+      const hits = inspectCrashBuffer(crashOut, pkg);
+      checks.push({
+        id: "verify.adb-crash-buffer",
+        status: hits.length ? "fail" : "pass",
+        message: hits.length
+          ? `Detected ${hits.length} crash block(s) for '${pkg}' in logcat crash buffer: ${hits[0]}`
+          : `Zero crash blocks for '${pkg}' in logcat -b crash`,
+      });
+    } catch {
+      checks.push({ id: "verify.adb-crash-buffer", status: "skip", message: "Could not read logcat -b crash buffer" });
+    }
+
+    // Android 11+ exit-info inspection
+    try {
+      const exitOut = execFileSync(adbBin, ["-s", deviceSerial, "shell", "dumpsys", "activity", "exit-info", pkg], {
+        stdio: ["ignore", "pipe", "ignore"],
+        maxBuffer: EXEC_MAX_BUFFER,
+      }).toString();
+      const badExits = inspectExitInfo(exitOut, launchTimestampMs);
+      checks.push({
+        id: "verify.adb-exit-info",
+        status: badExits.length ? "fail" : "pass",
+        message: badExits.length
+          ? `dumpsys activity exit-info reported ${badExits.length} abnormal exit(s) for '${pkg}': ${badExits[0]}`
+          : `dumpsys activity exit-info clean for '${pkg}'`,
+      });
+    } catch {
+      checks.push({ id: "verify.adb-exit-info", status: "skip", message: "Could not query dumpsys activity exit-info" });
+    }
+
+    // Aggregate memory across main process & subprocesses (e.g. `:godot`)
+    try {
+      let totalPssKb = 0;
+      const targets = procs.length > 0 ? procs.map((p) => p.name) : [pkg];
+      for (const procName of targets) {
+        const memOut = execFileSync(adbBin, ["-s", deviceSerial, "shell", "dumpsys", "meminfo", procName], {
+          stdio: ["ignore", "pipe", "ignore"],
+          maxBuffer: EXEC_MAX_BUFFER,
+        }).toString();
+        const pssM = memOut.match(/TOTAL\s+PSS:\s*(\d+)/i) || memOut.match(/TOTAL\s+(\d+)/);
+        if (pssM) totalPssKb += Number(pssM[1]);
+      }
+      checks.push({
+        id: "verify.adb-meminfo",
+        status: "pass",
+        message: totalPssKb > 0 ? `dumpsys meminfo '${pkg}': TOTAL PSS = ${totalPssKb} KB` : `dumpsys meminfo '${pkg}': resident PSS unavailable`,
+      });
+    } catch {
+      checks.push({ id: "verify.adb-meminfo", status: "skip", message: "Could not query dumpsys meminfo" });
+    }
+
+    // PortifyHealth heartbeat & Stub Debt Ledger (supports both native tags AND WebView `chromium` console!)
+    let healthRaw = "";
+    if (args["health-log"]) {
+      const hlPath = path.resolve(args["health-log"]);
+      if (fs.existsSync(hlPath)) healthRaw = fs.readFileSync(hlPath, "utf8");
+    } else {
+      try {
+        healthRaw = execFileSync(
+          adbBin,
+          ["-s", deviceSerial, "logcat", "-d", "-s", "PortifyHealth", "PortifyStub", "PortifyFallback", "chromium"],
+          { stdio: ["ignore", "pipe", "ignore"], maxBuffer: EXEC_MAX_BUFFER }
+        ).toString();
+      } catch {}
+    }
+
+    const matrixUpdates = {};
+    const bootOk =
+      checks.some((c) => c.id === "verify.adb-alive" && c.status === "pass") &&
+      checks.some((c) => c.id === "verify.adb-crash-buffer" && c.status === "pass") &&
+      checks.some((c) => c.id === "verify.adb-exit-info" && c.status === "pass");
+    matrixUpdates.BOOT = {
+      status: bootOk ? "pass" : "fail",
+      reason: bootOk ? "Process alive, zero crashes, clean exit-info" : "Process missing, crashed, or abnormal exit",
+      receipt: `gate-verify-${lane}.json`,
+    };
+
+    const samples = parseHealthLog(healthRaw);
+    if (samples.length > 0 || args["health-log"] || args["require-health"]) {
+      required.push("health.heartbeat");
+      const expectsAudio = !args["no-audio"];
+      const expectsVideo = Boolean(args["expects-video"]);
+      if (expectsAudio) required.push("health.audio");
+      if (expectsVideo) required.push("health.video");
+      const hEval = evaluateHealthSamples(samples, { expectsAudio, expectsVideo });
+      checks.push(...hEval.checks);
+      Object.assign(matrixUpdates, hEval.gateUpdates);
+    }
+
+    const stubDebt = parseStubDebt(healthRaw);
+    if (stubDebt.total_stub_calls > 0 || stubDebt.total_fallback_calls > 0) {
+      checks.push({
+        id: "verify.stub-debt",
+        status: "warn",
+        message: `Stub Debt Ledger: ${stubDebt.unique_stubs} stub(s) (${stubDebt.total_stub_calls} calls), ${stubDebt.unique_fallbacks} interpreter fallback(s) (${stubDebt.total_fallback_calls} calls)`,
+      });
+    }
+
+    // Optional Automated Lifecycle Torture Suite (`--torture`)
+    if (args.torture && bootOk) {
+      required.push("verify.adb-torture-lifecycle");
+      const tRes = runAdbLifecycleTorture(adbBin, deviceSerial, pkg, {
+        lockCycles: args["lock-cycles"] ?? 3,
+      });
+      checks.push(...tRes.checks);
+      tortureResults = { passed: tRes.passed, lock_cycles: tRes.lock_cycles };
+      matrixUpdates.LIFECYCLE = {
+        status: tRes.passed ? "pass" : "fail",
+        reason: tRes.checks[0]?.message || "",
+        receipt: `gate-verify-${lane}.json`,
+      };
+    }
+
+    if (args.shot || args.capture) {
+      required.push("verify.visual-sanity");
+      try {
+        const pngBuf = args.shot
+          ? fs.readFileSync(path.resolve(args.shot))
+          : execFileSync(adbBin, ["-s", deviceSerial, "exec-out", "screencap", "-p"], {
+              maxBuffer: 64 * 1024 * 1024,
+            });
+        const img = decodePng(pngBuf);
+        const stats = frameStats(img);
+        const cls = classifyFrame(stats, {
+          id: args.checkpoint || `${lane}-capture`,
+          expects_motion: Boolean(args["expects-motion"]),
+        });
+        const vStatus = cls.outcome === "pass" ? "pass" : cls.outcome === "review" ? "warn" : "fail";
+        checks.push({ id: "verify.visual-sanity", status: vStatus, message: cls.reason });
+        matrixUpdates.VISUAL = {
+          status: cls.outcome === "pass" ? "pass" : cls.outcome === "fail" ? "fail" : "not_run",
+          reason: cls.reason,
+          receipt: `gate-verify-${lane}.json`,
+        };
+      } catch (e) {
+        checks.push({ id: "verify.visual-sanity", status: "fail", message: `Visual sanity check failed: ${e.message}` });
+        matrixUpdates.VISUAL = { status: "fail", reason: e.message, receipt: `gate-verify-${lane}.json` };
+      }
+    }
+
+    updateMatrix(projectDir, plan?.game_id || "unknown", matrixUpdates, { repoCommit: gitCommit, apkSha256: apkSha });
+  } catch (err) {
+    checks.push({ id: "verify.adb-device", status: "fail", message: err.message });
+  }
+
+  return { deviceSerial, tortureResults };
+}
+
+function runPcLane({ args, projectDir, plan, checks, required, gitCommit }) {
+  required.push("verify.pc-binary");
+  const binPath = args.bin ? path.resolve(args.bin) : null;
+  if (!binPath || !fs.existsSync(binPath)) {
+    checks.push({
+      id: "verify.pc-binary",
+      status: "skip",
+      message: "Pass --bin <path/to/executable> (and optional --launch / --health-log / --shot) to run native PC verification (returns INCOMPLETE without binary)",
+    });
+    return;
+  }
+
+  const info = inspectNativeBinary(binPath);
+  const expectedTarget = plan?.target_platform || "";
+  let archOk = info.format !== "unknown";
+  let mismatchReason = "";
+  if (expectedTarget === "windows-x64" && (info.format !== "pe" || info.arch !== "x64")) {
+    archOk = false;
+    mismatchReason = `expected Windows PE x64, found ${info.format}/${info.arch}`;
+  } else if (expectedTarget === "linux-x64" && (!info.format.startsWith("elf") || info.arch !== "x64")) {
+    archOk = false;
+    mismatchReason = `expected Linux ELF x64, found ${info.format}/${info.arch}`;
+  } else if (expectedTarget === "linux-arm64" && (!info.format.startsWith("elf") || info.arch !== "arm64")) {
+    archOk = false;
+    mismatchReason = `expected Linux ELF arm64, found ${info.format}/${info.arch}`;
+  } else if (expectedTarget === "macos-arm64" && (!info.format.startsWith("macho") || (info.arch !== "arm64" && info.arch !== "universal"))) {
+    archOk = false;
+    mismatchReason = `expected macOS Mach-O arm64/universal, found ${info.format}/${info.arch}`;
+  }
+
+  checks.push({
+    id: "verify.pc-binary",
+    status: archOk ? "pass" : "fail",
+    message: archOk
+      ? `Verified native PC binary '${path.basename(binPath)}' (${info.format}, arch=${info.arch})`
+      : `PC binary '${path.basename(binPath)}' failed architecture check (${mismatchReason || "unrecognized executable header"})`,
+  });
+
+  let combinedLog = "";
+  const matrixUpdates = {};
+
+  if (args.launch) {
+    required.push("verify.pc-smoke-run");
+    const waitMs = Math.max(250, Number(args.wait ?? 2) * 1000);
+    const binArgs = args["bin-args"] ? String(args["bin-args"]).split(/\s+/).filter(Boolean) : [];
+    const runRes = spawnSync(binPath, binArgs, {
+      encoding: "utf8",
+      timeout: waitMs,
+      killSignal: "SIGTERM",
+      maxBuffer: EXEC_MAX_BUFFER,
+    });
+    // Game loop staying alive until SIGTERM timeout OR clean exit 0 counts as alive; crash signal / non-zero exit fails!
+    const timedOutAlive = Boolean(runRes.error && runRes.error.code === "ETIMEDOUT");
+    const cleanExit = runRes.status === 0 && !runRes.signal;
+    const crashed = !timedOutAlive && !cleanExit;
+    combinedLog += `${runRes.stdout || ""}\n${runRes.stderr || ""}\n`;
+
+    checks.push({
+      id: "verify.pc-smoke-run",
+      status: crashed ? "fail" : "pass",
+      message: crashed
+        ? `PC binary exited abnormally (status=${runRes.status}, signal=${runRes.signal || "none"}${runRes.error ? `, err=${runRes.error.message}` : ""})`
+        : timedOutAlive
+        ? `PC game loop stayed alive cleanly for ${waitMs}ms smoke window before clean teardown`
+        : `PC binary completed smoke run cleanly (exit=0)`,
+    });
+    matrixUpdates.BOOT = {
+      status: crashed ? "fail" : "pass",
+      reason: crashed ? "PC smoke launch crashed" : "PC binary smoke launch alive & clean",
+      receipt: "gate-verify-pc.json",
+    };
+  }
+
+  if (args["health-log"] && fs.existsSync(path.resolve(args["health-log"]))) {
+    combinedLog += "\n" + fs.readFileSync(path.resolve(args["health-log"]), "utf8");
+  }
+
+  const samples = parseHealthLog(combinedLog);
+  if (samples.length > 0 || args["health-log"] || args["require-health"]) {
+    required.push("health.heartbeat");
+    const expectsAudio = !args["no-audio"];
+    const expectsVideo = Boolean(args["expects-video"]);
+    if (expectsAudio) required.push("health.audio");
+    if (expectsVideo) required.push("health.video");
+    const hEval = evaluateHealthSamples(samples, { expectsAudio, expectsVideo });
+    checks.push(...hEval.checks);
+    Object.assign(matrixUpdates, hEval.gateUpdates);
+  }
+
+  if (args.shot && fs.existsSync(path.resolve(args.shot))) {
+    required.push("verify.visual-sanity");
+    const img = decodePng(fs.readFileSync(path.resolve(args.shot)));
+    const cls = classifyFrame(frameStats(img), { id: args.checkpoint || "pc-shot", expects_motion: Boolean(args["expects-motion"]) });
+    checks.push({
+      id: "verify.visual-sanity",
+      status: cls.outcome === "pass" ? "pass" : cls.outcome === "review" ? "warn" : "fail",
+      message: cls.reason,
+    });
+    matrixUpdates.VISUAL = {
+      status: cls.outcome === "pass" ? "pass" : cls.outcome === "fail" ? "fail" : "not_run",
+      reason: cls.reason,
+      receipt: "gate-verify-pc.json",
+    };
+  }
+
+  if (Object.keys(matrixUpdates).length > 0) {
+    updateMatrix(projectDir, plan?.game_id || "unknown", matrixUpdates, { repoCommit: gitCommit });
+  }
+}
+
+export function cmdVerify(args) {
+  const projectDir = path.resolve(args.project || ".");
+  const lane = args.lane || "headless";
+  if (!VALID_LANES.includes(lane)) {
+    console.error(`Unknown verification lane '${lane}'. Valid lanes: ${VALID_LANES.join(", ")}`);
+    process.exit(2);
+  }
+
+  const { checks, plan } = validateProjectContracts(PORTIFY_ROOT, projectDir);
+  const required = ["schema.port-plan", "schema.port-profile", "schema.controls"];
+  if (args["require-verified-hooks"]) {
+    required.push("controls.hook-verification");
+  }
+  const apkPath = args.apk ? path.resolve(args.apk) : null;
+  const apkSha = apkPath && fs.existsSync(apkPath) ? sha256File(apkPath) : null;
+  const gitInfo = getGitInfo(projectDir);
+  let deviceSerial = null;
+  let tortureResults = undefined;
+
+  if (lane === "headless") {
+    const isAndroidTarget = plan && (plan.target_platform === "android-arm64" || plan.target_platform === "android-armv7-legacy");
+    const isLegacy32 = plan && plan.target_platform === "android-armv7-legacy";
+    const minSdk = plan?.packaging?.min_sdk ?? 26;
+
+    // 1. Original APK branding check
+    if (isAndroidTarget) {
+      required.push("verify.apk-branding");
+      const appName = (plan.packaging?.app_name || "").trim();
+      const iconSource = (plan.packaging?.icon_source || "").trim();
+      if (!appName || GENERIC_APP_NAMES.has(appName.toLowerCase())) {
+        checks.push({
+          id: "verify.apk-branding",
+          status: "fail",
+          message: `packaging.app_name ('${appName || "missing"}') must be the original game title, not a generic placeholder`,
+        });
+      } else if (!iconSource) {
+        checks.push({
+          id: "verify.apk-branding",
+          status: "warn",
+          message: `packaging.app_name='${appName}' set, but packaging.icon_source is missing (APK must use original game icon)`,
+        });
+      } else {
+        checks.push({
+          id: "verify.apk-branding",
+          status: "pass",
+          message: `Original APK branding configured: app_name='${appName}', icon_source='${iconSource}'`,
+        });
+      }
+    }
+
+    if (isLegacy32) {
+      checks.push({
+        id: "verify.legacy-armv7-relaxation",
+        status: "warn",
+        message: "Target is android-armv7-legacy (32-bit, 4 KB page size). Incompatible with 64-bit-only and 16 KB-only devices.",
+      });
+    }
+
+    // 2. Strict clean-shell commercial asset check
+    let apkEntries = null;
+    if (apkPath && fs.existsSync(apkPath)) {
+      try {
+        apkEntries = listZipEntries(apkPath);
+      } catch (err) {
+        checks.push({ id: "verify.apk-zip-parse", status: "fail", message: `Invalid APK/ZIP structure: ${err.message}` });
+      }
+    }
+
+    if (plan && plan.packaging && plan.packaging.mode === "decoupled-shell") {
+      required.push("verify.clean-shell-assets");
+      const shellDir = args["shell-dir"]
+        ? path.resolve(args["shell-dir"])
+        : plan.packaging.shell_dir
+        ? path.resolve(projectDir, plan.packaging.shell_dir)
+        : projectDir;
+
+      if (!fs.existsSync(shellDir) || !fs.statSync(shellDir).isDirectory()) {
+        checks.push({
+          id: "verify.clean-shell-assets",
+          status: "fail",
+          message: `Shell directory does not exist: ${shellDir}`,
+          repair_hint: "Check --shell-dir or port-plan.json -> packaging.shell_dir for typos.",
+        });
+      } else {
+        const files = walkFiles(shellDir, Infinity, 0, [], CLEAN_SHELL_IGNORED_DIRS);
+        const forbidden = [];
+        for (const f of files) {
+          const rel = path.relative(shellDir, f).replace(/\\/g, "/");
+          if (COMMERCIAL_ASSET_REGEX.test(f)) {
+            forbidden.push(rel);
+          } else if (GENERIC_BINARY_EXT_REGEX.test(f)) {
+            const magic = detectCommercialBinaryMagic(f);
+            if (magic) forbidden.push(`${rel} [${magic}]`);
+          }
+        }
+        checks.push({
+          id: "verify.clean-shell-assets",
+          status: forbidden.length ? "fail" : "pass",
+          message: forbidden.length
+            ? `Commercial/binary game files found in shell dir (${shellDir}): ${forbidden.slice(0, 10).join(", ")}`
+            : `Zero commercial/binary game archives bundled in shell dir (${path.relative(projectDir, shellDir) || "."})`,
+          ...(forbidden.length ? { repair_hint: "Remove commercial ROMs/ISOs/archives from the decoupled-shell directory." } : {}),
+        });
+
+        // PortMaster ethical DRM compliance gate: block Steam emulators / DRM-bypass tools
+        const drmTools = detectSteamEmulatorArtifacts(files.map((f) => path.relative(shellDir, f).replace(/\\/g, "/")));
+        if (drmTools.length > 0) {
+          required.push("verify.clean-drm-compliance");
+          checks.push({
+            id: "verify.clean-drm-compliance",
+            status: "fail",
+            message: `Forbidden DRM-bypass / Steam-emulator tooling detected in shell dir: ${drmTools.join(", ")}`,
+            repair_hint: "Remove Steam emulator / DRM-stripping tools; use compliant offline-Steam stubs (SteamAPI_Init=false) or DRM-free SKU.",
+          });
+        }
+
+        // PortMaster linux-arm64 packaging hygiene gate (LF endings, zero symlinks, <90MB, licenses)
+        if (plan.target_platform === "linux-arm64") {
+          const pmChecks = auditLinuxArm64PortMasterShell(shellDir);
+          for (const pc of pmChecks) {
+            if (pc.status === "fail" || pc.id === "verify.linux-arm64-symlinks" || pc.id === "verify.linux-arm64-lf-scripts") {
+              required.push(pc.id);
+            }
+            checks.push(pc);
+          }
+        }
+      }
+
+      if (apkPath && fs.existsSync(apkPath)) {
+        required.push("verify.clean-shell-apk-entries");
+        if (!apkEntries) {
+          checks.push({ id: "verify.clean-shell-apk-entries", status: "fail", message: "Could not inspect APK ZIP entries" });
+        } else {
+          const badApk = apkEntries.filter((e) => COMMERCIAL_ASSET_REGEX.test(e.name)).map((e) => e.name);
+          checks.push({
+            id: "verify.clean-shell-apk-entries",
+            status: badApk.length ? "fail" : "pass",
+            message: badApk.length
+              ? `Commercial game files found inside decoupled-shell APK: ${badApk.slice(0, 8).join(", ")}`
+              : `Inspected ${apkEntries.length} APK ZIP entries — zero commercial game archives leaked`,
+          });
+        }
+      }
+    }
+
+    // 3. Pure-Node ELF64/ELF32 16 KB LOAD alignment, TEXTREL & Android 10 statx inspection (+ llvm-objdump cross-check)
+    let soFiles = [];
+    let tempSoDir = null;
+    if (args["so-dir"]) {
+      soFiles = walkFiles(path.resolve(args["so-dir"]), 4, 0, [], CLEAN_SHELL_IGNORED_DIRS).filter((f) => f.endsWith(".so"));
+    } else if (apkPath && fs.existsSync(apkPath) && apkEntries) {
+      try {
+        tempSoDir = fs.mkdtempSync(path.join(os.tmpdir(), "portify-so-"));
+        const abiPattern = isLegacy32 ? /^lib\/armeabi-v7a\/.+\.so$/i : /^lib\/arm64-v8a\/.+\.so$/i;
+        soFiles = extractZipEntries(apkPath, (e) => abiPattern.test(e.name), tempSoDir);
+      } catch (err) {
+        checks.push({ id: "verify.16kb-elf", status: "fail", message: `Failed to auto-extract .so from APK: ${err.message}` });
+      }
+    }
+
+    if (args["so-dir"] || apkPath) {
+      if (!isLegacy32) required.push("verify.16kb-elf");
+      if (soFiles.length === 0) {
+        checks.push({
+          id: "verify.16kb-elf",
+          status: isLegacy32 ? "skip" : "warn",
+          message: apkPath
+            ? `No native .so found inside ${path.basename(apkPath)} (pure Dalvik/DEX/WebView APK or missing arm64 native libs)`
+            : `No .so files found in ${args["so-dir"]}`,
+        });
+      } else {
+        const unaligned = [];
+        const textrelLibs = [];
+        const statxLibs = [];
+        const objdumpBin = resolveTool("llvm-objdump");
+
+        for (const so of soFiles) {
+          const elf = inspectElfFile(so);
+          const base = path.basename(so);
+          if (!elf.valid) {
+            unaligned.push(`${base} (${elf.error})`);
+            continue;
+          }
+          if (!elf.aligned16Kb) {
+            const reason = !elf.congruent16Kb
+              ? `non-16KB congruent p_vaddr/p_offset`
+              : `align=0x${elf.minLoadAlign.toString(16)}`;
+            unaligned.push(`${base} (${reason})`);
+          }
+          if (elf.hasTextrel) textrelLibs.push(base);
+          if (elf.importsStatx && minSdk <= 29) statxLibs.push(base);
+
+          // Optional secondary check with NDK llvm-objdump when installed on host
+          if (objdumpBin && elf.aligned16Kb) {
+            try {
+              const out = execFileSync(objdumpBin, ["-p", so], { stdio: ["ignore", "pipe", "pipe"], maxBuffer: EXEC_MAX_BUFFER }).toString();
+              const loads = out.split(/\r?\n/).filter((l) => l.includes("LOAD"));
+              if (loads.length === 0 || loads.some((l) => !/2\*\*(14|15|16)\b/.test(l))) {
+                unaligned.push(`${base} (llvm-objdump <2**14)`);
+              }
+            } catch {}
+          }
+        }
+
+        checks.push({
+          id: "verify.16kb-elf",
+          status: unaligned.length ? (isLegacy32 ? "warn" : "fail") : "pass",
+          message: unaligned.length
+            ? `ELF PT_LOAD alignment < 16 KB (0x4000): ${unaligned.join(", ")}`
+            : `All ${soFiles.length} .so libraries aligned to >= 16 KB (pure-Node ELF${objdumpBin ? " + llvm-objdump" : ""})`,
+          ...(unaligned.length ? { repair_hint: "Recompile all native .so libraries with NDK r28+ or -Wl,-z,max-page-size=16384." } : {}),
+        });
+
+        required.push("verify.elf-hardening");
+        const hardenErrs = [];
+        if (textrelLibs.length) hardenErrs.push(`TEXTREL relocations banned on Android API 23+: ${textrelLibs.join(", ")}`);
+        if (statxLibs.length) hardenErrs.push(`imports statx() in .dynsym with min_sdk=${minSdk} (Android 10 SIGSYS): ${statxLibs.join(", ")}`);
+        checks.push({
+          id: "verify.elf-hardening",
+          status: hardenErrs.length ? "fail" : "pass",
+          message: hardenErrs.length
+            ? hardenErrs.join(" | ")
+            : `All ${soFiles.length} .so libraries clean of DT_TEXTREL and forbidden seccomp symbols`,
+          ...(hardenErrs.length ? { repair_hint: "Compile all native libraries with -fPIC and -DBOOST_FILESYSTEM_DISABLE_STATX (when min_sdk <= 29)." } : {}),
+        });
+
+        // v2.0.0 PortMaster-inspired ELF DT_NEEDED dependency closure, versioned SONAME & host-library anti-poisoning gate
+        const depAudit = auditElfDependencyClosure(soFiles, plan?.target_platform || "android-arm64");
+        required.push("verify.elf-dependency-closure");
+        checks.push({
+          id: "verify.elf-dependency-closure",
+          status: depAudit.missingDeps.length ? "fail" : "pass",
+          message: depAudit.missingDeps.length
+            ? `Unresolved ELF DT_NEEDED dependencies: ${depAudit.missingDeps.slice(0, 8).map((d) => `${d.file} -> ${d.needed}`).join(", ")}`
+            : `All ELF DT_NEEDED dependencies resolved cleanly across ${depAudit.inspectedCount} library(ies) + target OS public ABI`,
+          ...(depAudit.missingDeps.length
+            ? { repair_hint: "Bundle missing arm64 .so (e.g. libc++_shared.so) or statically link non-system dependencies." }
+            : {}),
+        });
+        if (depAudit.versionedSonames.length > 0) {
+          required.push("verify.elf-versioned-soname");
+          checks.push({
+            id: "verify.elf-versioned-soname",
+            status: "fail",
+            message: `Android-incompatible versioned SONAME(s) in DT_NEEDED: ${depAudit.versionedSonames.slice(0, 6).map((d) => `${d.file} -> ${d.needed}`).join(", ")}`,
+            repair_hint: "Strip version suffixes (e.g. patchelf --replace-needed libfoo.so.1 libfoo.so) because Android PackageManager drops .so.<N> files.",
+          });
+        }
+        if (depAudit.poisonedLibs.length > 0) {
+          required.push("verify.elf-host-poisoning");
+          checks.push({
+            id: "verify.elf-host-poisoning",
+            status: "fail",
+            message: `Host-managed system/GPU libraries bundled in package: ${depAudit.poisonedLibs.map((p) => `${p.file} (${p.reason})`).join("; ")}`,
+            repair_hint: "Remove host-owned GPU/libc/SDL libraries from the package; link dynamically against target OS/CFW libraries.",
+          });
+        }
+      }
+    } else {
+      checks.push({
+        id: "verify.16kb-elf",
+        status: "skip",
+        message: "Pass --so-dir <dir> or --apk <file.apk> to run pure-Node ELF 16 KB / TEXTREL / statx check",
+      });
+    }
+    if (tempSoDir) fs.rmSync(tempSoDir, { recursive: true, force: true });
+
+    // 4. APK 16 KB ZIP offset alignment, apksigner verify & aapt2 binary branding
+    if (apkPath) {
+      if (!isLegacy32) required.push("verify.16kb-apk");
+      const zipalignBin = resolveTool("zipalign");
+      const allArm64Sos = (apkEntries || []).filter((e) => /^lib\/arm64-v8a\/.+\.so$/i.test(e.name));
+      const compressedSos = allArm64Sos.filter((e) => e.method !== 0).map((e) => e.name);
+      const storedSos = allArm64Sos.filter((e) => e.method === 0);
+      const badZipOffsets = storedSos.filter((e) => e.dataOffset < 0 || e.dataOffset % 16384 !== 0).map((e) => e.name);
+
+      if (compressedSos.length > 0 && !isLegacy32) {
+        checks.push({
+          id: "verify.16kb-apk",
+          status: "fail",
+          message: `arm64-v8a .so entries are DEFLATE-compressed inside APK (fails mmap/install on Android 15+ with extractNativeLibs=false): ${compressedSos.slice(0, 6).join(", ")}`,
+          repair_hint: "Set jniLibs.useLegacyPackaging = false (store .so uncompressed) and run `zipalign -P 16 -f 4` before signing.",
+        });
+      } else if (zipalignBin) {
+        try {
+          execFileSync(zipalignBin, ["-v", "-c", "-P", "16", "4", apkPath], { stdio: "pipe", maxBuffer: EXEC_MAX_BUFFER });
+          checks.push({
+            id: "verify.16kb-apk",
+            status: badZipOffsets.length ? "fail" : "pass",
+            message: badZipOffsets.length
+              ? `Uncompressed .so inside APK not aligned to 16 KB ZIP offset: ${badZipOffsets.join(", ")}`
+              : `zipalign -P 16 & ZIP .so 16 KB page offsets verified for ${path.basename(apkPath)}`,
+          });
+        } catch {
+          checks.push({
+            id: "verify.16kb-apk",
+            status: isLegacy32 ? "warn" : "fail",
+            message: `zipalign -P 16 failed for ${path.basename(apkPath)}`,
+            repair_hint: "Run `zipalign -P 16 -f 4 input.apk aligned.apk` before `apksigner sign`.",
+          });
+        }
+      } else if (apkEntries) {
+        if (badZipOffsets.length > 0) {
+          checks.push({
+            id: "verify.16kb-apk",
+            status: isLegacy32 ? "warn" : "fail",
+            message: `Pure-Node ZIP check found uncompressed .so misaligned to 16 KB boundary: ${badZipOffsets.join(", ")}`,
+            repair_hint: "Align uncompressed native libraries to 16384-byte boundaries using `zipalign -P 16 4`.",
+          });
+        } else if (storedSos.length > 0) {
+          checks.push({
+            id: "verify.16kb-apk",
+            status: "pass",
+            message: `Pure-Node ZIP check verified ${storedSos.length} uncompressed arm64 .so entry/entries aligned to 16 KB boundaries`,
+          });
+        } else {
+          checks.push({
+            id: "verify.16kb-apk",
+            status: "skip",
+            message: "zipalign not found in PATH/SDK and APK contains 0 uncompressed arm64 .so entries to verify directly",
+          });
+        }
+      }
+
+      // APK Signature check when apksigner is available
+      const apksignerBin = resolveTool("apksigner");
+      if (apksignerBin) {
+        try {
+          execFileSync(apksignerBin, ["verify", "--verbose", apkPath], { stdio: "pipe", maxBuffer: EXEC_MAX_BUFFER });
+          checks.push({ id: "verify.apk-signature", status: "pass", message: `APK v2/v3 signature verified (${path.basename(apksignerBin)})` });
+        } catch {
+          checks.push({
+            id: "verify.apk-signature",
+            status: "fail",
+            message: `APK signature verification failed for ${path.basename(apkPath)}`,
+            repair_hint: "Sign the zipaligned APK with your backed-up release keystore via `apksigner sign`.",
+          });
+        }
+      }
+
+      const aapt2Bin = resolveTool("aapt2");
+      if (!aapt2Bin) {
+        checks.push({ id: "verify.apk-binary-branding", status: "skip", message: "aapt2 not found in PATH or Android SDK build-tools" });
+      } else {
+        required.push("verify.apk-binary-branding");
+        try {
+          const badging = execFileSync(aapt2Bin, ["dump", "badging", apkPath], {
+            stdio: ["ignore", "pipe", "pipe"],
+            maxBuffer: EXEC_MAX_BUFFER,
+          }).toString();
+          const labelM = badging.match(/application-label:'([^']+)'/);
+          const iconM = badging.match(/application-icon-\d+:'([^']+)'/) || badging.match(/icon='([^']+)'/);
+          const apkLabel = labelM ? labelM[1] : "";
+          const apkIcon = iconM ? iconM[1] : "";
+          if (!apkLabel || GENERIC_APP_NAMES.has(apkLabel.toLowerCase())) {
+            checks.push({
+              id: "verify.apk-binary-branding",
+              status: "fail",
+              message: `APK embedded label ('${apkLabel || "missing"}') is generic; must match original game title`,
+            });
+          } else if (!apkIcon) {
+            checks.push({
+              id: "verify.apk-binary-branding",
+              status: "warn",
+              message: `APK embedded label='${apkLabel}', but no application-icon entry detected`,
+            });
+          } else {
+            checks.push({
+              id: "verify.apk-binary-branding",
+              status: "pass",
+              message: `APK binary branding verified via aapt2: label='${apkLabel}', icon='${apkIcon}'`,
+            });
+          }
+        } catch (err) {
+          checks.push({ id: "verify.apk-binary-branding", status: "fail", message: `aapt2 dump badging failed: ${err.message}` });
+        }
+      }
+    } else {
+      checks.push({ id: "verify.16kb-apk", status: "skip", message: "Pass --apk <file.apk> to verify 16 KB APK alignment, signature & aapt2 branding" });
+    }
+  } else if (lane === "adb" || lane === "avd") {
+    const adbRes = runAndroidDeviceLane({
+      lane,
+      args,
+      projectDir,
+      plan,
+      checks,
+      required,
+      apkSha,
+      gitCommit: gitInfo.commit,
+    });
+    deviceSerial = adbRes.deviceSerial;
+    tortureResults = adbRes.tortureResults;
+  } else if (lane === "pc") {
+    runPcLane({ args, projectDir, plan, checks, required, gitCommit: gitInfo.commit });
+  } else if (lane === "parity") {
+    required.push("verify.parity-block-ssim");
+    const refShot = args["ref-shot"] ? path.resolve(args["ref-shot"]) : null;
+    const portShot = args["port-shot"] ? path.resolve(args["port-shot"]) : null;
+    if (!refShot || !portShot || !fs.existsSync(refShot) || !fs.existsSync(portShot)) {
+      checks.push({
+        id: "verify.parity-block-ssim",
+        status: "skip",
+        message: "Pass --ref-shot <ref.png> and --port-shot <port.png> to run 16x9 block-grid SSIM parity (returns INCOMPLETE without reference)",
+      });
+    } else {
+      try {
+        const refImg = decodePng(fs.readFileSync(refShot));
+        const portImg = decodePng(fs.readFileSync(portShot));
+        const outDiff = args["out-diff"] ? path.resolve(args["out-diff"]) : null;
+        const cpRes = readJsonSafe(path.join(projectDir, "checkpoints.json"));
+        const cp = cpRes.ok && args.checkpoint ? (cpRes.data.checkpoints || []).find((c) => c.id === args.checkpoint) : null;
+        const pRes = blockGridParity(refImg, portImg, {
+          gridCols: Number(args.cols || 16),
+          gridRows: Number(args.rows || 9),
+          masks: cp?.masks || [],
+          refCrop: cp?.ref_crop || null,
+          portCrop: cp?.port_crop || cp?.crop || cpRes.data?.default_crop || null,
+          autoCropBars: Boolean(args["auto-crop-bars"] || cp?.auto_crop_bars),
+          minMeanSsim: args["min-mean-ssim"] !== undefined ? Number(args["min-mean-ssim"]) : 0.85,
+          minBlockSsim: args["min-block-ssim"] !== undefined ? Number(args["min-block-ssim"]) : 0.75,
+          generateDiff: Boolean(outDiff),
+        });
+        if (outDiff && pRes.diff_png) {
+          fs.mkdirSync(path.dirname(outDiff), { recursive: true });
+          fs.writeFileSync(outDiff, pRes.diff_png);
+        }
+        checks.push({
+          id: "verify.parity-block-ssim",
+          status: pRes.passed ? "pass" : "fail",
+          message: pRes.aspect_mismatch
+            ? pRes.error
+            : `Block-grid (${pRes.grid}, compared=${pRes.dimensions.compared}${pRes.resampled ? " resampled" : ""}) SSIM: mean=${pRes.mean_ssim}, worst_block=(${pRes.worst_block.row},${pRes.worst_block.col})=${pRes.worst_block.ssim}, failed_blocks=${pRes.failed_blocks_count}`,
+          ...(pRes.aspect_mismatch
+            ? { repair_hint: "Add port_crop in checkpoints.json to exclude status bars/letterboxes, or pass --auto-crop-bars." }
+            : {}),
+        });
+        updateMatrix(
+          projectDir,
+          plan?.game_id || "unknown",
+          {
+            PARITY: {
+              status: pRes.passed ? "pass" : "fail",
+              reason: pRes.aspect_mismatch ? pRes.error : `mean_ssim=${pRes.mean_ssim}, worst_block=${pRes.worst_block.ssim}`,
+              receipt: "gate-verify-parity.json",
+            },
+          },
+          { repoCommit: gitInfo.commit, apkSha256: apkSha }
+        );
+      } catch (err) {
+        checks.push({ id: "verify.parity-block-ssim", status: "fail", message: `Parity comparison failed: ${err.message}` });
+      }
+    }
+  }
+
+  const result = overall(required, checks);
+  const { outPath, receipt } = writeReceipt(projectDir, `gate-verify-${lane}.json`, {
+    command: "verify",
+    lane,
+    timestamp: new Date().toISOString(),
+    apk_sha256: apkSha,
+    device_serial: deviceSerial,
+    ...(tortureResults ? { torture_results: tortureResults } : {}),
+    result,
+    passed: result === "PASSED",
+    required_checks: required,
+    checks,
+    artifacts: apkPath ? [apkPath] : [],
+  });
+
+  printSummary(`verify (${lane})`, receipt, outPath);
+  process.exitCode = exitCodeForResult(result);
+}

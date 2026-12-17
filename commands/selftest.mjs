@@ -1,0 +1,392 @@
+/** `portify selftest` */
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { inspectElfFile, auditElfDependencyClosure, inspectPeDetails } from "../lib/archive-elf.mjs";
+import { parsePortifyTraceLog } from "../lib/adb.mjs";
+import { decodePng, encodePng, frameStats, frameDiffRatio, classifyFrame, blockGridParity } from "../lib/visual.mjs";
+import { MATRIX_GATES, createDefaultMatrix, recomputePlayableOk, annotateMatrixStaleness, parseHealthLog, evaluateHealthSamples, parseStubDebt } from "../lib/matrix.mjs";
+import { measureEncodedBytes } from "../lib/localization.mjs";
+import { inspectGameMakerArchive } from "../lib/probes.mjs";
+import { auditShaderDir } from "../lib/tooling.mjs";
+import { normalizeCrlfBuffer } from "../templates/cooker/cook-manifest.mjs";
+import { VERSION } from "./_shared.mjs";
+
+/**
+ * Sabotage Selftest Suite (`portify selftest`, v1.0.0 — 16 deterministic sabotage gates):
+ * Deliberately constructs broken builds, frames, ELF binaries, logs, and contracts and proves every gate catches them.
+ */
+export function cmdSelftest() {
+  const results = [];
+  const makeSolid = (w, h, r, g, b) => {
+    const buf = Buffer.alloc(w * h * 4);
+    for (let i = 0; i < w * h; i++) {
+      buf[i * 4] = r;
+      buf[i * 4 + 1] = g;
+      buf[i * 4 + 2] = b;
+      buf[i * 4 + 3] = 255;
+    }
+    return decodePng(encodePng(w, h, buf));
+  };
+  const makeRichScene = (w, h, shift = 0) => {
+    const buf = Buffer.alloc(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        buf[i] = (x * 5 + shift) & 255;
+        buf[i + 1] = (y * 7 + shift) & 255;
+        buf[i + 2] = ((x ^ y) * 3) & 255;
+        buf[i + 3] = 255;
+      }
+    }
+    return decodePng(encodePng(w, h, buf));
+  };
+
+  // 1. Sabotage: solid black screen -> MUST FAIL
+  const blackCls = classifyFrame(frameStats(makeSolid(160, 90, 0, 0, 0)), { id: "sabotage-black" });
+  results.push({ id: "sabotage.black-screen", pass: blackCls.outcome === "fail", detail: blackCls.reason });
+
+  // 2. Sabotage: solid white screen (Sol Trigger TEXENV) -> MUST FAIL
+  const whiteCls = classifyFrame(frameStats(makeSolid(160, 90, 255, 255, 255)), { id: "sabotage-white" });
+  results.push({ id: "sabotage.white-screen", pass: whiteCls.outcome === "fail", detail: whiteCls.reason });
+
+  // 3. Control: static rich menu with identical prev frame & expects_motion=false -> MUST PASS
+  const menuA = makeRichScene(160, 90, 0);
+  const menuDiff = frameDiffRatio(menuA, menuA);
+  const menuCls = classifyFrame(frameStats(menuA), { id: "static-menu", expects_motion: false }, menuDiff);
+  results.push({ id: "control.static-menu-not-frozen", pass: menuCls.outcome === "pass", detail: menuCls.reason });
+
+  // 4. Sabotage: frozen motion-expected frame -> MUST FAIL
+  const frozenCls = classifyFrame(frameStats(menuA), { id: "battle-motion", expects_motion: true }, menuDiff);
+  results.push({ id: "sabotage.frozen-motion", pass: frozenCls.outcome === "fail", detail: frozenCls.reason });
+
+  // 5. Sabotage: silent audio heartbeat (0 XRuns, audio_peak=0) -> MUST FAIL AUDIO
+  const silentSamples = parseHealthLog(
+    "PortifyHealth: run=r1 frame=100 draws=40 present_err=0 audio_frames=48000 audio_peak=0.0 xrun=0\n" +
+      "PortifyHealth: run=r1 frame=160 draws=42 present_err=0 audio_frames=96000 audio_peak=0.0 xrun=0\n"
+  );
+  const silentEval = evaluateHealthSamples(silentSamples, { expectsAudio: true });
+  results.push({
+    id: "sabotage.silent-audio",
+    pass: silentEval.gateUpdates.AUDIO?.status === "fail",
+    detail: silentEval.gateUpdates.AUDIO?.reason || "missed silent audio",
+  });
+
+  // 6. Sabotage: multi-run logcat where Run 2 is frozen at frame=60 after Run 1 at frame=10 -> MUST FAIL (no cross-run 60-10=50 false pass!)
+  const multiRunSamples = parseHealthLog(
+    "PortifyHealth: run=old1 frame=10 draws=20 present_err=0 audio_frames=1000 audio_peak=0.4 xrun=0\n" +
+      "PortifyHealth: run=new2 frame=60 draws=20 present_err=0 audio_frames=2000 audio_peak=0.4 xrun=0\n" +
+      "PortifyHealth: run=new2 frame=60 draws=20 present_err=0 audio_frames=2000 audio_peak=0.4 xrun=0\n"
+  );
+  const multiRunEval = evaluateHealthSamples(multiRunSamples, { expectsAudio: true });
+  results.push({
+    id: "sabotage.multi-run-frozen-thread",
+    pass: multiRunEval.gateUpdates.BOOT?.status === "fail",
+    detail: multiRunEval.gateUpdates.BOOT?.reason || "failed to isolate frozen latest run",
+  });
+
+  // 7. Sabotage: skipped video (video_frames=0 when expectsVideo=true) -> MUST FAIL VIDEO
+  const videoSamples = parseHealthLog(
+    "PortifyHealth: run=r1 frame=100 draws=40 present_err=0 audio_frames=48000 audio_peak=0.3 xrun=0 video_frames=0\n" +
+      "PortifyHealth: run=r1 frame=160 draws=42 present_err=0 audio_frames=96000 audio_peak=0.3 xrun=0 video_frames=0\n"
+  );
+  const videoEval = evaluateHealthSamples(videoSamples, { expectsAudio: true, expectsVideo: true });
+  results.push({
+    id: "sabotage.skipped-video",
+    pass: videoEval.gateUpdates.VIDEO?.status === "fail",
+    detail: videoEval.gateUpdates.VIDEO?.reason || "missed skipped video",
+  });
+
+  // 8. Sabotage: single white corrupted block in 16x9 parity -> MUST FAIL PARITY
+  const refScene = makeRichScene(160, 90, 0);
+  const brokenBuf = Buffer.from(refScene.px);
+  for (let y = 10; y < 25; y++) {
+    for (let x = 10; x < 30; x++) {
+      const i = (y * 160 + x) * 4;
+      brokenBuf[i] = 255;
+      brokenBuf[i + 1] = 255;
+      brokenBuf[i + 2] = 255;
+    }
+  }
+  const portScene = decodePng(encodePng(160, 90, brokenBuf));
+  const parityRes = blockGridParity(refScene, portScene, { gridCols: 16, gridRows: 9 });
+  results.push({
+    id: "sabotage.single-block-corruption",
+    pass: !parityRes.passed,
+    detail: `mean_ssim=${parityRes.mean_ssim}, worst_block=${parityRes.worst_block.ssim}`,
+  });
+
+  // 9. Sabotage: uncropped 20:9 phone screencap vs 16:9 console reference -> MUST FAIL aspect_mismatch (never top-left crop!)
+  const widePort = makeRichScene(200, 90, 0); // 20:9 vs 16:9 (160x90)
+  const aspectRes = blockGridParity(refScene, widePort);
+  results.push({
+    id: "sabotage.aspect-ratio-top-left-crop-blocked",
+    pass: !aspectRes.passed && aspectRes.aspect_mismatch === true,
+    detail: aspectRes.error || "missed aspect mismatch",
+  });
+
+  // 10. Control: 2x higher-resolution 16:9 frame (320x180) with pillarbox bars + autoCropBars -> MUST PASS resampled parity!
+  const hiW = 400;
+  const hiH = 180; // 20:9 frame with 40px black pillarboxes left/right around 320x180 16:9 scene
+  const hiBuf = Buffer.alloc(hiW * hiH * 4);
+  for (let y = 0; y < hiH; y++) {
+    for (let x = 0; x < hiW; x++) {
+      const idx = (y * hiW + x) * 4;
+      if (x >= 40 && x < 360) {
+        const rx = (x - 40) >> 1;
+        const ry = y >> 1;
+        const sIdx = (ry * 160 + rx) * 4;
+        hiBuf[idx] = refScene.px[sIdx];
+        hiBuf[idx + 1] = refScene.px[sIdx + 1];
+        hiBuf[idx + 2] = refScene.px[sIdx + 2];
+      }
+      hiBuf[idx + 3] = 255;
+    }
+  }
+  const hiImg = decodePng(encodePng(hiW, hiH, hiBuf));
+  const resampledParity = blockGridParity(refScene, hiImg, { autoCropBars: true });
+  results.push({
+    id: "control.cross-res-pillarbox-resampled-parity",
+    pass: resampledParity.passed && resampledParity.resampled === true,
+    detail: `compared=${resampledParity.dimensions.compared}, mean_ssim=${resampledParity.mean_ssim}`,
+  });
+
+  // 11. Sabotage: Stub Debt Ledger captures silent HLE stubs
+  const debt = parseStubDebt("PortifyStub: fn=__sceSasConcatenateATRAC3 count=14\nPortifyFallback: addr=0x08F30010 count=420\n");
+  results.push({
+    id: "sabotage.stub-debt-captured",
+    pass: debt.total_stub_calls === 14 && debt.total_fallback_calls === 420,
+    detail: `stubs=${debt.total_stub_calls}, fallbacks=${debt.total_fallback_calls}`,
+  });
+
+  // 12. Sabotage: WebView Chromium console PortifyTrace parsed cleanly without trailing quote corruption
+  const parsedTrace = parsePortifyTraceLog(
+    '12-16 12:00:00.100  1234  1234 I chromium: [INFO:CONSOLE(30)] "PortifyTrace: v=1 src=game run=rpg1 seq=1 op=push state=gameplay symbol=Scene_Map", source: https://appassets.portify.local/shim.js (30)'
+  );
+  results.push({
+    id: "control.webview-chromium-trace-parsed",
+    pass: parsedTrace.gameStates.has("gameplay") && parsedTrace.gameSymbols.has("Scene_Map"),
+    detail: `states=[${[...parsedTrace.gameStates]}], symbols=[${[...parsedTrace.gameSymbols]}]`,
+  });
+
+  // 13. Sabotage: UTF-16LE max_bytes catches 2x byte expansion that UTF-8 byteLength missed
+  const utf16Bytes = measureEncodedBytes("HelloWorld", "utf-16le", true); // 10*2 + 2 = 22 bytes (vs 10 in UTF-8)
+  results.push({
+    id: "sabotage.utf16le-byte-budget",
+    pass: utf16Bytes === 22,
+    detail: `utf16le_null_terminated_bytes=${utf16Bytes} (vs 10 utf8)`,
+  });
+
+  // 14. Sabotage: CLI cannot grant PLAYABLE_OK without human_signoff
+  const m = createDefaultMatrix("sabotage-game", "abc1234");
+  for (const g of MATRIX_GATES) m.gates[g] = { status: "pass", reason: "ok", repo_commit: "abc1234" };
+  results.push({
+    id: "sabotage.no-auto-playable-ok",
+    pass: recomputePlayableOk(m) === false,
+    detail: "PLAYABLE_OK remains false without human_signoff.approved=true",
+  });
+
+  // 15. Sabotage: Stale commit revokes PLAYABLE_OK even after human_signoff
+  m.human_signoff = { approved: true, reviewer: "QA", repo_commit: "abc1234" };
+  const staleMatrix = annotateMatrixStaleness(m, (c) => c !== "def5678");
+  results.push({
+    id: "sabotage.stale-commit-revokes-playable-ok",
+    pass: staleMatrix.playable_ok === false && staleMatrix.human_signoff.stale === true,
+    detail: "PLAYABLE_OK revoked automatically when code moves past signed-off commit",
+  });
+
+  // 16. Sabotage: Pure-Node ELF64 inspector catches 4 KB alignment + DT_TEXTREL
+  const tmpElf = path.join(os.tmpdir(), `portify-selftest-${process.pid}.so`);
+  try {
+    const elfBuf = Buffer.alloc(256);
+    elfBuf.write("\x7fELF", 0, "binary");
+    elfBuf[4] = 2; // 64-bit
+    elfBuf[5] = 1; // little-endian
+    elfBuf[6] = 1;
+    elfBuf.writeUInt16LE(183, 18); // EM_AARCH64
+    elfBuf.writeBigUInt64LE(64n, 32); // e_phoff = 64
+    elfBuf.writeUInt16LE(56, 54); // e_phentsize = 56
+    elfBuf.writeUInt16LE(2, 56); // e_phnum = 2 (PT_LOAD + PT_DYNAMIC)
+    // Phdr 0: PT_LOAD with 4 KB (0x1000) alignment
+    elfBuf.writeUInt32LE(1, 64); // PT_LOAD
+    elfBuf.writeBigUInt64LE(0x1000n, 64 + 48); // p_align = 4096 (< 16384!)
+    // Phdr 1: PT_DYNAMIC pointing to offset 192 with DT_TEXTREL (tag 22)
+    elfBuf.writeUInt32LE(2, 120); // PT_DYNAMIC
+    elfBuf.writeBigUInt64LE(192n, 120 + 8); // p_offset
+    elfBuf.writeBigUInt64LE(32n, 120 + 32); // p_filesz
+    elfBuf.writeBigInt64LE(22n, 192); // DT_TEXTREL = 22
+    fs.writeFileSync(tmpElf, elfBuf);
+    const elfRes = inspectElfFile(tmpElf);
+    results.push({
+      id: "sabotage.elf64-4kb-and-textrel",
+      pass: elfRes.valid && elfRes.aligned16Kb === false && elfRes.hasTextrel === true,
+      detail: `aligned16Kb=${elfRes.aligned16Kb} (0x${elfRes.minLoadAlign.toString(16)}), hasTextrel=${elfRes.hasTextrel}`,
+    });
+  } finally {
+    fs.rmSync(tmpElf, { force: true });
+  }
+
+  // 17. Sabotage: ELF64 DT_NEEDED missing dep + versioned SONAME (.so.1) + host libEGL.so poisoning -> MUST FAIL
+  const tmpDepDir = fs.mkdtempSync(path.join(os.tmpdir(), "portify-elfdep-"));
+  try {
+    const dynStr = Buffer.from("\0libc++_shared.so\0libfmod.so.13\0libc.so\0", "ascii");
+    const elfDep = Buffer.alloc(512);
+    elfDep.write("\x7fELF", 0, "binary");
+    elfDep[4] = 2;
+    elfDep[5] = 1;
+    elfDep[6] = 1;
+    elfDep.writeUInt16LE(183, 18); // EM_AARCH64
+    elfDep.writeBigUInt64LE(64n, 32); // e_phoff
+    elfDep.writeUInt16LE(56, 54);
+    elfDep.writeUInt16LE(2, 56);
+    // Phdr 0: PT_LOAD covering [0..512) at vaddr 0 with 16KB align
+    elfDep.writeUInt32LE(1, 64);
+    elfDep.writeBigUInt64LE(0n, 64 + 8);
+    elfDep.writeBigUInt64LE(0n, 64 + 16);
+    elfDep.writeBigUInt64LE(512n, 64 + 32);
+    elfDep.writeBigUInt64LE(0x4000n, 64 + 48);
+    // Phdr 1: PT_DYNAMIC at offset 192
+    elfDep.writeUInt32LE(2, 120);
+    elfDep.writeBigUInt64LE(192n, 120 + 8);
+    elfDep.writeBigUInt64LE(128n, 120 + 32);
+    // Dynstr at offset 384
+    dynStr.copy(elfDep, 384);
+    let dp = 192;
+    const writeDyn = (tag, val) => {
+      elfDep.writeBigInt64LE(BigInt(tag), dp);
+      elfDep.writeBigUInt64LE(BigInt(val), dp + 8);
+      dp += 16;
+    };
+    writeDyn(5, 384); // DT_STRTAB
+    writeDyn(10, dynStr.length); // DT_STRSZ
+    writeDyn(1, dynStr.indexOf("libc++_shared.so")); // DT_NEEDED -> libc++_shared.so
+    writeDyn(1, dynStr.indexOf("libfmod.so.13")); // DT_NEEDED -> libfmod.so.13
+    writeDyn(1, dynStr.indexOf("libc.so")); // DT_NEEDED -> libc.so
+    writeDyn(0, 0);
+
+    const gameSo = path.join(tmpDepDir, "libgame.so");
+    const poisonSo = path.join(tmpDepDir, "libEGL.so");
+    fs.writeFileSync(gameSo, elfDep);
+    fs.writeFileSync(poisonSo, elfDep);
+    const depAudit = auditElfDependencyClosure([gameSo, poisonSo], "android-arm64");
+    results.push({
+      id: "sabotage.elf-dt-needed-and-poison",
+      pass:
+        depAudit.missingDeps.some((d) => d.needed === "libc++_shared.so") &&
+        depAudit.versionedSonames.some((d) => d.needed === "libfmod.so.13") &&
+        depAudit.poisonedLibs.some((p) => p.file === "libEGL.so"),
+      detail: `missing=${depAudit.missingDeps.length}, versioned=${depAudit.versionedSonames.length}, poisoned=${depAudit.poisonedLibs.length}`,
+    });
+  } finally {
+    fs.rmSync(tmpDepDir, { recursive: true, force: true });
+  }
+
+  // 18. Sabotage: Windows PE with SteamStub `.bind` DRM section -> MUST DETECT DRM
+  const tmpPe = path.join(os.tmpdir(), `portify-pe-drm-${process.pid}.exe`);
+  try {
+    const peBuf = Buffer.alloc(512);
+    peBuf.write("MZ", 0, "ascii");
+    peBuf.writeUInt32LE(0x80, 60); // e_lfanew = 0x80
+    peBuf.write("PE\0\0", 0x80, "ascii");
+    peBuf.writeUInt16LE(0x8664, 0x80 + 4); // x64
+    peBuf.writeUInt16LE(2, 0x80 + 6); // 2 sections
+    peBuf.writeUInt16LE(0, 0x80 + 20); // optHeaderSize = 0
+    peBuf.write(".text\0\0\0", 0x80 + 24, "ascii");
+    peBuf.write(".bind\0\0\0", 0x80 + 24 + 40, "ascii");
+    fs.writeFileSync(tmpPe, peBuf);
+    const peDet = inspectPeDetails(tmpPe);
+    results.push({
+      id: "sabotage.pe-steamstub-drm",
+      pass: Boolean(peDet && peDet.drmMarkers.some((m) => m.includes("SteamStub"))),
+      detail: peDet ? `sections=[${peDet.sections.join(",")}], drm=[${peDet.drmMarkers.join(",")}]` : "parse failed",
+    });
+  } finally {
+    fs.rmSync(tmpPe, { force: true });
+  }
+
+  // 19. Sabotage: GameMaker YYC (empty CODE chunk) vs VM (populated CODE chunk) disambiguation
+  const tmpGm = path.join(os.tmpdir(), `portify-gm-yyc-${process.pid}.win`);
+  try {
+    const gmBuf = Buffer.alloc(64);
+    gmBuf.write("FORM", 0, "ascii");
+    gmBuf.writeUInt32LE(40, 4);
+    gmBuf.write("GEN8", 8, "ascii");
+    gmBuf.writeUInt32LE(8, 12);
+    gmBuf[17] = 17; // bytecode version 17
+    gmBuf.write("CODE", 24, "ascii");
+    gmBuf.writeUInt32LE(4, 28);
+    gmBuf.writeUInt32LE(0, 32); // 0 scripts -> YYC native AOT
+    fs.writeFileSync(tmpGm, gmBuf);
+    const gmRes = inspectGameMakerArchive(tmpGm);
+    results.push({
+      id: "sabotage.gamemaker-yyc-disambiguation",
+      pass: Boolean(gmRes && gmRes.mode === "yyc" && gmRes.bytecodeVersion === 17),
+      detail: gmRes ? `mode=${gmRes.mode}, bc=${gmRes.bytecodeVersion}` : "parse failed",
+    });
+  } finally {
+    fs.rmSync(tmpGm, { force: true });
+  }
+
+  // 20. Sabotage: shader-audit catches missing fragment precision & gl_FragColor in #version 300 es
+  const tmpShDir = fs.mkdtempSync(path.join(os.tmpdir(), "portify-shader-"));
+  try {
+    fs.writeFileSync(
+      path.join(tmpShDir, "broken.frag"),
+      "#version 300 es\nvoid main() { gl_FragColor = vec4(1.0); }\n",
+      "utf8"
+    );
+    const shRes = auditShaderDir(tmpShDir, null);
+    results.push({
+      id: "sabotage.shader-audit-essl300",
+      pass: !shRes.ok && shRes.findings.some((f) => f.rule === "missing-frag-precision") && shRes.findings.some((f) => f.rule === "essl300-gl-fragcolor"),
+      detail: `findings=[${shRes.findings.map((f) => f.rule).join(",")}]`,
+    });
+  } finally {
+    fs.rmSync(tmpShDir, { recursive: true, force: true });
+  }
+
+  // 21. Sabotage: ELF64 with p_align=16384 but incongruent p_vaddr/p_offset (mod 16KB) -> MUST FAIL
+  const tmpIncong = path.join(os.tmpdir(), `portify-incong-${process.pid}.so`);
+  try {
+    const elfInc = Buffer.alloc(256);
+    elfInc.write("\x7fELF", 0, "binary");
+    elfInc[4] = 2;
+    elfInc[5] = 1;
+    elfInc[6] = 1;
+    elfInc.writeUInt16LE(183, 18);
+    elfInc.writeBigUInt64LE(64n, 32);
+    elfInc.writeUInt16LE(56, 54);
+    elfInc.writeUInt16LE(1, 56);
+    elfInc.writeUInt32LE(1, 64); // PT_LOAD
+    elfInc.writeBigUInt64LE(0x4000n, 64 + 8); // p_offset = 0x4000
+    elfInc.writeBigUInt64LE(0x5000n, 64 + 16); // p_vaddr = 0x5000 (incongruent mod 16KB!)
+    elfInc.writeBigUInt64LE(0x4000n, 64 + 48); // p_align = 16384
+    fs.writeFileSync(tmpIncong, elfInc);
+    const incRes = inspectElfFile(tmpIncong);
+    results.push({
+      id: "sabotage.elf64-16kb-congruence",
+      pass: incRes.valid && incRes.congruent16Kb === false && incRes.aligned16Kb === false,
+      detail: `congruent16Kb=${incRes.congruent16Kb}, aligned16Kb=${incRes.aligned16Kb}`,
+    });
+  } finally {
+    fs.rmSync(tmpIncong, { force: true });
+  }
+
+  // 22. Control: Lossless CRLF normalizer preserves Shift-JIS bytes without UTF-8 U+FFFD corruption
+  const sjisRaw = Buffer.from([0x54, 0x3d, 0x96, 0x60, 0x8c, 0xaf, 0x0d, 0x0a]);
+  const sjisNorm = normalizeCrlfBuffer(sjisRaw);
+  results.push({
+    id: "control.cooker-lossless-sjis-crlf",
+    pass: sjisNorm.changed && sjisNorm.buffer.equals(Buffer.from([0x54, 0x3d, 0x96, 0x60, 0x8c, 0xaf, 0x0a])),
+    detail: `preserved Shift-JIS bytes cleanly (${sjisNorm.buffer.length}B)`,
+  });
+
+  const allPassed = results.every((r) => r.pass);
+  console.log(`\n=== portify selftest (Sabotage Suite v${VERSION}) ===`);
+  console.log(`Result: ${allPassed ? "PASSED" : "FAILED"} (${results.filter((r) => r.pass).length}/${results.length} caught)`);
+  for (const r of results) {
+    console.log(`  [${r.pass ? "PASS" : "FAIL"}] ${r.id}: ${r.detail}`);
+  }
+  console.log("");
+  process.exitCode = allPassed ? 0 : 1;
+}

@@ -1,0 +1,297 @@
+/** `portify doctor` */
+import fs from "node:fs";
+import path from "node:path";
+import { validateProjectContracts } from "../lib/schema.mjs";
+import { matchFailurePatterns } from "../lib/matrix.mjs";
+import { walkFiles, scanSourceGameDir } from "../lib/probes.mjs";
+import { matchRuntimeForDetection, evaluateFootprintAgainstTiers, computeFeasibilityScores } from "../lib/runtime.mjs";
+import { PORTIFY_ROOT, overall, exitCodeForResult, writeReceipt, tokenizeName, printSummary } from "./_shared.mjs";
+
+export function cmdDoctor(args) {
+  const projectDir = path.resolve(args.project || ".");
+  const { checks, plan, profile } = validateProjectContracts(PORTIFY_ROOT, projectDir);
+  let feasibility = "feasible";
+
+  if (profile && plan) {
+    if (profile.game.code_origin === "binary_only" && plan.selected_path === "decomp-reimpl") {
+      if (feasibility === "feasible") feasibility = "conditional";
+      checks.push({
+        id: "doctor.code-origin",
+        status: "warn",
+        message:
+          "code_origin is 'binary_only' with path 'decomp-reimpl' — valid for clean-room engine reimplementation (consider setting code_origin: 'clean_room_reimpl' once engine scaffold exists).",
+      });
+    } else if (
+      profile.game.code_origin === "binary_only" &&
+      !["embedded-emulator", "static-recomp", "engine-runtime-swap"].includes(plan.selected_path)
+    ) {
+      feasibility = "infeasible";
+      checks.push({
+        id: "doctor.code-origin",
+        status: "fail",
+        message:
+          "code_origin is 'binary_only' without decomp/recomp/runtime-swap; switch selected_path to 'embedded-emulator', 'static-recomp', 'engine-runtime-swap', or 'decomp-reimpl' (clean-room).",
+      });
+    } else {
+      checks.push({
+        id: "doctor.code-origin",
+        status: "pass",
+        message: `code_origin '${profile.game.code_origin}' compatible with path '${plan.selected_path}'`,
+      });
+    }
+
+    const incompatDeps = (profile.dependencies || []).filter((d) => d.arm64 === "incompatible");
+    const unverifiedDeps = (profile.dependencies || []).filter((d) => d.arm64 === "unverified");
+    if (incompatDeps.length > 0 && plan.target_platform === "android-arm64") {
+      feasibility = "conditional";
+      checks.push({
+        id: "doctor.arm64-deps",
+        status: "warn",
+        message: `Incompatible arm64 dependencies (${incompatDeps.map((d) => d.name).join(", ")}). Gate 1 Constraint Relaxation: keep arm64-v8a (embedded-emulator) OR explicitly relax target_platform to 'android-armv7-legacy' (32-bit, 4 KB, legacy devices only).`,
+      });
+    } else if (incompatDeps.length > 0 && plan.target_platform === "android-armv7-legacy") {
+      if (feasibility === "feasible") feasibility = "conditional";
+      checks.push({
+        id: "doctor.arm64-deps",
+        status: "warn",
+        message: `Legacy 32-bit relaxation active (android-armv7-legacy); arm64-incompatible deps (${incompatDeps.map((d) => d.name).join(", ")}) permitted for 32-bit sideload only.`,
+      });
+    } else if (unverifiedDeps.length > 0) {
+      if (feasibility === "feasible") feasibility = "conditional";
+      checks.push({
+        id: "doctor.arm64-deps",
+        status: "warn",
+        message: `Unverified arm64 dependencies require audit/stubbing: ${unverifiedDeps.map((d) => d.name).join(", ")}`,
+      });
+    } else {
+      checks.push({ id: "doctor.arm64-deps", status: "pass", message: "All declared dependencies verified or stubbed for arm64" });
+    }
+  }
+
+  let scanMeta = null;
+  if (args.source) {
+    const resolvedSrc = path.resolve(args.source);
+    if (plan) {
+      const planTokens = new Set([...tokenizeName(plan.game_id), ...tokenizeName(plan.game_title)]);
+      const srcBase = path.basename(resolvedSrc, path.extname(resolvedSrc));
+      const srcTokens = tokenizeName(srcBase);
+      if (planTokens.size > 0 && srcTokens.length > 0 && !srcTokens.some((t) => planTokens.has(t))) {
+        if (feasibility === "feasible") feasibility = "conditional";
+        checks.push({
+          id: "doctor.stale-contract",
+          status: "warn",
+          message: `Possible stale workspace contracts: port-plan.json ('${plan.game_id}') does not match --source ('${path.basename(resolvedSrc)}'). Isolate per-game under ports/<game-id>.`,
+        });
+      }
+    }
+    const scanRes = scanSourceGameDir(resolvedSrc);
+    checks.push(...scanRes.checks);
+    scanMeta = scanRes.meta || null;
+    if (scanRes.forceInfeasible) {
+      feasibility = "infeasible";
+    }
+    // If Unity IL2CPP, Unreal binary, or GameMaker YYC is paired with engine-runtime-swap, escalate clearly
+    if (
+      plan?.selected_path === "engine-runtime-swap" &&
+      scanRes.checks.some(
+        (c) =>
+          c.id === "doctor.unity-il2cpp-aot" ||
+          c.id === "doctor.unreal-binary-only" ||
+          c.id === "doctor.gamemaker-yyc-aot"
+      )
+    ) {
+      if (feasibility === "feasible") feasibility = "conditional";
+    }
+    if (scanRes.forceConditional && feasibility === "feasible") {
+      feasibility = "conditional";
+    }
+  }
+
+  const files = walkFiles(projectDir, 4);
+  const lowerMap = new Map();
+  const collisions = [];
+  const hardcoded4096 = [];
+  const dxbcHits = [];
+  const statxHits = [];
+  const crlfTables = [];
+  const largeHeapHits = [];
+  const libvulkanHits = [];
+  const manifestNetworkParadox = [];
+
+  for (const f of files) {
+    const rel = path.relative(projectDir, f).replace(/\\/g, "/");
+    const low = rel.toLowerCase();
+    if (lowerMap.has(low) && lowerMap.get(low) !== rel) {
+      collisions.push(`${lowerMap.get(low)} <-> ${rel}`);
+    } else {
+      lowerMap.set(low, rel);
+    }
+    if (/\.(c|cc|cpp|h|hpp|rs|kt|java)$/i.test(f)) {
+      const txt = fs.readFileSync(f, "utf8");
+      if (/\b4096\b/.test(txt) && /(page|mmap|align|alloc)/i.test(txt)) hardcoded4096.push(rel);
+      if (/DXBC/i.test(txt) && /shader/i.test(txt)) dxbcHits.push(rel);
+      if (/\bstatx\s*\(/.test(txt)) statxHits.push(rel);
+    } else if (/\.(tsv|csv|ini)$/i.test(f)) {
+      const raw = fs.readFileSync(f);
+      if (raw.includes(Buffer.from("\r\n"))) crlfTables.push(rel);
+    } else if (/AndroidManifest\.xml$/i.test(f)) {
+      const txt = fs.readFileSync(f, "utf8");
+      if (/android:largeHeap\s*=\s*["']true["']/i.test(txt)) largeHeapHits.push(rel);
+      // Detect Android kernel AF_INET network paradox: stripping INTERNET while enabling cleartext loopback server without VirtualHttpsVfsIntercept
+      const stripsInternet = /android\.permission\.INTERNET[^>]*tools:node\s*=\s*["']remove["']/i.test(txt);
+      const siblingFiles = walkFiles(path.dirname(f), 3);
+      const usesServerSocket = siblingFiles.some(
+        (sf) => /\.(kt|java)$/i.test(sf) && /ServerSocket\s*\(/.test(fs.readFileSync(sf, "utf8"))
+      );
+      const hasVirtualHttps = siblingFiles.some((sf) => /VirtualHttpsVfsIntercept/i.test(path.basename(sf)));
+      if (stripsInternet && usesServerSocket && !hasVirtualHttps) {
+        manifestNetworkParadox.push(rel);
+      }
+    } else if (path.basename(f).toLowerCase() === "libvulkan.so") {
+      libvulkanHits.push(rel);
+    }
+  }
+
+  checks.push({
+    id: "doctor.vfs-case-collisions",
+    status: collisions.length ? "fail" : "pass",
+    message: collisions.length ? `Case collisions found: ${collisions.join(", ")}` : "No case-sensitivity path collisions detected",
+    ...(collisions.length ? { repair_hint: "Rename colliding files so lowercase paths are unique in the VFS." } : {}),
+  });
+  checks.push({
+    id: "doctor.page-size-4096",
+    status: hardcoded4096.length ? "warn" : "pass",
+    message: hardcoded4096.length
+      ? `Potential hardcoded 4096 page-size assumptions in: ${hardcoded4096.join(", ")}`
+      : "No hardcoded 4096 page-size assumptions detected in scanned source",
+    ...(hardcoded4096.length ? { repair_hint: "Replace hardcoded 4096 with sysconf(_SC_PAGESIZE) for 16 KB Android devices." } : {}),
+  });
+  if (manifestNetworkParadox.length) {
+    checks.push({
+      id: "doctor.android-loopback-eacces",
+      status: "fail",
+      message: `AndroidManifest strips INTERNET permission alongside TCP ServerSocket without VirtualHttpsVfsIntercept (${manifestNetworkParadox.join(", ")}) — crashes on Android with SocketException: EACCES`,
+      repair_hint: "Use VirtualHttpsVfsIntercept (https://appassets.portify.local/ via shouldInterceptRequest) or retain android.permission.INTERNET.",
+    });
+  }
+  if (dxbcHits.length) {
+    if (feasibility === "feasible") feasibility = "conditional";
+    checks.push({
+      id: "doctor.dxbc-shader-trap",
+      status: "warn",
+      message: `DXBC shader references found in ${dxbcHits.join(", ")} — confirm GLSL/SPIR-V/source or shader remapping plan`,
+      repair_hint: "Read references/asset-shader-pipeline.md and document GLSL/SPIR-V or Unity shader remapping in port-plan.json.",
+    });
+  }
+  const minSdk = plan?.packaging?.min_sdk ?? 26;
+  if (statxHits.length && minSdk <= 29) {
+    checks.push({
+      id: "doctor.android10-statx",
+      status: "warn",
+      message: `Linux statx() syscall found in ${statxHits.join(", ")} with min_sdk=${minSdk} (crashes Android 10 via seccomp SIGSYS)`,
+      repair_hint: "Disable statx (e.g., -DBOOST_FILESYSTEM_DISABLE_STATX) or raise packaging.min_sdk >= 30.",
+    });
+  }
+  if (crlfTables.length) {
+    checks.push({
+      id: "doctor.crlf-data-tables",
+      status: "warn",
+      message: `Windows CRLF line endings found in data table(s): ${crlfTables.slice(0, 6).join(", ")} (appends '\\r' to filenames on Android VFS)`,
+      repair_hint: "Normalize .tsv/.csv/.ini files to LF or strip '\\r' in the VFS table parser.",
+    });
+  }
+  if (largeHeapHits.length) {
+    checks.push({
+      id: "doctor.manifest-largeheap",
+      status: "warn",
+      message: `android:largeHeap="true" detected in ${largeHeapHits.join(", ")} (masks leaks and causes GC spikes)`,
+      repair_hint: 'Remove android:largeHeap="true" from AndroidManifest.xml and enforce fixed native/GPU memory budgets.',
+    });
+  }
+  if (libvulkanHits.length) {
+    checks.push({
+      id: "doctor.android17-libvulkan",
+      status: "warn",
+      message: `Bundled libvulkan.so detected in ${libvulkanHits.join(", ")} (ignored by Android 17+; custom Vulkan driver shim will not load)`,
+      repair_hint: "Rename custom Vulkan shim to libvkshim.so and link against it explicitly.",
+    });
+  }
+
+  const detectedEngineMsgs = checks.filter((c) => c.id.startsWith("doctor.source-")).map((c) => c.message);
+  const matchedPatterns = matchFailurePatterns(PORTIFY_ROOT, {
+    sourcePlatform: plan?.source_platform,
+    chosenPath: plan?.selected_path,
+    detectedEngines: detectedEngineMsgs,
+  });
+  if (matchedPatterns.length > 0) {
+    checks.push({
+      id: "doctor.failure-patterns",
+      status: "warn",
+      message: `Matched ${matchedPatterns.length} historical failure pattern(s): ${matchedPatterns.map((p) => p.id).join(", ")}`,
+    });
+  }
+
+  // v2.0.0 Runtime Registry match, SoC Memory-Tier evaluation & Quantitative Feasibility Scorer
+  let runtimeMatches = [];
+  let socTierReport = [];
+  if (scanMeta) {
+    runtimeMatches = matchRuntimeForDetection(PORTIFY_ROOT, {
+      engines: scanMeta.engines,
+      targetPlatform: plan?.target_platform || "android-arm64",
+      hasGodotMono: scanMeta.hasGodotMono,
+      gmMode: scanMeta.gmMode,
+    });
+    if (runtimeMatches.length > 0) {
+      checks.push({
+        id: "doctor.runtime-match",
+        status: "pass",
+        message: `Matched runtime(s): ${runtimeMatches.map((r) => `${r.runtime_id} -> shell=${r.shell_template} (${r.runtime_name})`).join("; ")}`,
+      });
+    }
+    if (scanMeta.footprint && (scanMeta.footprint.textureCount > 0 || scanMeta.footprint.uncompressedAudioMb > 0)) {
+      const tierEval = evaluateFootprintAgainstTiers(PORTIFY_ROOT, scanMeta.footprint, args.tier || null);
+      checks.push(...tierEval.checks);
+      socTierReport = tierEval.tier_report;
+    }
+  }
+
+  const feasibilityScores = computeFeasibilityScores({
+    sourcePlatform: plan?.source_platform || "windows-x64",
+    targetPlatform: plan?.target_platform || "android-arm64",
+    engines: scanMeta?.engines || [],
+    hasDrm: scanMeta?.hasDrm || false,
+    hasEncryptedArchive: scanMeta?.hasEncryptedArchive || false,
+    gmMode: scanMeta?.gmMode || null,
+    isUnityIl2Cpp: scanMeta?.isUnityIl2Cpp || false,
+    isUnreal: scanMeta?.isUnreal || false,
+    isConsoleImage: checks.some((c) => c.id === "doctor.source-image"),
+    codeOrigin: profile?.game?.code_origin || "binary_only",
+    hasPcOnlyShaders: scanMeta?.hasPcOnlyShaders || false,
+  });
+
+  const required = ["schema.port-plan", "schema.port-profile", "schema.controls", "doctor.vfs-case-collisions"];
+  const result = feasibility === "infeasible" ? "FAILED" : overall(required, checks);
+  const { outPath, receipt } = writeReceipt(projectDir, "gate-doctor.json", {
+    command: "doctor",
+    lane: "static",
+    timestamp: new Date().toISOString(),
+    feasibility,
+    result,
+    passed: result === "PASSED",
+    required_checks: required,
+    feasibility_scores: feasibilityScores,
+    ...(runtimeMatches.length > 0 ? { runtime_matches: runtimeMatches } : {}),
+    ...(socTierReport.length > 0 ? { soc_tier_report: socTierReport } : {}),
+    matched_patterns: matchedPatterns.map((p) => ({
+      id: p.id,
+      title: p.title,
+      symptom: p.symptom,
+      fix_guidance: p.fix_guidance,
+    })),
+    checks,
+    artifacts: [],
+  });
+
+  printSummary("doctor", receipt, outPath);
+  process.exitCode = exitCodeForResult(result);
+}
