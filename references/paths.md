@@ -2,7 +2,9 @@
 
 Load this playbook during **Stage 1 (`doctor`)** and **Stage 2 (`port-plan.json`)** to choose the right porting path and document viable alternatives.
 
-## The Nine Paths
+## The Paths (13 path families + 1 modifier)
+
+`patterns/path-registry.json` is the single source of truth for path ids, axes, and maturity. The generated table at the end of this file mirrors the registry; `portify selftest` fails if they drift. `pivot-delta` (section 6) is a work-mode modifier that composes with a family, not an execution strategy by itself.
 
 ### 1. `static-recomp` (Ahead-of-Time Binary Recompilation)
 - **When to use:** Console binary (N64, PSP, PS2, Xbox 360) with an active static recompiler (`N64Recomp`, `PS2Recomp`, `XenonRecomp`, `Yakumo`).
@@ -64,3 +66,50 @@ Load this playbook during **Stage 1 (`doctor`)** and **Stage 2 (`port-plan.json`
   - Drastically faster time-to-boot than full static recomp.
 - **Doc:** `references/console-static-recomp.md` §8 (multi-emulator parity), `references/lazy-jit-and-direct-shim.md`.
 
+
+### 10. `compat-layer` (Wine + Box64/FEX + DXVK/VKD3D)
+- **When to use:** DRM-free PC x86/x64 binary where the existing translation ecosystem reaches playable faster than a clean-room runtime.
+- **Architecture:** Wine + Box64 or FEX-Emu dynamic binary translation + DXVK/VKD3D + Turnip driver, wrapped in one Android application with a per-game container profile.
+- **Cautions:** Containers can reach 20-40 GB per game; DRM and anti-cheat titles are out of scope. Verify the license and source availability of every bundled component before shipping — do not bundle a component whose release source cannot be identified.
+
+### 11. `managed-vm-relocation` (Original Managed Runtime + Native-Binding Shims)
+- **When to use:** Game logic runs on a portable managed runtime (JVM, CLR, Lua) and only its native bindings block the target.
+- **Architecture:** Ship a target build of the managed runtime, then shim window, GL, and input bindings (for example LWJGL with GL4ES and GLFW stubs, as in PojavLauncher/Amethyst for Minecraft Java).
+- **Difference from `engine-runtime-swap`:** The VM moves, not the engine; there is no same-engine target build to swap in.
+
+### 12. `oracle-guided-reimpl` (Differentially Proven Reimplementation)
+- **When to use:** No decompilation exists, but the original game runs on a reference emulator or original hardware that can act as an oracle.
+- **Architecture:** Reimplement function by function; each function is proven behaviorally equivalent by differential testing (`portify diverge`, `parity`, `trace`) against the reference. Byte-exact matching is explicitly not required.
+- **Difference from `decomp-reimpl`:** Equivalence is behavioral and oracle-verified per function, not structural.
+
+### 13. `guest-os-virtualization` (Guest OS in a Target VM) — frontier
+- **When to use:** Experiment only. A guest OS (for example Debian via Android AVF) runs in a VM on the target and the game runs inside it.
+- **Architecture:** Depends on a usable VM backend and a guest GPU acceleration path on the specific device; support is fragmented today, so this family carries maturity `frontier` in the registry and must not be promised as a delivery path.
+
+### 14. `remote-stream` (Owner-PC Streaming Fallback)
+- **When to use:** No local path is viable yet, or a reference-frame source is needed for visual/parity oracles.
+- **Architecture:** The game runs on the owner's PC (Moonlight, Steam Link, or equivalent) and the phone is a streaming client with touch/gamepad mapping.
+- **Honesty rule:** This is not a port. Reports must label it `remote-stream` and never claim local execution or `PLAYABLE_OK` for the target device from streamed frames alone.
+
+<!-- BEGIN GENERATED: path-registry (scripts/generate-path-docs.mjs) -->
+
+Registry: `patterns/path-registry.json` — **13 path families + 1 modifier**. Regenerate with `node scripts/generate-path-docs.mjs`; do not edit this table by hand.
+
+| Path | Kind | Maturity | Execution | Services | Provenance |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `static-recomp` | family | proven | aot-translate | hle-reimplemented | binary-only |
+| `decomp-reimpl` | family | proven | source-rebuild | native-new | decomp-available |
+| `engine-runtime-swap` | family | proven | same-engine-runtime | stub-shim | binary-only |
+| `engine-rebuild` | family | proven | source-rebuild | native-new | source-available |
+| `embedded-emulator` | family | proven | interpreted-emulated | lle-emulated-core | binary-only |
+| `lazy-jit-hybrid` | family | experimental | lazy-jit | api-translation | binary-only |
+| `direct-isa-shim` | family | experimental | native-same-isa | stub-shim | binary-only |
+| `hybrid-recomp-emu` | family | experimental | aot-translate | lle-emulated-core | binary-only |
+| `compat-layer` | family | experimental | dynarec-translate | api-translation | binary-only |
+| `managed-vm-relocation` | family | experimental | managed-vm | stub-shim | binary-only |
+| `oracle-guided-reimpl` | family | experimental | behavioral-reimplementation | native-new | clean-room |
+| `guest-os-virtualization` | family | frontier | guest-os-vm | host-provided | binary-only |
+| `remote-stream` | family | proven | remote-host | host-provided | binary-only |
+| `pivot-delta` | modifier | proven | source-rebuild | native-new | source-available |
+
+<!-- END GENERATED: path-registry -->

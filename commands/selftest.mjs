@@ -10,7 +10,8 @@ import { measureEncodedBytes } from "../lib/localization.mjs";
 import { inspectGameMakerArchive } from "../lib/probes.mjs";
 import { auditShaderDir } from "../lib/tooling.mjs";
 import { normalizeCrlfBuffer } from "../templates/cooker/cook-manifest.mjs";
-import { VERSION } from "./_shared.mjs";
+import { VERSION, PORTIFY_ROOT } from "./_shared.mjs";
+import { loadPathRegistry, validatePathRegistry, checkPathConsistency, familyIds, modifierIds } from "../lib/paths.mjs";
 
 /**
  * Sabotage Selftest Suite (`portify selftest`, v1.0.0 — 16 deterministic sabotage gates):
@@ -379,6 +380,26 @@ export function cmdSelftest() {
     id: "control.cooker-lossless-sjis-crlf",
     pass: sjisNorm.changed && sjisNorm.buffer.equals(Buffer.from([0x54, 0x3d, 0x96, 0x60, 0x8c, 0xaf, 0x0a])),
     detail: `preserved Shift-JIS bytes cleanly (${sjisNorm.buffer.length}B)`,
+  });
+
+  // 23. Control: path registry is structurally valid (13 families + 1 modifier)
+  const registry = loadPathRegistry(PORTIFY_ROOT);
+  const registryErrors = validatePathRegistry(registry);
+  results.push({
+    id: "control.path-registry-valid",
+    pass: registryErrors.length === 0 && familyIds(registry).length === 13 && modifierIds(registry).join(",") === "pivot-delta",
+    detail: registryErrors.length ? registryErrors.join("; ") : `${familyIds(registry).length} families + ${modifierIds(registry).length} modifier`,
+  });
+
+  // 24. Sabotage: registry/docs/schema drift MUST be caught (stale "six paths" era)
+  const driftErrors = checkPathConsistency(PORTIFY_ROOT, registry);
+  const sabotaged = JSON.parse(JSON.stringify(registry));
+  sabotaged.paths.push({ ...sabotaged.paths[0] });
+  const sabotageCaught = validatePathRegistry(sabotaged).some((e) => e.includes("duplicate path id"));
+  results.push({
+    id: "sabotage.path-registry-drift",
+    pass: driftErrors.length === 0 && sabotageCaught,
+    detail: driftErrors.length ? driftErrors.join("; ") : "docs, schema enums, and generated table agree with registry; duplicate id caught",
   });
 
   const allPassed = results.every((r) => r.pass);

@@ -53,16 +53,25 @@ Since September 30, 2026, Indonesia entered the first phase of Android developer
 
 ---
 
-## 1. Six Porting Paths
+## 1. Porting Paths (13 path families + 1 modifier)
 
-`portify` explicitly models six distinct porting strategies:
+`patterns/path-registry.json` is the single source of truth for path ids, axes, and maturity; this section mirrors it and `portify selftest` fails on drift. A real port is usually a composition (for example recompiled CPU plus emulated services), recorded in `port-plan.json` as `selected_path` (primary family) plus the optional `path_composition` object. `pivot-delta` is a work-mode modifier, not an execution strategy.
 
 1. **`static-recomp`** — Binary-to-C++ ahead-of-time recompilation (e.g., N64Recomp, PS2Recomp, PSP Recomp) paired with a split-ABI runtime (`lib<game>_runtime.so` in APK shell + user-built `lib<game>_code.so` loaded via `dlopen` with explicit `GAME_ABI_VERSION` and SHA-256 validation).
 2. **`decomp-reimpl`** — Matching/non-matching decompilation or clean-room native engine reimplementation (C/C++/Rust) reading original disc/archive formats directly.
 3. **`engine-runtime-swap`** — Running an existing game's data on a target-native build of the **same engine runtime** (Godot 4 `.pck`/`GDPC`, Unity Mono player + IL `StubPatcher`, RPG Maker MV Capacitor shell, RGSS3 `mkxp-z`), replacing PC-only SDKs (Steamworks, Win32 P/Invoke) with clean stubs.
 4. **`engine-rebuild`** — Migrating or rebuilding game logic and assets on a modern cross-platform engine.
 5. **`embedded-emulator`** — Curated emulator / libretro core wrapper with per-game performance configs, shader caches, and custom touch/controller overlays.
-6. **`pivot-delta`** — Chained porting from an already-verified `port-profile.json` (e.g., `Console → PC → Android` or `Android → PC`), reusing proven `agnostic` layers and isolating only target deltas.
+6. **`lazy-jit-hybrid`** — Clean-room on-device lazy JIT (x86/x64 → ARM64) into a persistent code cache, with optional self-build AOT.
+7. **`direct-isa-shim`** — Same-ISA native execution with a syscall host and AOT shader translation.
+8. **`hybrid-recomp-emu`** — Statically recompiled main CPU plus emulated hardware services (DMA, audio DSP, kernel, GPU).
+9. **`compat-layer`** — Existing translation ecosystem wrapped in one Android app: Wine + Box64/FEX-Emu + DXVK/VKD3D + Turnip. Fastest route to playable for DRM-free PC binaries; verify license and source availability of every component before shipping.
+10. **`managed-vm-relocation`** — Run the original managed runtime (JVM, CLR, Lua) on the target and shim its native bindings (window, GL, input).
+11. **`oracle-guided-reimpl`** — Reimplement function by function, proving behavioral equivalence by differential testing against the original game on a reference emulator. Byte-exactness is not required.
+12. **`guest-os-virtualization`** — Run a guest OS in a VM on the target (for example Debian via Android AVF), then the game inside it. Maturity: `frontier`.
+13. **`remote-stream`** — The game runs on the owner's PC and the phone is a streaming client. Not a port; a playable fallback and a reference-frame source for oracles.
+
+Modifier: **`pivot-delta`** — Chained porting from an already-verified `port-profile.json` (e.g., `Console → PC → Android` or `Android → PC`), reusing proven `agnostic` layers and isolating only target deltas. Composes with any family above.
 
 ---
 

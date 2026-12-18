@@ -2,7 +2,7 @@
 /**
  * portify CLI (v3.0.1)
  * Deterministic, schema-validated gated game porting pipeline:
- *   init | doctor | runtime | validate | verify | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | re | report
+ *   init | doctor | runtime | validate | verify | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | re | report | paths
  *
  * Exit codes:
  *   0 = PASSED
@@ -34,6 +34,7 @@ import { cmdShaderAudit } from "../commands/shader-audit.mjs";
 import { cmdCook } from "../commands/cook.mjs";
 import { cmdExportControls } from "../commands/export-controls.mjs";
 import { cmdRecipe } from "../commands/recipe.mjs";
+import { cmdPaths } from "../commands/paths.mjs";
 
 export { overall, parseArgs } from "../commands/_shared.mjs";
 export { inspectExitInfo } from "../lib/adb.mjs";
@@ -44,7 +45,7 @@ function printHelp() {
   console.log(`portify v${VERSION} — Gated Cross-Platform Game Porting CLI
 
 Usage:
-  portify init            --dir <ports/game-id> --id <game-id> [--from windows-x64] [--to android-arm64|android-armv7-legacy|windows-x64|linux-x64|linux-arm64|macos-arm64|web-wasm|ios-arm64] [--path static-recomp|decomp-reimpl|engine-runtime-swap|engine-rebuild|embedded-emulator|pivot-delta|lazy-jit-hybrid|direct-isa-shim|hybrid-recomp-emu] [--mode decoupled-shell|bundled-standalone] [--template rpgmv|godot4|godot3|mkxpz|gamemaker|fna|love2d|renpy|portmaster|recomp-byor] [--input-mode direct-touch|trackpad-cursor|hybrid|virtual-gamepad|gesture-only]
+  portify init            --dir <ports/game-id> --id <game-id> [--from windows-x64] [--to android-arm64|android-armv7-legacy|windows-x64|linux-x64|linux-arm64|macos-arm64|web-wasm|ios-arm64] [--path static-recomp|decomp-reimpl|engine-runtime-swap|engine-rebuild|embedded-emulator|lazy-jit-hybrid|direct-isa-shim|hybrid-recomp-emu|compat-layer|managed-vm-relocation|oracle-guided-reimpl|guest-os-virtualization|remote-stream|pivot-delta] [--mode decoupled-shell|bundled-standalone] [--template rpgmv|godot4|godot3|mkxpz|gamemaker|fna|love2d|renpy|portmaster|recomp-byor] [--input-mode direct-touch|trackpad-cursor|hybrid|virtual-gamepad|gesture-only]
   portify doctor          --project <dir> [--source <game-dir-or-console-image>] [--tier tier-1gb-handheld|tier-2gb-entry|tier-4gb-mid|tier-8gb-flagship]
   portify runtime         <list|match> [--project <dir>] [--source <game-dir>] [--to <target>] [--engine <name>]
   portify validate        --project <dir>
@@ -63,6 +64,7 @@ Usage:
   portify pivot           --project <dir> --to <target> [--record]
   portify re              <init|progress|check> --project <dir>
   portify report          --project <dir> [--out <dashboard.html>]
+  portify paths           list [--json]   (path families + modifiers from patterns/path-registry.json)
 `);
 }
 
@@ -103,6 +105,9 @@ if (isMain) {
       break;
     case "recipe":
       cmdRecipe(args);
+      break;
+    case "paths":
+      cmdPaths(args);
       break;
     case "export-controls":
       cmdExportControls(args);

@@ -16,7 +16,27 @@
     },
     "selected_path": {
       "type": "string",
-      "enum": ["static-recomp", "decomp-reimpl", "engine-runtime-swap", "engine-rebuild", "embedded-emulator", "pivot-delta", "lazy-jit-hybrid", "direct-isa-shim", "hybrid-recomp-emu"]
+      "enum": ["static-recomp", "decomp-reimpl", "engine-runtime-swap", "engine-rebuild", "embedded-emulator", "lazy-jit-hybrid", "direct-isa-shim", "hybrid-recomp-emu", "compat-layer", "managed-vm-relocation", "oracle-guided-reimpl", "guest-os-virtualization", "remote-stream", "pivot-delta"]
+    },
+    "path_composition": {
+      "type": "object",
+      "description": "Optional composition of path families and modifiers from patterns/path-registry.json. selected_path stays the primary family string for backward compatibility.",
+      "required": ["primary"],
+      "properties": {
+        "primary": { "type": "string", "enum": ["static-recomp", "decomp-reimpl", "engine-runtime-swap", "engine-rebuild", "embedded-emulator", "lazy-jit-hybrid", "direct-isa-shim", "hybrid-recomp-emu", "compat-layer", "managed-vm-relocation", "oracle-guided-reimpl", "guest-os-virtualization", "remote-stream", "pivot-delta"] },
+        "composition": { "type": "array", "items": { "type": "string", "enum": ["static-recomp", "decomp-reimpl", "engine-runtime-swap", "engine-rebuild", "embedded-emulator", "lazy-jit-hybrid", "direct-isa-shim", "hybrid-recomp-emu", "compat-layer", "managed-vm-relocation", "oracle-guided-reimpl", "guest-os-virtualization", "remote-stream", "pivot-delta"] } },
+        "axes": {
+          "type": "object",
+          "properties": {
+            "execution": { "type": "string" },
+            "services": { "type": "string" },
+            "content": { "type": "string", "enum": ["decoupled-shell", "bundled-standalone", "cooked", "zero-copy-container", "streaming"] },
+            "provenance": { "type": "string", "enum": ["source-available", "decomp-available", "binary-only", "clean-room"] }
+          }
+        },
+        "maturity": { "type": "string", "enum": ["proven", "experimental", "frontier"] },
+        "modifiers": { "type": "array", "items": { "type": "string", "enum": ["static-recomp", "decomp-reimpl", "engine-runtime-swap", "engine-rebuild", "embedded-emulator", "lazy-jit-hybrid", "direct-isa-shim", "hybrid-recomp-emu", "compat-layer", "managed-vm-relocation", "oracle-guided-reimpl", "guest-os-virtualization", "remote-stream", "pivot-delta"] } }
+      }
     },
     "alternative_paths": {
       "type": "array",
@@ -26,7 +46,7 @@
         "properties": {
           "path": {
             "type": "string",
-            "enum": ["static-recomp", "decomp-reimpl", "engine-runtime-swap", "engine-rebuild", "embedded-emulator", "pivot-delta", "lazy-jit-hybrid", "direct-isa-shim", "hybrid-recomp-emu"]
+            "enum": ["static-recomp", "decomp-reimpl", "engine-runtime-swap", "engine-rebuild", "embedded-emulator", "lazy-jit-hybrid", "direct-isa-shim", "hybrid-recomp-emu", "compat-layer", "managed-vm-relocation", "oracle-guided-reimpl", "guest-os-virtualization", "remote-stream", "pivot-delta"]
           },
           "feasibility": { "type": "string", "enum": ["recommended", "viable", "experimental", "infeasible"] },
           "effort": { "type": "string", "enum": ["low", "medium", "high", "very-high"] },

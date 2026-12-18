@@ -1177,3 +1177,35 @@ test("v3.0.1: Direct Import by Default, doctor requires_cooker detection & Direc
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("v3.1.0 phase 1: path registry is the single source of truth (13 families + pivot-delta modifier)", async () => {
+  const { loadPathRegistry, validatePathRegistry, checkPathConsistency, familyIds, modifierIds, pathIds } =
+    await import("../lib/paths.mjs");
+  const { VALID_PATHS } = await import("../lib/schema.mjs");
+  const root = path.resolve(__dirname, "..");
+  const registry = loadPathRegistry(root);
+  assert.deepEqual(validatePathRegistry(registry), []);
+  assert.equal(familyIds(registry).length, 13);
+  assert.deepEqual(modifierIds(registry), ["pivot-delta"]);
+  assert.deepEqual(VALID_PATHS, pathIds(registry));
+  assert.deepEqual(checkPathConsistency(root, registry), []);
+  for (const id of ["compat-layer", "managed-vm-relocation", "oracle-guided-reimpl", "guest-os-virtualization", "remote-stream"]) {
+    assert.ok(VALID_PATHS.includes(id), `missing new path family ${id}`);
+  }
+});
+
+test("v3.1.0 phase 1: portify paths list and init accept new path families", () => {
+  const list = runCli(["paths", "list"]);
+  assert.equal(list.status, 0, list.stderr);
+  assert.match(list.stdout, /13 path families \+ 1 modifier/);
+  assert.match(list.stdout, /compat-layer/);
+  assert.match(list.stdout, /oracle-guided-reimpl/);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-paths-"));
+  const proj = path.join(root, "ports", "compatgame");
+  const res = runCli(["init", "--dir", proj, "--id", "compatgame", "--from", "windows-x64", "--to", "android-arm64", "--path", "compat-layer", "--mode", "decoupled-shell"]);
+  assert.equal(res.status, 0, res.stderr);
+  const plan = JSON.parse(fs.readFileSync(path.join(proj, "port-plan.json"), "utf8"));
+  assert.equal(plan.selected_path, "compat-layer");
+  const validate = runCli(["validate", "--project", proj]);
+  assert.equal(validate.status, 0, validate.stdout + validate.stderr);
+});

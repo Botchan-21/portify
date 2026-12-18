@@ -18,13 +18,21 @@ Inspired by the artifact-first verification philosophy of [`tt-a1i/archify`](htt
 
 1. **Gated Pipeline, Never Blind Editing:** An AI agent cannot advance from Phase `N` to Phase `N+1` without a passing machine-readable receipt from `portify verify` or `portify doctor`. `portify doctor` is explicitly allowed to conclude **`infeasible`**.
 2. **One VFS, One PAL:** All OS quirks (surface recreation, case-insensitive path lookup, atomic saves, safe-area cutouts, thermal throttling) live in a single Platform Abstraction Layer (SDL3-first) and Virtual File System—never scattered across game code.
-3. **Six First-Class Porting Paths:**
+3. **Porting Paths (13 path families + 1 modifier):** Defined once in `patterns/path-registry.json`; run `portify paths list` for the registry view.
    - `static-recomp` — Ahead-of-time binary-to-C++ recompilation + split-ABI `dlopen` runtime
    - `decomp-reimpl` — Decompilation or native clean-room engine reimplementation
    - `engine-runtime-swap` — Swapping/wrapping the same engine runtime on the target (Godot, Unity Mono, RPG Maker MV/VX Ace) with SDK stubs & asset importers
    - `engine-rebuild` — Rebuilding or migrating assets/scripts on a target-capable engine
    - `embedded-emulator` — Curated emulator/libretro wrapper with per-game profiles & custom overlays
-   - `pivot-delta` — Chained porting from an existing verified `port-profile.json` (e.g., Console → PC → Android, or Android → PC)
+   - `lazy-jit-hybrid` — Clean-room on-device lazy JIT (x86/x64 → ARM64) + persistent code cache
+   - `direct-isa-shim` — Same-ISA native execution + syscall host + AOT shader translation
+   - `hybrid-recomp-emu` — Statically recompiled CPU + emulated hardware services
+   - `compat-layer` — Wine + Box64/FEX-Emu + DXVK/VKD3D wrapped in one Android app (DRM-free titles)
+   - `managed-vm-relocation` — Original managed runtime (JVM/CLR/Lua) on target + native-binding shims
+   - `oracle-guided-reimpl` — Function-by-function reimplementation proven by differential testing against a reference build
+   - `guest-os-virtualization` — Guest OS in a target VM, game inside it (frontier)
+   - `remote-stream` — Game on the owner's PC, phone as streaming client (fallback + oracle reference frames)
+   - Modifier: `pivot-delta` — Chained porting from an existing verified `port-profile.json`, composing with any family above
 4. **Dual Output Packaging Modes:**
    - `decoupled-shell` — Clean APK shell / PC runner + SAF/file importer + integrity check (legal/clean-room default for commercial games)
    - `bundled-standalone` — Self-contained APK (`arm64-v8a`) or portable PC build for owned IP / open-source assets
@@ -58,6 +66,7 @@ portify/
 │   ├── recipe.mjs                  # Source-aware recipegame.json generator for portify-pack web converter
 │   └── probes.mjs                  # Source-game probes: engine signatures, Unity/Godot/RGSS, APK/ABI ABI probes
 ├── patterns/
+│   ├── path-registry.json        # Single source of truth: 13 path families + 1 modifier, axes & maturity
 │   ├── failure-patterns.json       # Living Failure Pattern Library (Sol Trigger, Felvidek, DreadOut, Yosuga no Sora)
 │   ├── mobile-gpu-quirks.json      # Android 17, Adreno, Mali, Xclipse, FUSE, statx & largeHeap quirks database
 │   ├── runtime-registry.json       # PortMaster-inspired version-pinned engine runtime & shell matrix (v2.0.0)
@@ -72,7 +81,7 @@ portify/
 │   ├── recipegame.schema.json      # Portable zero-asset conversion recipe for portify-pack browser PWA
 │   └── receipt.schema.json         # Cryptographic gate receipts
 ├── references/                     # Modular playbooks loaded on demand
-│   ├── paths.md                    # 6 porting paths & selection matrix
+│   ├── paths.md                    # 13 path families + 1 modifier & selection matrix
 │   ├── console-static-recomp.md    # 5-step black-screen diagnosis, VRAM RTT, TEXENV, PMF, Stub Debt, Parity
 │   ├── lazy-streaming.md           # Fixed GPU budget LRU (no onTrimMemory), SPSC audio ring, video streaming
 │   ├── localization-3pass.md       # 3-Pass localization workflow, VWF/FreeType, pixel box metrics, git hygiene
@@ -138,7 +147,7 @@ For `decoupled-shell` ports, ship your clean APK/PortMaster shell alongside `rec
 - **1-Click Deep-Link:** `https://botchan-21.github.io/portify-pack/?recipe=<raw-url-to-recipegame.json>`
 
 Open the generated `portify-dashboard.html` in any desktop or mobile browser to explore:
-- **Tab 1 — Path & Packaging Explorer:** Compare all 6 porting paths and `decoupled-shell` vs `bundled-standalone`.
+- **Tab 1 — Path & Packaging Explorer:** Compare all 13 path families + 1 modifier and `decoupled-shell` vs `bundled-standalone`.
 - **Tab 2 — PAL & Pivot Delta Matrix:** Inspect layer portability (`agnostic`, `adapt`, `platform_specific`, `unknown`), assumptions, and dependencies.
 - **Tab 3 — Interactive Controls Simulator:** Live drag-and-resize editor reading the exact `controls.json` schema, with 16:9 / 20:9 / Foldable + notch presets, automatic `<48 dp` / overlap / safe-area warnings, multi-touch Pointer Events testing, and one-click JSON export.
 - **Tab 4 — Test Lanes & Gate Receipts:** Inspect verification receipts, SHA-256 hashes, and the 8-point Android torture test checklist.

@@ -3,7 +3,7 @@ name: portify
 description: >
   Gated, schema-validated AI Agent Skill for cross-platform game porting (Console, PC, and Android arm64-v8a).
   Enforces feasibility auditing (portify doctor), typed JSON contracts (port-plan, port-profile, controls, receipts),
-  six porting paths (static-recomp, decomp-reimpl, engine-runtime-swap, engine-rebuild, embedded-emulator, pivot-delta),
+  13 path families + 1 modifier from patterns/path-registry.json (static-recomp, decomp-reimpl, engine-runtime-swap, engine-rebuild, embedded-emulator, lazy-jit-hybrid, direct-isa-shim, hybrid-recomp-emu, compat-layer, managed-vm-relocation, oracle-guided-reimpl, guest-os-virtualization, remote-stream, plus the pivot-delta modifier),
   dual packaging modes (decoupled-shell vs bundled-standalone), verified logic-to-control hooks, multi-lane testing,
   and single-file interactive HTML reporting.
   USE FOR: porting games across Console, PC, and Android; auditing game porting feasibility; designing context-aware
@@ -64,7 +64,7 @@ Check for:
 - PC SDK blockers (Steamworks, Win32 P/Invoke, FMOD, 32-bit-only runtimes, TEXTREL).
 - Hardcoded `4096` page-size assumptions.
 
-Load `references/paths.md` to select the right path among the 6 supported strategies.
+Load `references/paths.md` and `patterns/path-registry.json` to select the right path among the 13 path families + 1 modifier. `pivot-delta` is a modifier that composes with a family, not an execution strategy by itself. Run `portify paths list` for the registry view.
 
 ### Stage 2 — Write Typed Contracts (`port-plan.json`, `port-profile.json`, `controls.json`)
 Before touching game code, populate and validate the JSON contracts against `schemas/`:

@@ -1,0 +1,220 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portify.dev/schemas/path-registry.schema.json",
+  "title": "portify Path Registry",
+  "description": "Single source of truth for porting path families, modifiers, axes, and maturity (patterns/path-registry.json).",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "registry_version",
+    "axes",
+    "paths"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "registry_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "description": {
+      "type": "string"
+    },
+    "axes": {
+      "type": "object",
+      "required": [
+        "execution",
+        "services",
+        "content",
+        "provenance",
+        "maturity"
+      ],
+      "properties": {
+        "execution": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "content": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "provenance": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "maturity": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "paths": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "summary",
+          "axes",
+          "maturity",
+          "preconditions",
+          "required_evidence",
+          "known_blockers",
+          "reference_repos",
+          "oracle_requirements",
+          "cost_model",
+          "playbook"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "static-recomp",
+              "decomp-reimpl",
+              "engine-runtime-swap",
+              "engine-rebuild",
+              "embedded-emulator",
+              "lazy-jit-hybrid",
+              "direct-isa-shim",
+              "hybrid-recomp-emu",
+              "compat-layer",
+              "managed-vm-relocation",
+              "oracle-guided-reimpl",
+              "guest-os-virtualization",
+              "remote-stream",
+              "pivot-delta"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "family",
+              "modifier"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1
+          },
+          "axes": {
+            "type": "object",
+            "required": [
+              "execution",
+              "services",
+              "provenance"
+            ],
+            "properties": {
+              "execution": {
+                "type": "string",
+                "minLength": 1
+              },
+              "services": {
+                "type": "string",
+                "minLength": 1
+              },
+              "provenance": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "maturity": {
+            "type": "string",
+            "enum": [
+              "proven",
+              "experimental",
+              "frontier"
+            ]
+          },
+          "preconditions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "required_evidence": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "known_blockers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reference_repos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "oracle_requirements": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cost_model": {
+            "type": "object",
+            "required": [
+              "time_to_first_boot",
+              "per_game_polish"
+            ],
+            "properties": {
+              "time_to_first_boot": {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ]
+              },
+              "per_game_polish": {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ]
+              }
+            }
+          },
+          "playbook": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}
