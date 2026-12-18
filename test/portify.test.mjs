@@ -55,9 +55,18 @@ const __dirname = path.dirname(__filename);
 const CLI = path.resolve(__dirname, "..", "bin", "portify.mjs");
 
 function runCli(args, envExtra = {}) {
+  // Windows env keys are case-insensitive and usually spelled "Path";
+  // spreading a new "PATH" over it leaves both keys and the stale one can
+  // win in the child. Normalize before applying overrides.
+  const env = { ...process.env };
+  if (envExtra.PATH !== undefined) {
+    for (const key of Object.keys(env)) {
+      if (key.toLowerCase() === "path") delete env[key];
+    }
+  }
   return spawnSync(process.execPath, [CLI, ...args], {
     encoding: "utf8",
-    env: { ...process.env, ...envExtra },
+    env: { ...env, ...envExtra },
   });
 }
 
