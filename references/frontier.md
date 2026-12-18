@@ -76,6 +76,8 @@ The policy is versioned with the project: egress and DNS denied (including packa
 
 The audit does **not** claim isolation exists. `sandbox_gate_passed` stays false until a real backend (microVM, user-namespace + seccomp, or WSL2) proves egress denial and workspace confinement with escape tests. Until then L3+ remains locked.
 
-## What lands next
+## Release state (v3.1.0)
 
-Playbooks for the new path families, the sandbox backend, and the 3.1.0 release sync. Until the sandbox gate passes, frontier work stays at L0–L2: assumption audits, isolation reproducers, and instrumentation, all recorded in the ledger.
+Shipped in 3.1.0: path registry, doctor v2, frontier ledger/governor/dossier, oracle hash-locking, sandbox policy/audit, and full playbooks for `compat-layer` and `oracle-guided-reimpl`.
+
+Deliberately not in 3.1.0: the sandbox isolation backend and signed receipts with verifier separation (3.2.0), and cross-port memory promotion plus Frontier Bench (3.3.0). Until the sandbox gate passes, frontier work stays at L0–L2: assumption audits, isolation reproducers, and instrumentation, all recorded in the ledger.

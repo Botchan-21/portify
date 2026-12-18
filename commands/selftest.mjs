@@ -519,6 +519,20 @@ export function cmdSelftest() {
     detail: "default policy valid; open egress and gate-without-backend rejected",
   });
 
+  // 31. Control: version strings stay in sync across package, CLI, and headers
+  const pkgVersion = JSON.parse(fs.readFileSync(path.join(PORTIFY_ROOT, "package.json"), "utf8")).version;
+  const headerFiles = ["README.md", "SPEC.md", "docs/TUTORIAL.md", "bin/portify.mjs"];
+  const staleHeaders = headerFiles.filter((rel) => {
+    const text = fs.readFileSync(path.join(PORTIFY_ROOT, rel), "utf8");
+    return !text.includes(`v${VERSION}`);
+  });
+  const changelog = fs.readFileSync(path.join(PORTIFY_ROOT, "CHANGELOG.md"), "utf8");
+  results.push({
+    id: "control.version-sync",
+    pass: pkgVersion === VERSION && staleHeaders.length === 0 && changelog.includes(`## ${VERSION}`),
+    detail: `package=${pkgVersion} cli=${VERSION} stale headers=${staleHeaders.join(",") || "none"}`,
+  });
+
   const allPassed = results.every((r) => r.pass);
   console.log(`\n=== portify selftest (Sabotage Suite v${VERSION}) ===`);
   console.log(`Result: ${allPassed ? "PASSED" : "FAILED"} (${results.filter((r) => r.pass).length}/${results.length} caught)`);
