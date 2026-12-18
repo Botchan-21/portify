@@ -107,7 +107,7 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
         execAdbSync(adbBin, ["-s", deviceSerial, "shell", "am", "force-stop", pkg], { stdio: "ignore" });
       } catch {}
       try {
-        execFileSync(
+        execAdbSync(
           adbBin,
           ["-s", deviceSerial, "shell", "monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1"],
           { stdio: "ignore" }
@@ -199,7 +199,7 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
       if (fs.existsSync(hlPath)) healthRaw = fs.readFileSync(hlPath, "utf8");
     } else {
       try {
-        healthRaw = execFileSync(
+        healthRaw = execAdbSync(
           adbBin,
           ["-s", deviceSerial, "logcat", "-d", "-s", "PortifyHealth", "PortifyStub", "PortifyFallback", "chromium"],
           { stdio: ["ignore", "pipe", "ignore"], maxBuffer: EXEC_MAX_BUFFER }
