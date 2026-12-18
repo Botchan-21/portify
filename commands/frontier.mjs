@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { writeReceipt } from "./_shared.mjs";
 import { validateBlockers } from "../lib/frontier.mjs";
+import { confirmationGate, loadOracles, getOracle } from "../lib/oracle.mjs";
 import {
   defaultBudget,
   frontierDir,
@@ -106,6 +107,18 @@ export function cmdFrontier(args) {
   if (sub === "log") {
     const state = requireState(projectDir);
     if (args.resolve !== undefined) {
+      if (args.result === "confirmed") {
+        const planned = state.entries.find((e) => e.seq === Number(args.resolve) && e.result === "planned");
+        if (!planned) {
+          console.error(`Frontier log rejected:\n  - no planned experiment at seq ${args.resolve}`);
+          process.exit(1);
+        }
+        const gate = confirmationGate(projectDir, planned);
+        if (!gate.ok) {
+          console.error(`Frontier log rejected (oracle integrity):\n  - ${gate.errors.join("\n  - ")}`);
+          process.exit(1);
+        }
+      }
       const result = resolveExperiment(projectDir, state, {
         resolves: Number(args.resolve),
         result: args.result,
@@ -143,6 +156,12 @@ export function cmdFrontier(args) {
       process.exit(1);
     }
     for (const warning of result.warnings || []) console.log(`Warning: ${warning}`);
+    const oracleEntry = getOracle(loadOracles(projectDir), result.entry.oracle);
+    if (!oracleEntry) {
+      console.log(`Warning: oracle ${result.entry.oracle} is not registered; this experiment can be refuted but never confirmed until a locked oracle verdict exists.`);
+    } else if (!oracleEntry.locked) {
+      console.log(`Warning: oracle ${result.entry.oracle} is registered but not locked; lock it before running the experiment.`);
+    }
     console.log(
       `Planned experiment seq ${result.entry.seq} for ${result.entry.blocker} at ${result.entry.level}. Resolve it with: portify frontier log --project ${projectDir} --resolve ${result.entry.seq} --result confirmed|refuted|inconclusive --observed "..."`
     );

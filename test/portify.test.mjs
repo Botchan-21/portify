@@ -1320,3 +1320,52 @@ test("v3.1.0 phase 3: frontier ledger cycle, governor locks, and dossier", () =>
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("v3.1.0 phase 4: oracle lock/run, confirmed gate, and sandbox audit", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-oracle-cli-"));
+  try {
+    const proj = path.join(root, "ports", "oraclegame");
+    assert.equal(runCli(["init", "--dir", proj, "--id", "oraclegame", "--from", "windows-x64", "--to", "android-arm64", "--path", "engine-rebuild", "--mode", "decoupled-shell"]).status, 0);
+    const profilePath = path.join(proj, "port-profile.json");
+    const profile = JSON.parse(fs.readFileSync(profilePath, "utf8"));
+    profile.game.code_origin = "binary_only";
+    fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2) + "\n", "utf8");
+    runCli(["doctor", "--project", proj]);
+    assert.equal(runCli(["frontier", "init", "--project", proj]).status, 0);
+
+    fs.writeFileSync(path.join(proj, "ref-quad.txt"), "PASS\n", "utf8");
+    assert.equal(runCli(["oracle", "add", "--project", proj, "--id", "O-quad", "--kind", "file-contains", "--file", "ref-quad.txt", "--pattern", "PASS", "--files", "ref-quad.txt"]).status, 0);
+    // Unlocked oracle cannot run.
+    assert.equal(runCli(["oracle", "run", "--project", proj, "--id", "O-quad"]).status, 1);
+    assert.equal(runCli(["oracle", "lock", "--project", proj, "--id", "O-quad"]).status, 0);
+
+    const planned = runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L1", "--hypothesis", "quad renders", "--flips", "A-01", "--predicted", "quad PASS", "--oracle", "O-quad"]);
+    assert.equal(planned.status, 0, planned.stderr);
+    // Confirmed without a verdict is rejected.
+    const early = runCli(["frontier", "log", "--project", proj, "--resolve", "1", "--result", "confirmed", "--observed", "looks fine"]);
+    assert.equal(early.status, 1);
+    assert.match(early.stderr, /oracle/);
+    // Run the locked oracle, then confirmation succeeds.
+    assert.equal(runCli(["oracle", "run", "--project", proj, "--id", "O-quad"]).status, 0);
+    const confirmed = runCli(["frontier", "log", "--project", proj, "--resolve", "1", "--result", "confirmed", "--observed", "quad PASS by O-quad"]);
+    assert.equal(confirmed.status, 0, confirmed.stderr);
+
+    // Tampering with the locked file fails integrity.
+    fs.writeFileSync(path.join(proj, "ref-quad.txt"), "PASS!\n", "utf8");
+    const tampered = runCli(["oracle", "run", "--project", proj, "--id", "O-quad"]);
+    assert.equal(tampered.status, 1);
+    assert.match(tampered.stderr, /integrity/);
+    fs.writeFileSync(path.join(proj, "ref-quad.txt"), "PASS\n", "utf8");
+
+    // Sandbox policy + audit; secret material fails the audit.
+    assert.equal(runCli(["sandbox", "policy", "--project", proj]).status, 0);
+    const audit = runCli(["sandbox", "audit", "--project", proj, "--json"]);
+    assert.equal(audit.status, 0, audit.stdout + audit.stderr);
+    assert.equal(JSON.parse(audit.stdout).sandbox_gate_passed, false);
+    fs.writeFileSync(path.join(proj, "leak.txt"), "token ghp_1234567890abcdefghij1234\n", "utf8");
+    const dirty = runCli(["sandbox", "audit", "--project", proj]);
+    assert.equal(dirty.status, 1);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

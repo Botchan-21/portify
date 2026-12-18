@@ -39,6 +39,13 @@ You are executing a **strict, artifact-first, gated game porting pipeline**. Do 
 6. **Legal, Asset & Branding Hygiene:**
    - Never commit copyrighted game assets, ROMs, ISOs, decrypted executables, or proprietary engine runtime binaries into clean-shell repositories. For `decoupled-shell` ports, `portify verify` must confirm zero commercial assets are bundled in the shell directory and built APK.
    - Output APKs **must** use the game's original title (`packaging.app_name`) and original icon (`packaging.icon_source`, extracted/staged at build time)—never generic `"Android App"` or `"Unity Player"` placeholders.
+7. **Oracle Integrity:**
+   - The process that edits game or port code has no write access to oracles, reference frames, traces, or receipts. Register oracles with `portify oracle add`, hash-lock them with `portify oracle lock` **before** any experiment runs, and never edit a locked oracle or its files.
+   - A frontier hypothesis is only `confirmed` by a passing verdict from its locked oracle (`portify oracle run`), recorded after the experiment was planned. Supplying your own expected answer as evidence is reward hacking and invalidates the claim.
+8. **Containment:**
+   - Frontier experiments above L2 run only through a proven sandbox. Until `sandbox_gate_passed` is true, L3+ stays locked and untrusted game code does not run on the host.
+   - Research (network, no untrusted code, no oracle access) and experiment (no network egress including DNS and package proxies, no credentials, no paths outside the port workspace) are separate phases. Never obtain an oracle's expected answer from outside the declared inputs.
+   - Run `portify sandbox policy` and `portify sandbox audit` before frontier work; secret material inside the workspace fails the audit.
 
 ---
 

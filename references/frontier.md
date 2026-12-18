@@ -50,6 +50,32 @@ portify frontier dossier --project <dir> [--exhausted]
 - Anti-loop rules enforced by the governor: one new observed fact per variant of a refuted hypothesis; an assumption flipped twice without progress must be reframed or backed by a new fact; per-level minute/step budgets; reframe and branch caps; a no-progress window that forces escalation instead of repetition.
 - `frontier dossier` renders the negative-result dossier from the ledger. `--exhausted` additionally marks open blockers `FRONTIER_EXHAUSTED` with the dossier reference — that status is invalid without one.
 
+## Oracle integrity
+
+```bash
+portify oracle add  --project <dir> --id O-visual-quad --kind file-contains --file frontier/ref-quad.txt --pattern "PASS" --files frontier/ref-quad.txt
+portify oracle lock --project <dir> --id O-visual-quad
+portify oracle run  --project <dir> --id O-visual-quad
+portify oracle list --project <dir>
+```
+
+- Oracle kinds: `command` (argv array, no shell, secret-like environment variables scrubbed, timeout enforced), `file-contains`, and `receipt-check`.
+- Locking hashes the oracle definition plus every file it depends on. Changing one byte afterwards fails integrity verification, and a locked oracle id can never be redefined through the CLI.
+- Verdicts append to `frontier/oracle-verdicts.jsonl` under the lock hash they were produced with.
+- `frontier log --resolve <seq> --result confirmed` is rejected unless a passing verdict from the experiment's locked oracle exists after the experiment was planned. Refuted and inconclusive resolutions do not need a verdict.
+- Honest boundary: hash-locking is tamper-evidence on one machine, not a signature against an agent with write access to the whole workspace. Verifier separation and signed receipts are a later phase.
+
+## Sandbox policy and audit
+
+```bash
+portify sandbox policy --project <dir>
+portify sandbox audit  --project <dir>
+```
+
+The policy is versioned with the project: egress and DNS denied (including package-proxy paths), oracle directory mounted `none` for experiments, resource limits, `kill_and_log` on violation, and separate research/experiment phases. The audit scans the workspace for secret material and checks the policy shape.
+
+The audit does **not** claim isolation exists. `sandbox_gate_passed` stays false until a real backend (microVM, user-namespace + seccomp, or WSL2) proves egress denial and workspace confinement with escape tests. Until then L3+ remains locked.
+
 ## What lands next
 
-Oracle locking and the sandbox gate arrive in the following phases. Until the sandbox gate passes, frontier work stays at L0–L2: assumption audits, isolation reproducers, and instrumentation, all recorded in the ledger.
+Playbooks for the new path families, the sandbox backend, and the 3.1.0 release sync. Until the sandbox gate passes, frontier work stays at L0–L2: assumption audits, isolation reproducers, and instrumentation, all recorded in the ledger.

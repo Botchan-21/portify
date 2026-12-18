@@ -14,6 +14,8 @@ import { VERSION, PORTIFY_ROOT } from "./_shared.mjs";
 import { loadPathRegistry, validatePathRegistry, checkPathConsistency, familyIds, modifierIds } from "../lib/paths.mjs";
 import { blockersFromChecks, validateBlockers, deriveFeasibility, rankPaths, normalizeFeasibility } from "../lib/frontier.mjs";
 import { defaultBudget, governExperiment, verifyLedger, entryHash } from "../lib/frontier-ledger.mjs";
+import { addOracle, lockOracle, runOracle, verifyOracleIntegrity, loadOracles, getOracle, confirmationGate } from "../lib/oracle.mjs";
+import { defaultSandboxPolicy, validateSandboxPolicy } from "../lib/sandbox.mjs";
 
 /**
  * Sabotage Selftest Suite (`portify selftest`, v1.0.0 — 16 deterministic sabotage gates):
@@ -474,6 +476,47 @@ export function cmdSelftest() {
     id: "sabotage.frontier-ledger-tamper",
     pass: verifyLedger([e1, e2]).length === 0 && verifyLedger(tampered).length > 0,
     detail: "clean chain verifies; edited history detected",
+  });
+
+  // 29. Sabotage: changing one byte of a locked oracle file MUST fail integrity
+  const tmpOracleDir = fs.mkdtempSync(path.join(os.tmpdir(), "portify-oracle-"));
+  try {
+    fs.mkdirSync(path.join(tmpOracleDir, "frontier"), { recursive: true });
+    fs.writeFileSync(path.join(tmpOracleDir, "ref.txt"), "PASS\n", "utf8");
+    addOracle(tmpOracleDir, { id: "O-ref", kind: "file-contains", file: "ref.txt", pattern: "PASS", files: ["ref.txt"] });
+    const unlockedRun = runOracle(tmpOracleDir, "O-ref");
+    lockOracle(tmpOracleDir, "O-ref");
+    const cleanRun = runOracle(tmpOracleDir, "O-ref");
+    const gateBefore = confirmationGate(tmpOracleDir, { oracle: "O-ref", timestamp: new Date(Date.now() - 60000).toISOString() });
+    fs.writeFileSync(path.join(tmpOracleDir, "ref.txt"), "PASS!\n", "utf8");
+    const tampered = verifyOracleIntegrity(tmpOracleDir, getOracle(loadOracles(tmpOracleDir), "O-ref"));
+    const tamperedRun = runOracle(tmpOracleDir, "O-ref");
+    const redefine = addOracle(tmpOracleDir, { id: "O-ref", kind: "file-contains", file: "ref.txt", pattern: "PASS!", files: ["ref.txt"] });
+    results.push({
+      id: "sabotage.oracle-lock-tamper",
+      pass:
+        !unlockedRun.ok &&
+        cleanRun.ok && cleanRun.verdict.result === "pass" &&
+        gateBefore.ok &&
+        tampered.length > 0 &&
+        !tamperedRun.ok && tamperedRun.integrity_failed === true &&
+        !redefine.ok,
+      detail: "unlocked run refused; locked run passes; one-byte edit fails integrity; locked id cannot be redefined",
+    });
+  } finally {
+    fs.rmSync(tmpOracleDir, { recursive: true, force: true });
+  }
+
+  // 30. Sabotage: sandbox policy with open egress or a fake gate MUST be rejected
+  const openPolicy = { ...defaultSandboxPolicy(), network: { egress: "allow", dns: "deny" } };
+  const fakeGate = { ...defaultSandboxPolicy(), sandbox_gate_passed: true, backend: "none" };
+  results.push({
+    id: "sabotage.sandbox-policy",
+    pass:
+      validateSandboxPolicy(defaultSandboxPolicy()).length === 0 &&
+      validateSandboxPolicy(openPolicy).length > 0 &&
+      validateSandboxPolicy(fakeGate).length > 0,
+    detail: "default policy valid; open egress and gate-without-backend rejected",
   });
 
   const allPassed = results.every((r) => r.pass);

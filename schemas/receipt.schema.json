@@ -10,7 +10,7 @@
     "portify_version": { "type": "string" },
     "command": {
       "type": "string",
-      "enum": ["doctor", "validate", "verify", "visual", "diverge", "patch-check", "loc", "pivot", "trace", "runtime", "shader-audit", "cook", "export-controls", "recipe", "re", "paths", "frontier"]
+      "enum": ["doctor", "validate", "verify", "visual", "diverge", "patch-check", "loc", "pivot", "trace", "runtime", "shader-audit", "cook", "export-controls", "recipe", "re", "paths", "frontier", "oracle", "sandbox"]
     },
     "lane": { "type": "string", "enum": ["static", "headless", "adb", "avd", "pc", "parity"] },
     "timestamp": { "type": "string" },
