@@ -12,7 +12,7 @@
     "portify": "./bin/portify.mjs"
   },
   "scripts": {
-    "test": "node --test test/portify.test.mjs",
+    "test": "node scripts/run-tests.mjs",
     "selftest": "node ./bin/portify.mjs selftest",
     "replay": "node ./scripts/replay-corpus.mjs",
     "demo:report": "node ./bin/portify.mjs report --project ./examples/demo-port --out ./examples/demo-port/portify-dashboard.html",
