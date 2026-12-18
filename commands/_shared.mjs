@@ -195,11 +195,20 @@ export function resolveTool(toolName) {
   try {
     const finder = IS_WIN ? "where" : "which";
     // `where <name>` honors PATHEXT, so .exe/.cmd/.bat shims all resolve.
-    const out = execFileSync(finder, [IS_WIN ? toolName : exe], { stdio: ["ignore", "pipe", "ignore"] })
+    const lines = execFileSync(finder, [IS_WIN ? toolName : exe], { stdio: ["ignore", "pipe", "ignore"] })
       .toString()
-      .trim()
-      .split(/\r?\n/)[0];
-    if (out && fs.existsSync(out.trim())) return out.trim();
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    // Windows cannot execute an extensionless file even when `where`
+    // lists one (e.g. a POSIX mock beside its .cmd shim); prefer a
+    // PATHEXT-executable candidate.
+    const candidates = IS_WIN
+      ? lines.filter((line) => /\.(exe|cmd|bat)$/i.test(line))
+      : lines;
+    for (const candidate of candidates) {
+      if (fs.existsSync(candidate)) return candidate;
+    }
   } catch {}
 
   for (const sdk of getAndroidSdkRoots()) {
