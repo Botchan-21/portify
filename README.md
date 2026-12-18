@@ -1,6 +1,10 @@
-# portify (v3.0.0)
+# portify (v3.0.1)
 
 **Gated, schema-validated AI Agent Skill and deterministic CLI pipeline for cross-platform game porting** — spanning Console → Android, Console → PC, PC → Android, and chained pivots (e.g., Console → PC → Android or Mobile → PC).
+
+> **New in v3.0.1:**
+> - **Touch-First Input Paradigms & Pinch-to-Zoom:** `portify init --input-mode <direct-touch|trackpad-cursor|hybrid|virtual-gamepad|gesture-only>`, `viewport_zoom` (`1.0x`–`3.0x` pinch-to-zoom + 2-finger pan + inverse coordinate remap), `touch_gestures`, and drop-in templates ([`TouchZoomOverlay.kt`](./templates/controls/TouchZoomOverlay.kt), [`portify-touch-zoom.js`](./templates/controls/portify-touch-zoom.js)).
+> - **Direct Import by Default, Cooker On-Demand:** `portify doctor` & `port-plan.json` emit `requires_cooker` (`false` by default for ready ZIP/web/RPGMV/Ren'Py; `true` for `.dds`, `.rar`/`.7z`/`.iso`, 4K+ textures, or PC-only shaders), `recipegame.json` is generated on-demand via `portify recipe`, and Android shells get standardized [`DirectZipImporter.kt`](./templates/shells/_shared/DirectZipImporter.kt).
 
 > **New to `portify`?** Read the full step-by-step **[Tutorial & AI Agent Prompt Guide (`docs/TUTORIAL.md`)](./docs/TUTORIAL.md)**.
 

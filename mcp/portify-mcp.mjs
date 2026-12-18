@@ -6,6 +6,7 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { VERSION } from "../commands/_shared.mjs";
 
 const SERVER_ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORTIFY_ROOT = path.resolve(SERVER_ROOT, ".."); // repo root (mcp/ is inside portify)
@@ -89,7 +90,7 @@ function handleRequest(req) {
       result: {
         protocolVersion: params?.protocolVersion || "2024-11-05",
         capabilities: { tools: {} },
-        serverInfo: { name: "portify", version: "3.0.0" },
+        serverInfo: { name: "portify", version: VERSION },
       },
     };
   }
