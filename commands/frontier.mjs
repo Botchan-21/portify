@@ -1,0 +1,211 @@
+/** `portify frontier init|next|log|status|dossier` */
+import fs from "node:fs";
+import path from "node:path";
+import { writeReceipt } from "./_shared.mjs";
+import { validateBlockers } from "../lib/frontier.mjs";
+import {
+  defaultBudget,
+  frontierDir,
+  loadFrontierState,
+  verifyLedger,
+  appendExperiment,
+  resolveExperiment,
+  nextStep,
+  budgetReport,
+  renderDossier,
+} from "../lib/frontier-ledger.mjs";
+
+function readJsonIfExists(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function requireState(projectDir) {
+  const state = loadFrontierState(projectDir);
+  if (!state.initialized) {
+    console.error("Frontier is not initialized for this project. Run `portify frontier init --project <dir>` after `portify doctor`.");
+    process.exit(2);
+  }
+  const chainErrors = verifyLedger(state.entries);
+  if (chainErrors.length > 0) {
+    console.error(`Frontier ledger integrity failure:\n  - ${chainErrors.join("\n  - ")}`);
+    process.exit(1);
+  }
+  return state;
+}
+
+export function cmdFrontier(args) {
+  const sub = args._[1] || "status";
+  const projectDir = path.resolve(args.project || ".");
+
+  if (sub === "init") {
+    const dir = frontierDir(projectDir);
+    if (fs.existsSync(path.join(dir, "blockers.json")) && !args.force) {
+      console.error("frontier/ already exists; pass --force to reinitialize from the latest doctor receipt.");
+      process.exit(2);
+    }
+    const receipt = readJsonIfExists(path.join(projectDir, "receipts", "gate-doctor.json"));
+    const blockers = receipt?.blockers || [];
+    const errors = validateBlockers(blockers);
+    if (errors.length > 0) {
+      console.error(`Doctor receipt blockers are invalid:\n  - ${errors.join("\n  - ")}`);
+      process.exit(1);
+    }
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "blockers.json"), JSON.stringify(blockers, null, 2) + "\n", "utf8");
+    fs.writeFileSync(path.join(dir, "budget.json"), JSON.stringify(defaultBudget(), null, 2) + "\n", "utf8");
+    if (!fs.existsSync(path.join(dir, "experiments.jsonl")) || args.force) {
+      fs.writeFileSync(path.join(dir, "experiments.jsonl"), "", "utf8");
+    }
+    const frontierCount = blockers.filter((b) => b.status === "FRONTIER").length;
+    const provenCount = blockers.filter((b) => b.status === "BLOCKED_PROVEN").length;
+    writeReceipt(projectDir, "gate-frontier-init.json", {
+      command: "frontier",
+      lane: "static",
+      timestamp: new Date().toISOString(),
+      feasibility: receipt?.feasibility || "conditional",
+      blockers,
+      result: "PASSED",
+      passed: true,
+      required_checks: ["frontier.init"],
+      checks: [
+        {
+          id: "frontier.init",
+          status: "pass",
+          message: `Frontier initialized: ${frontierCount} FRONTIER blocker(s), ${provenCount} BLOCKED_PROVEN, budget L0-L2 unlocked (L3+ locked until the sandbox gate passes)`,
+        },
+      ],
+      artifacts: ["frontier/blockers.json", "frontier/budget.json", "frontier/experiments.jsonl"],
+    });
+    console.log(
+      `\n=== portify frontier init ===\nBlockers: ${blockers.length} (${frontierCount} FRONTIER, ${provenCount} BLOCKED_PROVEN)\nBudget  : L0-L2 unlocked; L3+ locked until the sandbox gate passes\nDir     : ${dir}\n`
+    );
+    return;
+  }
+
+  if (sub === "next") {
+    const state = requireState(projectDir);
+    const next = nextStep(state);
+    if (args.json) {
+      console.log(JSON.stringify(next, null, 2));
+      return;
+    }
+    if (next.done) {
+      console.log(`\n=== portify frontier next ===\nDone: ${next.reason}\n`);
+      return;
+    }
+    console.log(
+      `\n=== portify frontier next ===\nBlocker : ${next.blocker} — ${next.claim}\nLevel   : ${next.suggested_level} (experiments ${next.experiments}, resolved ${next.resolved}${next.stuck ? ", no-progress window hit" : ""})\nAdvice  : ${next.advice}\n`
+    );
+    return;
+  }
+
+  if (sub === "log") {
+    const state = requireState(projectDir);
+    if (args.resolve !== undefined) {
+      const result = resolveExperiment(projectDir, state, {
+        resolves: Number(args.resolve),
+        result: args.result,
+        observed: args.observed,
+        lesson: args.lesson,
+        cost: {
+          minutes: Number(args.minutes) || 0,
+          steps: Number(args.steps) || 0,
+        },
+      });
+      if (!result.ok) {
+        console.error(`Frontier log rejected:\n  - ${result.errors.join("\n  - ")}`);
+        process.exit(1);
+      }
+      console.log(`Resolved seq ${args.resolve} as ${result.entry.result} (ledger seq ${result.entry.seq}).`);
+      return;
+    }
+    const result = appendExperiment(projectDir, state, {
+      blocker: args.blocker,
+      hypothesis: args.hypothesis,
+      flips: args.flips,
+      level: args.level || "L0",
+      predicted_outcome: args.predicted,
+      oracle: args.oracle,
+      new_fact: args["new-fact"] || null,
+      branch: args.branch || null,
+      parent: args.parent ? Number(args.parent) : null,
+      cost: {
+        minutes: Number(args.minutes) || 0,
+        steps: Number(args.steps) || 0,
+      },
+    });
+    if (!result.ok) {
+      console.error(`Frontier governor rejected the experiment:\n  - ${result.errors.join("\n  - ")}`);
+      process.exit(1);
+    }
+    for (const warning of result.warnings || []) console.log(`Warning: ${warning}`);
+    console.log(
+      `Planned experiment seq ${result.entry.seq} for ${result.entry.blocker} at ${result.entry.level}. Resolve it with: portify frontier log --project ${projectDir} --resolve ${result.entry.seq} --result confirmed|refuted|inconclusive --observed "..."`
+    );
+    return;
+  }
+
+  if (sub === "status") {
+    const state = requireState(projectDir);
+    const report = budgetReport(state.budget, state.entries);
+    const summary = {
+      blockers: state.blockers.map((b) => ({ id: b.id, status: b.status, signature: b.signature, resolution_known: b.resolution_known })),
+      experiments: state.entries.length,
+      planned_open: state.entries.filter(
+        (e) => e.result === "planned" && !state.entries.some((r) => r.resolves === e.seq)
+      ).length,
+      confirmed: state.entries.filter((e) => e.result === "confirmed").length,
+      refuted: state.entries.filter((e) => e.result === "refuted").length,
+      inconclusive: state.entries.filter((e) => e.result === "inconclusive").length,
+      budget: report,
+      next: nextStep(state),
+    };
+    if (args.json) {
+      console.log(JSON.stringify(summary, null, 2));
+      return;
+    }
+    console.log(`\n=== portify frontier status ===`);
+    for (const b of summary.blockers) {
+      console.log(`  ${b.id} ${b.status.padEnd(18)} ${b.signature}${b.resolution_known ? " (resolution known)" : ""}`);
+    }
+    console.log(
+      `Experiments: ${summary.experiments} (open ${summary.planned_open}, confirmed ${summary.confirmed}, refuted ${summary.refuted}, inconclusive ${summary.inconclusive})`
+    );
+    for (const [level, r] of Object.entries(report)) {
+      console.log(
+        `  ${level} ${r.label.padEnd(24)} ${r.minutes_spent}/${r.minutes_limit ?? "—"} min, ${r.steps_spent}/${r.steps_limit ?? "—"} steps${r.locked ? " [locked]" : ""}`
+      );
+    }
+    console.log("");
+    return;
+  }
+
+  if (sub === "dossier") {
+    const state = requireState(projectDir);
+    const plan = readJsonIfExists(path.join(projectDir, "port-plan.json"));
+    const dossier = renderDossier(state, { projectId: plan?.game_id || path.basename(projectDir) });
+    const outPath = path.join(frontierDir(projectDir), "dossier.md");
+    fs.writeFileSync(outPath, dossier, "utf8");
+    // Mark still-open frontier blockers exhausted only on explicit request.
+    if (args.exhausted) {
+      const blockers = state.blockers.map((b) =>
+        b.status === "FRONTIER" ? { ...b, status: "FRONTIER_EXHAUSTED", dossier: "frontier/dossier.md" } : b
+      );
+      const errors = validateBlockers(blockers);
+      if (errors.length > 0) {
+        console.error(`Dossier written, but marking exhausted failed:\n  - ${errors.join("\n  - ")}`);
+        process.exit(1);
+      }
+      fs.writeFileSync(path.join(frontierDir(projectDir), "blockers.json"), JSON.stringify(blockers, null, 2) + "\n", "utf8");
+    }
+    console.log(`Frontier dossier written: ${outPath}${args.exhausted ? " (open blockers marked FRONTIER_EXHAUSTED)" : ""}`);
+    return;
+  }
+
+  console.error(`Unknown frontier subcommand '${sub}'. Valid subcommands: init, next, log, status, dossier`);
+  process.exit(2);
+}

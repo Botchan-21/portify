@@ -2,7 +2,7 @@
 /**
  * portify CLI (v3.0.1)
  * Deterministic, schema-validated gated game porting pipeline:
- *   init | doctor | runtime | validate | verify | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | re | report | paths
+ *   init | doctor | runtime | validate | verify | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | re | report | paths | frontier
  *
  * Exit codes:
  *   0 = PASSED
@@ -35,6 +35,7 @@ import { cmdCook } from "../commands/cook.mjs";
 import { cmdExportControls } from "../commands/export-controls.mjs";
 import { cmdRecipe } from "../commands/recipe.mjs";
 import { cmdPaths } from "../commands/paths.mjs";
+import { cmdFrontier } from "../commands/frontier.mjs";
 
 export { overall, parseArgs } from "../commands/_shared.mjs";
 export { inspectExitInfo } from "../lib/adb.mjs";
@@ -65,6 +66,9 @@ Usage:
   portify re              <init|progress|check> --project <dir>
   portify report          --project <dir> [--out <dashboard.html>]
   portify paths           <list|rank> [--project <dir>] [--json]   (path families + modifiers from patterns/path-registry.json)
+  portify frontier        <init|next|status|dossier> --project <dir> [--json] [--exhausted]
+  portify frontier        log --project <dir> --blocker B-001 --level L0|L1|L2 --hypothesis "..." --flips <assumption> --predicted "..." --oracle <check> [--new-fact "..."] [--minutes N] [--steps N]
+  portify frontier        log --project <dir> --resolve <seq> --result confirmed|refuted|inconclusive --observed "..." [--lesson "..."]
 `);
 }
 
@@ -108,6 +112,9 @@ if (isMain) {
       break;
     case "paths":
       cmdPaths(args);
+      break;
+    case "frontier":
+      cmdFrontier(args);
       break;
     case "export-controls":
       cmdExportControls(args);

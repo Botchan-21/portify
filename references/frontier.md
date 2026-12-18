@@ -30,6 +30,26 @@ The bare word `infeasible` is a legacy receipt value. It is read as `blocked_pro
 - `blockers[]`: `{ id, claim, assumed_because, evidence_level, resolution_known, status, signature, check_id, flipped_assumptions, proof, budget_ref }` (schema: `schemas/blockers.schema.json`)
 - `ranked_paths[]`: every family with score, `alive` flag, `blocked_by` signatures, and reasons
 
+## Experiment cycle (ledger + governor)
+
+```bash
+portify frontier init    --project <dir>   # blockers + budget from the doctor receipt
+portify frontier next    --project <dir>   # next blocker, suggested level, advice
+portify frontier log     --project <dir> --blocker B-001 --level L1 \
+  --hypothesis "DXBC frontend translates this shader" --flips A-shader-source-required \
+  --predicted "spirv-val passes; quad within 3% of reference" --oracle O-visual-quad
+portify frontier log     --project <dir> --resolve <seq> --result refuted \
+  --observed "spirv-val passes; quad is solid magenta" --lesson "texture binding lost in translation"
+portify frontier status  --project <dir>
+portify frontier dossier --project <dir> [--exhausted]
+```
+
+- `frontier/experiments.jsonl` is append-only and hash-chained: editing an old line breaks the chain and every frontier command refuses to run.
+- Experiments are logged in two steps. The prediction is written **before** the result is seen; the resolution appends the oracle verdict. A hypothesis is only `confirmed` by its named oracle.
+- Escalation ladder: L0 probe, L1 isolate, L2 instrument, L3 forge tool, L4 reframe, L5 split/parallelize, L6 escalate to human. **L3 and above are locked in code** until the sandbox gate passes (`budget.sandbox_gate_passed`); the governor rejects them outright.
+- Anti-loop rules enforced by the governor: one new observed fact per variant of a refuted hypothesis; an assumption flipped twice without progress must be reframed or backed by a new fact; per-level minute/step budgets; reframe and branch caps; a no-progress window that forces escalation instead of repetition.
+- `frontier dossier` renders the negative-result dossier from the ledger. `--exhausted` additionally marks open blockers `FRONTIER_EXHAUSTED` with the dossier reference — that status is invalid without one.
+
 ## What lands next
 
-The experiment ledger, budget governor, and oracle locking arrive in the following phases. Until then, frontier work is limited to assumption audits and cheap probes (L0–L2), recorded in `HANDOFF.md` with the blocker id, the assumption flipped, the prediction made before the result, and the oracle verdict.
+Oracle locking and the sandbox gate arrive in the following phases. Until the sandbox gate passes, frontier work stays at L0–L2: assumption audits, isolation reproducers, and instrumentation, all recorded in the ledger.

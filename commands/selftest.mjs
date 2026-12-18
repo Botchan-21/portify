@@ -13,6 +13,7 @@ import { normalizeCrlfBuffer } from "../templates/cooker/cook-manifest.mjs";
 import { VERSION, PORTIFY_ROOT } from "./_shared.mjs";
 import { loadPathRegistry, validatePathRegistry, checkPathConsistency, familyIds, modifierIds } from "../lib/paths.mjs";
 import { blockersFromChecks, validateBlockers, deriveFeasibility, rankPaths, normalizeFeasibility } from "../lib/frontier.mjs";
+import { defaultBudget, governExperiment, verifyLedger, entryHash } from "../lib/frontier-ledger.mjs";
 
 /**
  * Sabotage Selftest Suite (`portify selftest`, v1.0.0 — 16 deterministic sabotage gates):
@@ -442,6 +443,37 @@ export function cmdSelftest() {
       compat.blocked_by.includes("drm-present") &&
       rankedDrm[0].alive === true,
     detail: `frontier derivation ok; compat-layer closed by drm-present; top living path ${rankedDrm.find((r) => r.alive)?.path}`,
+  });
+
+  // 27. Sabotage: L3 experiment while the sandbox gate has not passed MUST be rejected
+  const frontierState = {
+    blockers: [{ id: "B-001", claim: "x", assumed_because: "y", evidence_level: "inferred", resolution_known: false, status: "FRONTIER", signature: "x", flipped_assumptions: [], proof: null, budget_ref: "default" }],
+    budget: defaultBudget(),
+    entries: [],
+  };
+  const l3 = governExperiment(frontierState, {
+    blocker: "B-001", hypothesis: "forge a lifter", flips: "A-01", level: "L3",
+    predicted_outcome: "tool builds", oracle: "O-selftest",
+  });
+  const noPrediction = governExperiment(frontierState, {
+    blocker: "B-001", hypothesis: "probe", flips: "A-01", level: "L0", oracle: "O-selftest",
+  });
+  results.push({
+    id: "sabotage.frontier-l3-locked",
+    pass: !l3.ok && l3.errors.some((e) => e.includes("locked")) && !noPrediction.ok,
+    detail: `L3 rejected (${l3.errors[0]}); missing prediction rejected`,
+  });
+
+  // 28. Sabotage: editing an old ledger line MUST break the hash chain
+  const e1 = { seq: 1, prev: "", blocker: "B-001", hypothesis: "h", flips: "A-01", level: "L0", predicted_outcome: "p", oracle: "O", result: "planned" };
+  e1.hash = entryHash(e1);
+  const e2 = { seq: 2, prev: e1.hash, blocker: "B-001", hypothesis: "h", flips: "A-01", level: "L0", predicted_outcome: "p", oracle: "O", result: "refuted", resolves: 1, observed: "no" };
+  e2.hash = entryHash(e2);
+  const tampered = [{ ...e1, hypothesis: "edited after the fact" }, e2];
+  results.push({
+    id: "sabotage.frontier-ledger-tamper",
+    pass: verifyLedger([e1, e2]).length === 0 && verifyLedger(tampered).length > 0,
+    detail: "clean chain verifies; edited history detected",
   });
 
   const allPassed = results.every((r) => r.pass);

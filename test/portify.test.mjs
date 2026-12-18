@@ -1252,3 +1252,71 @@ test("v3.1.0 phase 2: doctor emits FRONTIER blockers and paths rank lists living
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("v3.1.0 phase 3: frontier ledger cycle, governor locks, and dossier", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-frontier-ledger-"));
+  try {
+    const proj = path.join(root, "ports", "ledgergame");
+    assert.equal(runCli(["init", "--dir", proj, "--id", "ledgergame", "--from", "windows-x64", "--to", "android-arm64", "--path", "engine-rebuild", "--mode", "decoupled-shell"]).status, 0);
+    const profilePath = path.join(proj, "port-profile.json");
+    const profile = JSON.parse(fs.readFileSync(profilePath, "utf8"));
+    profile.game.code_origin = "binary_only";
+    fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2) + "\n", "utf8");
+    runCli(["doctor", "--project", proj]);
+
+    assert.equal(runCli(["frontier", "init", "--project", proj]).status, 0);
+    assert.equal(fs.existsSync(path.join(proj, "frontier", "budget.json")), true);
+
+    const next = runCli(["frontier", "next", "--project", proj, "--json"]);
+    assert.equal(next.status, 0, next.stderr);
+    assert.equal(JSON.parse(next.stdout).blocker, "B-001");
+
+    // L3 is locked until the sandbox gate passes.
+    const l3 = runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L3", "--hypothesis", "forge tool", "--flips", "A-01", "--predicted", "works", "--oracle", "O-1"]);
+    assert.equal(l3.status, 1);
+    assert.match(l3.stderr, /locked/);
+
+    // Missing prediction is rejected.
+    const noPred = runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L0", "--hypothesis", "probe", "--flips", "A-01", "--oracle", "O-1"]);
+    assert.equal(noPred.status, 1);
+    assert.match(noPred.stderr, /predicted_outcome/);
+
+    // Plan + resolve a refuted experiment.
+    const planned = runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L0", "--hypothesis", "runtime swap loads logic", "--flips", "A-source-required", "--predicted", "boots to menu", "--oracle", "O-boot", "--minutes", "10", "--steps", "5"]);
+    assert.equal(planned.status, 0, planned.stderr);
+    const resolved = runCli(["frontier", "log", "--project", proj, "--resolve", "1", "--result", "refuted", "--observed", "native code missing", "--lesson", "logic is compiled, not scripted"]);
+    assert.equal(resolved.status, 0, resolved.stderr);
+
+    // Repeating the refuted hypothesis without a new fact is rejected.
+    const repeat = runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L0", "--hypothesis", "runtime swap loads logic", "--flips", "A-source-required", "--predicted", "boots to menu", "--oracle", "O-boot"]);
+    assert.equal(repeat.status, 1);
+    assert.match(repeat.stderr, /already refuted/);
+
+    const status = runCli(["frontier", "status", "--project", proj, "--json"]);
+    assert.equal(status.status, 0, status.stderr);
+    const parsed = JSON.parse(status.stdout);
+    assert.equal(parsed.experiments, 2);
+    assert.equal(parsed.refuted, 1);
+    assert.equal(parsed.budget.L3.locked, true);
+
+    // Tampering with the ledger is detected.
+    const ledgerPath = path.join(proj, "frontier", "experiments.jsonl");
+    const original = fs.readFileSync(ledgerPath, "utf8");
+    fs.writeFileSync(ledgerPath, original.replace("runtime swap loads logic", "edited hypothesis"), "utf8");
+    const tampered = runCli(["frontier", "status", "--project", proj]);
+    assert.equal(tampered.status, 1);
+    assert.match(tampered.stderr, /integrity failure/);
+    fs.writeFileSync(ledgerPath, original, "utf8");
+
+    const dossier = runCli(["frontier", "dossier", "--project", proj, "--exhausted"]);
+    assert.equal(dossier.status, 0, dossier.stderr);
+    const dossierText = fs.readFileSync(path.join(proj, "frontier", "dossier.md"), "utf8");
+    assert.match(dossierText, /Frontier Dossier/);
+    assert.match(dossierText, /logic is compiled, not scripted/);
+    const blockers = JSON.parse(fs.readFileSync(path.join(proj, "frontier", "blockers.json"), "utf8"));
+    assert.equal(blockers[0].status, "FRONTIER_EXHAUSTED");
+    assert.equal(blockers[0].dossier, "frontier/dossier.md");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
