@@ -12,6 +12,7 @@ import { auditShaderDir } from "../lib/tooling.mjs";
 import { normalizeCrlfBuffer } from "../templates/cooker/cook-manifest.mjs";
 import { VERSION, PORTIFY_ROOT } from "./_shared.mjs";
 import { loadPathRegistry, validatePathRegistry, checkPathConsistency, familyIds, modifierIds } from "../lib/paths.mjs";
+import { blockersFromChecks, validateBlockers, deriveFeasibility, rankPaths, normalizeFeasibility } from "../lib/frontier.mjs";
 
 /**
  * Sabotage Selftest Suite (`portify selftest`, v1.0.0 — 16 deterministic sabotage gates):
@@ -400,6 +401,47 @@ export function cmdSelftest() {
     id: "sabotage.path-registry-drift",
     pass: driftErrors.length === 0 && sabotageCaught,
     detail: driftErrors.length ? driftErrors.join("; ") : "docs, schema enums, and generated table agree with registry; duplicate id caught",
+  });
+
+  // 25. Sabotage: BLOCKED_PROVEN without a typed proof MUST be rejected
+  const unproven = [{
+    id: "B-001", claim: "cannot run", assumed_because: "guess", evidence_level: "assumed",
+    resolution_known: false, status: "BLOCKED_PROVEN", signature: "guess",
+    flipped_assumptions: [], proof: null, budget_ref: "default",
+  }];
+  const provenDrm = blockersFromChecks([
+    { id: "doctor.drm-encrypted-binary", status: "fail", message: "SteamStub .bind DRM detected" },
+  ]);
+  results.push({
+    id: "sabotage.blocked-proven-without-proof",
+    pass:
+      validateBlockers(unproven).some((e) => e.includes("requires a typed proof")) &&
+      validateBlockers(provenDrm).length === 0 &&
+      provenDrm[0].status === "BLOCKED_PROVEN" &&
+      provenDrm[0].proof.type === "legal" &&
+      deriveFeasibility(provenDrm) === "blocked_proven",
+    detail: `unproven rejected; DRM blocker proven legal; legacy infeasible reads as ${normalizeFeasibility("infeasible").feasibility}/${normalizeFeasibility("infeasible").proof}`,
+  });
+
+  // 26. Control: unknown-route blocker is FRONTIER, known-resolution stays conditional, rank closes DRM routes
+  const frontierBlockers = blockersFromChecks([
+    { id: "doctor.code-origin", status: "fail", message: "binary_only with no known route on selected path" },
+  ]);
+  const rankedDrm = rankPaths(registry, {
+    sourcePlatform: "windows-x64", targetPlatform: "android-arm64",
+    codeOrigin: "binary_only", hasDrm: true,
+  });
+  const compat = rankedDrm.find((r) => r.path === "compat-layer");
+  results.push({
+    id: "control.frontier-status-and-rank",
+    pass:
+      frontierBlockers[0].status === "FRONTIER" &&
+      deriveFeasibility(frontierBlockers, { conditional: true }) === "conditional" &&
+      deriveFeasibility([{ ...frontierBlockers[0], resolution_known: false }]) === "frontier" &&
+      compat.alive === false &&
+      compat.blocked_by.includes("drm-present") &&
+      rankedDrm[0].alive === true,
+    detail: `frontier derivation ok; compat-layer closed by drm-present; top living path ${rankedDrm.find((r) => r.alive)?.path}`,
   });
 
   const allPassed = results.every((r) => r.pass);

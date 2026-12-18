@@ -810,7 +810,7 @@ test("v2.0.0: ELF DT_NEEDED closure, versioned SONAME (.so.1) & host libEGL.so p
   }
 });
 
-test("v2.0.0: doctor halts as infeasible on PE SteamStub .bind DRM and emits quantitative feasibility scores", () => {
+test("v2.0.0/v3.1.0: doctor halts as BLOCKED_PROVEN on PE SteamStub .bind DRM and emits quantitative feasibility scores", () => {
   const { root, proj } = makeTempProject("drmgame", ["--from", "windows-x64", "--path", "engine-runtime-swap"]);
   try {
     const srcDir = path.join(root, "drmgame-src");
@@ -827,9 +827,13 @@ test("v2.0.0: doctor halts as infeasible on PE SteamStub .bind DRM and emits qua
     fs.writeFileSync(path.join(srcDir, "drmgame.exe"), pe);
 
     const res = runCli(["doctor", "--project", proj, "--source", srcDir]);
-    assert.equal(res.status, 1, `Expected FAILED/INFEASIBLE on SteamStub .bind DRM, got ${res.status}\n${res.stdout}`);
+    assert.equal(res.status, 1, `Expected FAILED/BLOCKED_PROVEN on SteamStub .bind DRM, got ${res.status}\n${res.stdout}`);
     const receipt = JSON.parse(fs.readFileSync(path.join(proj, "receipts", "gate-doctor.json"), "utf8"));
-    assert.equal(receipt.feasibility, "infeasible");
+    assert.equal(receipt.feasibility, "blocked_proven");
+    const drmBlocker = receipt.blockers.find((b) => b.signature === "drm-present");
+    assert.equal(drmBlocker.status, "BLOCKED_PROVEN");
+    assert.equal(drmBlocker.proof.type, "legal");
+    assert.equal(receipt.ranked_paths.find((r) => r.path === "compat-layer").alive, false);
     assert.equal(receipt.checks.find((c) => c.id === "doctor.drm-encrypted-binary")?.status, "fail");
     assert.equal(receipt.feasibility_scores.recommended_path, null);
   } finally {
@@ -1208,4 +1212,43 @@ test("v3.1.0 phase 1: portify paths list and init accept new path families", () 
   assert.equal(plan.selected_path, "compat-layer");
   const validate = runCli(["validate", "--project", proj]);
   assert.equal(validate.status, 0, validate.stdout + validate.stderr);
+});
+
+test("v3.1.0 phase 2: doctor emits FRONTIER blockers and paths rank lists living routes", async () => {
+  const { validateBlockers, deriveFeasibility, normalizeFeasibility } = await import("../lib/frontier.mjs");
+  // BLOCKED_PROVEN without proof is rejected; legacy infeasible is read-only.
+  assert.ok(validateBlockers([{
+    id: "B-001", claim: "x", assumed_because: "y", evidence_level: "assumed",
+    resolution_known: false, status: "BLOCKED_PROVEN", signature: "x",
+    flipped_assumptions: [], proof: null, budget_ref: "default",
+  }]).length > 0);
+  assert.deepEqual(normalizeFeasibility("infeasible"), { feasibility: "blocked_proven", proof: "legacy", legacy: true });
+  assert.equal(deriveFeasibility([], {}), "feasible");
+
+  // binary_only + engine-rebuild (needs source) has no known route as planned.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-frontier-"));
+  try {
+    const proj = path.join(root, "ports", "frontiergame");
+    const init = runCli(["init", "--dir", proj, "--id", "frontiergame", "--from", "windows-x64", "--to", "android-arm64", "--path", "engine-rebuild", "--mode", "decoupled-shell"]);
+    assert.equal(init.status, 0, init.stderr);
+    const profilePath = path.join(proj, "port-profile.json");
+    const profile = JSON.parse(fs.readFileSync(profilePath, "utf8"));
+    profile.game.code_origin = "binary_only";
+    fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2) + "\n", "utf8");
+    const res = runCli(["doctor", "--project", proj]);
+    assert.equal(res.status, 1, res.stdout);
+    const receipt = JSON.parse(fs.readFileSync(path.join(proj, "receipts", "gate-doctor.json"), "utf8"));
+    assert.notEqual(receipt.feasibility, "infeasible");
+    const blocker = receipt.blockers.find((b) => b.signature === "path-code-origin-mismatch");
+    assert.equal(blocker.status, "FRONTIER");
+    assert.equal(blocker.proof, null);
+    assert.ok(receipt.ranked_paths.some((r) => r.alive));
+    const rank = runCli(["paths", "rank", "--project", proj, "--json"]);
+    assert.equal(rank.status, 0, rank.stderr);
+    const parsed = JSON.parse(rank.stdout);
+    assert.equal(parsed.ranked_paths.length, 13);
+    assert.ok(parsed.ranked_paths[0].alive);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

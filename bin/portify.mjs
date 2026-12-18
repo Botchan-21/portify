@@ -64,7 +64,7 @@ Usage:
   portify pivot           --project <dir> --to <target> [--record]
   portify re              <init|progress|check> --project <dir>
   portify report          --project <dir> [--out <dashboard.html>]
-  portify paths           list [--json]   (path families + modifiers from patterns/path-registry.json)
+  portify paths           <list|rank> [--project <dir>] [--json]   (path families + modifiers from patterns/path-registry.json)
 `);
 }
 

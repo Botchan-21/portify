@@ -48,7 +48,7 @@
             "type": "string",
             "enum": ["static-recomp", "decomp-reimpl", "engine-runtime-swap", "engine-rebuild", "embedded-emulator", "lazy-jit-hybrid", "direct-isa-shim", "hybrid-recomp-emu", "compat-layer", "managed-vm-relocation", "oracle-guided-reimpl", "guest-os-virtualization", "remote-stream", "pivot-delta"]
           },
-          "feasibility": { "type": "string", "enum": ["recommended", "viable", "experimental", "infeasible"] },
+          "feasibility": { "type": "string", "enum": ["recommended", "viable", "experimental", "frontier", "blocked_proven", "infeasible"] },
           "effort": { "type": "string", "enum": ["low", "medium", "high", "very-high"] },
           "summary": { "type": "string" },
           "blockers": { "type": "array", "items": { "type": "string" } },

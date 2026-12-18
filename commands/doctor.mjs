@@ -6,15 +6,17 @@ import { matchFailurePatterns } from "../lib/matrix.mjs";
 import { walkFiles, scanSourceGameDir } from "../lib/probes.mjs";
 import { matchRuntimeForDetection, evaluateFootprintAgainstTiers, computeFeasibilityScores } from "../lib/runtime.mjs";
 import { PORTIFY_ROOT, overall, exitCodeForResult, writeReceipt, tokenizeName, printSummary } from "./_shared.mjs";
+import { loadPathRegistry } from "../lib/paths.mjs";
+import { blockersFromChecks, validateBlockers, deriveFeasibility, rankPaths } from "../lib/frontier.mjs";
 
 export function cmdDoctor(args) {
   const projectDir = path.resolve(args.project || ".");
   const { checks, plan, profile } = validateProjectContracts(PORTIFY_ROOT, projectDir);
-  let feasibility = "feasible";
+  let conditional = false;
 
   if (profile && plan) {
     if (profile.game.code_origin === "binary_only" && plan.selected_path === "decomp-reimpl") {
-      if (feasibility === "feasible") feasibility = "conditional";
+      conditional = true;
       checks.push({
         id: "doctor.code-origin",
         status: "warn",
@@ -25,12 +27,12 @@ export function cmdDoctor(args) {
       profile.game.code_origin === "binary_only" &&
       !["embedded-emulator", "static-recomp", "engine-runtime-swap"].includes(plan.selected_path)
     ) {
-      feasibility = "infeasible";
+      conditional = true;
       checks.push({
         id: "doctor.code-origin",
         status: "fail",
         message:
-          "code_origin is 'binary_only' without decomp/recomp/runtime-swap; switch selected_path to 'embedded-emulator', 'static-recomp', 'engine-runtime-swap', or 'decomp-reimpl' (clean-room).",
+          "code_origin is 'binary_only' and the selected path has no known route from binary only; this is FRONTIER, not proven impossible. Run `portify paths rank` and switch selected_path to a living family (for example 'embedded-emulator', 'static-recomp', 'engine-runtime-swap', 'compat-layer', or 'decomp-reimpl' clean-room).",
       });
     } else {
       checks.push({
@@ -43,21 +45,21 @@ export function cmdDoctor(args) {
     const incompatDeps = (profile.dependencies || []).filter((d) => d.arm64 === "incompatible");
     const unverifiedDeps = (profile.dependencies || []).filter((d) => d.arm64 === "unverified");
     if (incompatDeps.length > 0 && plan.target_platform === "android-arm64") {
-      feasibility = "conditional";
+      conditional = true;
       checks.push({
         id: "doctor.arm64-deps",
         status: "warn",
         message: `Incompatible arm64 dependencies (${incompatDeps.map((d) => d.name).join(", ")}). Gate 1 Constraint Relaxation: keep arm64-v8a (embedded-emulator) OR explicitly relax target_platform to 'android-armv7-legacy' (32-bit, 4 KB, legacy devices only).`,
       });
     } else if (incompatDeps.length > 0 && plan.target_platform === "android-armv7-legacy") {
-      if (feasibility === "feasible") feasibility = "conditional";
+      conditional = true;
       checks.push({
         id: "doctor.arm64-deps",
         status: "warn",
         message: `Legacy 32-bit relaxation active (android-armv7-legacy); arm64-incompatible deps (${incompatDeps.map((d) => d.name).join(", ")}) permitted for 32-bit sideload only.`,
       });
     } else if (unverifiedDeps.length > 0) {
-      if (feasibility === "feasible") feasibility = "conditional";
+      conditional = true;
       checks.push({
         id: "doctor.arm64-deps",
         status: "warn",
@@ -76,7 +78,7 @@ export function cmdDoctor(args) {
       const srcBase = path.basename(resolvedSrc, path.extname(resolvedSrc));
       const srcTokens = tokenizeName(srcBase);
       if (planTokens.size > 0 && srcTokens.length > 0 && !srcTokens.some((t) => planTokens.has(t))) {
-        if (feasibility === "feasible") feasibility = "conditional";
+        conditional = true;
         checks.push({
           id: "doctor.stale-contract",
           status: "warn",
@@ -88,7 +90,9 @@ export function cmdDoctor(args) {
     checks.push(...scanRes.checks);
     scanMeta = scanRes.meta || null;
     if (scanRes.forceInfeasible) {
-      feasibility = "infeasible";
+      // DRM/encryption checks become BLOCKED_PROVEN blockers with typed legal
+      // proof in blockersFromChecks(); feasibility is derived below.
+      conditional = true;
     }
     // If Unity IL2CPP, Unreal binary, or GameMaker YYC is paired with engine-runtime-swap, escalate clearly
     if (
@@ -100,14 +104,14 @@ export function cmdDoctor(args) {
           c.id === "doctor.gamemaker-yyc-aot"
       )
     ) {
-      if (feasibility === "feasible") feasibility = "conditional";
+      conditional = true;
     }
     // ARM32-only APK detected → offer ARM32→ARM64 static-recomp revival path
     if (
       scanRes.checks.some((c) => c.id === "doctor.apk-abi" && c.status === "warn") &&
       plan?.target_platform === "android-arm64"
     ) {
-      if (feasibility === "feasible") feasibility = "conditional";
+      conditional = true;
       checks.push({
         id: "doctor.arm32-to-arm64-revival",
         status: "warn",
@@ -142,8 +146,8 @@ export function cmdDoctor(args) {
           "PC Win32/x64 binary-only source targeting android-arm64 with no portable engine detected. Consider selected_path 'lazy-jit-hybrid' (on-device lazy JIT + persistent code cache, optional Self-Build AOT) as an alternative to embedded-emulator.",
       });
     }
-    if (scanRes.forceConditional && feasibility === "feasible") {
-      feasibility = "conditional";
+    if (scanRes.forceConditional) {
+      conditional = true;
     }
   }
 
@@ -215,7 +219,7 @@ export function cmdDoctor(args) {
     });
   }
   if (dxbcHits.length) {
-    if (feasibility === "feasible") feasibility = "conditional";
+    conditional = true;
     checks.push({
       id: "doctor.dxbc-shader-trap",
       status: "warn",
@@ -335,13 +339,50 @@ export function cmdDoctor(args) {
       : "requires_cooker=false (Direct Import ready: standard ZIP/web/RPGMV/Ren'Py assets can stream directly on-device)",
   });
 
+  const blockers = blockersFromChecks(checks);
+  const blockerErrors = validateBlockers(blockers);
+  if (blockerErrors.length > 0) {
+    checks.push({
+      id: "doctor.blocker-model",
+      status: "fail",
+      message: `Internal blocker model violation: ${blockerErrors.join("; ")}`,
+    });
+  }
+  const feasibility = deriveFeasibility(blockers, { conditional });
+  const rankedPaths = rankPaths(loadPathRegistry(PORTIFY_ROOT), {
+    sourcePlatform: plan?.source_platform || "",
+    targetPlatform: plan?.target_platform || "android-arm64",
+    codeOrigin: profile?.game?.code_origin || "binary_only",
+    selectedPath: plan?.selected_path || null,
+    blockerSignatures: blockers.map((b) => b.signature),
+    hasDrm: scanMeta?.hasDrm || false,
+    hasEncryptedArchive: scanMeta?.hasEncryptedArchive || false,
+  });
+  if (blockers.length > 0) {
+    checks.push({
+      id: "doctor.frontier-status",
+      status: feasibility === "blocked_proven" ? "fail" : "warn",
+      message:
+        feasibility === "blocked_proven"
+          ? `BLOCKED_PROVEN: ${blockers.filter((b) => b.status === "BLOCKED_PROVEN").map((b) => `${b.id} (${b.proof.type})`).join(", ")}. Do not attempt DRM/encryption bypass; a lawful unencrypted source or a different SKU is required.`
+          : feasibility === "frontier"
+            ? `FRONTIER: no known route and impossibility is not proven (${blockers.map((b) => b.id).join(", ")}). Load references/frontier.md; do not report infeasible.`
+            : `Blockers with known resolutions: ${blockers.map((b) => `${b.id} ${b.signature}`).join(", ")}. Living paths: ${rankedPaths.filter((r) => r.alive).slice(0, 5).map((r) => r.path).join(", ")}.`,
+    });
+  }
+
   const required = ["schema.port-plan", "schema.port-profile", "schema.controls", "doctor.vfs-case-collisions"];
-  const result = feasibility === "infeasible" ? "FAILED" : overall(required, checks);
+  const result =
+    feasibility === "blocked_proven" || feasibility === "frontier" || feasibility === "frontier_exhausted"
+      ? "FAILED"
+      : overall(required, checks);
   const { outPath, receipt } = writeReceipt(projectDir, "gate-doctor.json", {
     command: "doctor",
     lane: "static",
     timestamp: new Date().toISOString(),
     feasibility,
+    blockers,
+    ranked_paths: rankedPaths,
     requires_cooker: requiresCooker,
     cooker_reasons: cookerReasons,
     result,

@@ -221,7 +221,7 @@ AI may propose candidate game states, but **only runtime-verified hooks may driv
 
 Start with a small open-source game lacking an Android port. Every phase must produce a passing receipt before proceeding:
 
-1. **Phase 1 (`doctor`):** Feasibility report. *Gate:* Builds cleanly on PC (or declares `infeasible`).
+1. **Phase 1 (`doctor`):** Feasibility report with `blockers[]` and `ranked_paths[]`. *Gate:* Builds cleanly on PC, or declares `frontier` (no known route, not proven impossible — load `references/frontier.md`) or `blocked_proven` (typed proof required: `legal`, `missing_input`, or `physical`). A bare `infeasible` is a legacy value and is never emitted.
 2. **Phase 2 (`PAL + VFS`):** Platform layer & VFS ready. *Gate:* Main menu boots on Android.
 3. **Phase 3 (`Renderer`):** Shaders & textures ported. *Gate:* One playable level renders accurately on both Adreno and Mali.
 4. **Phase 4 (`Lifecycle + Save`):** Surface state machine & atomic saves. *Gate:* All 8 torture tests pass.

@@ -16,7 +16,7 @@ Inspired by the artifact-first verification philosophy of [`tt-a1i/archify`](htt
 
 ## Core Philosophy
 
-1. **Gated Pipeline, Never Blind Editing:** An AI agent cannot advance from Phase `N` to Phase `N+1` without a passing machine-readable receipt from `portify verify` or `portify doctor`. `portify doctor` is explicitly allowed to conclude **`infeasible`**.
+1. **Gated Pipeline, Never Blind Editing:** An AI agent cannot advance from Phase `N` to Phase `N+1` without a passing machine-readable receipt from `portify verify` or `portify doctor`. `portify doctor` concludes `feasible`, `conditional`, **`frontier`** (no known route, impossibility not proven), or **`blocked_proven`** (typed proof required) — never a bare `infeasible`.
 2. **One VFS, One PAL:** All OS quirks (surface recreation, case-insensitive path lookup, atomic saves, safe-area cutouts, thermal throttling) live in a single Platform Abstraction Layer (SDL3-first) and Virtual File System—never scattered across game code.
 3. **Porting Paths (13 path families + 1 modifier):** Defined once in `patterns/path-registry.json`; run `portify paths list` for the registry view.
    - `static-recomp` — Ahead-of-time binary-to-C++ recompilation + split-ABI `dlopen` runtime

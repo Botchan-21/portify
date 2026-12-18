@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portify.dev/schemas/blockers.schema.json",
+  "title": "portify Frontier Blockers",
+  "description": "Blocker records emitted by portify doctor v2. BLOCKED_PROVEN requires a typed proof; without one a blocker is FRONTIER.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": ["id", "claim", "assumed_because", "evidence_level", "resolution_known", "status", "signature", "flipped_assumptions", "proof", "budget_ref"],
+    "properties": {
+      "id": { "type": "string", "pattern": "^B-[0-9]{3,}$" },
+      "claim": { "type": "string", "minLength": 1 },
+      "assumed_because": { "type": "string", "minLength": 1 },
+      "evidence_level": { "type": "string", "enum": ["observed", "inferred", "assumed"] },
+      "resolution_known": { "type": "boolean" },
+      "status": { "type": "string", "enum": ["FRONTIER", "BLOCKED_PROVEN", "FRONTIER_EXHAUSTED"] },
+      "signature": { "type": "string", "minLength": 1 },
+      "check_id": { "type": "string" },
+      "flipped_assumptions": { "type": "array", "items": { "type": "string" } },
+      "proof": {
+        "type": ["object", "null"],
+        "required": ["type", "evidence"],
+        "properties": {
+          "type": { "type": "string", "enum": ["legal", "missing_input", "physical"] },
+          "evidence": { "type": "string", "minLength": 1 },
+          "check_id": { "type": "string" }
+        }
+      },
+      "dossier": { "type": "string" },
+      "budget_ref": { "type": "string", "minLength": 1 }
+    }
+  }
+}
