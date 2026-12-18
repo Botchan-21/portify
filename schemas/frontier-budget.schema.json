@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portify.dev/schemas/frontier-budget.schema.json",
+  "title": "portify Frontier Budget",
+  "description": "Escalation-ladder budget for Frontier Mode. Levels above max_unlocked_level stay locked until sandbox_gate_passed is true.",
+  "type": "object",
+  "required": ["schema_version", "budget_ref", "sandbox_gate_passed", "max_unlocked_level", "no_progress_window", "levels"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "budget_ref": { "type": "string", "minLength": 1 },
+    "sandbox_gate_passed": { "type": "boolean" },
+    "max_unlocked_level": { "type": "string", "enum": ["L0", "L1", "L2", "L3", "L4", "L5", "L6"] },
+    "no_progress_window": { "type": "integer", "minimum": 1 },
+    "levels": { "type": "object" }
+  }
+}

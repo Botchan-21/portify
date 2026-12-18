@@ -5,7 +5,7 @@ import os from "node:os";
 import { execFileSync, spawnSync } from "node:child_process";
 import { readJsonSafe, validateProjectContracts } from "../lib/schema.mjs";
 import { listZipEntries, extractZipEntries, inspectElfFile, inspectNativeBinary, auditElfDependencyClosure } from "../lib/archive-elf.mjs";
-import { sleepMs, selectAdbSerial, findPackageProcesses, inspectExitInfo, inspectCrashBuffer, runAdbLifecycleTorture } from "../lib/adb.mjs";
+import { sleepMs, selectAdbSerial, findPackageProcesses, inspectExitInfo, inspectCrashBuffer, runAdbLifecycleTorture, execAdbSync } from "../lib/adb.mjs";
 import { decodePng, frameStats, classifyFrame, blockGridParity } from "../lib/visual.mjs";
 import { updateMatrix, parseHealthLog, evaluateHealthSamples, parseStubDebt } from "../lib/matrix.mjs";
 import { walkFiles, detectCommercialBinaryMagic } from "../lib/probes.mjs";
@@ -43,7 +43,7 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
     }
 
     deviceSerial = devSel.serial;
-    const pageSizeStr = execFileSync(adbBin, ["-s", deviceSerial, "shell", "getconf", "PAGE_SIZE"], {
+    const pageSizeStr = execAdbSync(adbBin, ["-s", deviceSerial, "shell", "getconf", "PAGE_SIZE"], {
       maxBuffer: EXEC_MAX_BUFFER,
     })
       .toString()
@@ -74,7 +74,7 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
       return { deviceSerial, tortureResults };
     }
 
-    const pmOut = execFileSync(adbBin, ["-s", deviceSerial, "shell", "pm", "path", pkg], {
+    const pmOut = execAdbSync(adbBin, ["-s", deviceSerial, "shell", "pm", "path", pkg], {
       stdio: ["ignore", "pipe", "pipe"],
       maxBuffer: EXEC_MAX_BUFFER,
     })
@@ -89,13 +89,13 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
     const waitSec = args.wait !== undefined ? Number(args.wait) : 3;
     let launchTimestampMs = 0;
     try {
-      execFileSync(adbBin, ["-s", deviceSerial, "logcat", "-c"], { stdio: "ignore" });
+      execAdbSync(adbBin, ["-s", deviceSerial, "logcat", "-c"], { stdio: "ignore" });
     } catch {}
 
     if (args.launch) {
       try {
         const devSec = Number(
-          execFileSync(adbBin, ["-s", deviceSerial, "shell", "date", "+%s"], { stdio: ["ignore", "pipe", "ignore"] })
+          execAdbSync(adbBin, ["-s", deviceSerial, "shell", "date", "+%s"], { stdio: ["ignore", "pipe", "ignore"] })
             .toString()
             .trim()
         );
@@ -104,10 +104,10 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
         launchTimestampMs = Date.now() - 2000;
       }
       try {
-        execFileSync(adbBin, ["-s", deviceSerial, "shell", "am", "force-stop", pkg], { stdio: "ignore" });
+        execAdbSync(adbBin, ["-s", deviceSerial, "shell", "am", "force-stop", pkg], { stdio: "ignore" });
       } catch {}
       try {
-        execFileSync(
+        execAdbSync(
           adbBin,
           ["-s", deviceSerial, "shell", "monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1"],
           { stdio: "ignore" }
@@ -137,7 +137,7 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
 
     // Multi-line crash buffer inspection
     try {
-      const crashOut = execFileSync(adbBin, ["-s", deviceSerial, "logcat", "-b", "crash", "-d"], {
+      const crashOut = execAdbSync(adbBin, ["-s", deviceSerial, "logcat", "-b", "crash", "-d"], {
         stdio: ["ignore", "pipe", "ignore"],
         maxBuffer: EXEC_MAX_BUFFER,
       }).toString();
@@ -155,7 +155,7 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
 
     // Android 11+ exit-info inspection
     try {
-      const exitOut = execFileSync(adbBin, ["-s", deviceSerial, "shell", "dumpsys", "activity", "exit-info", pkg], {
+      const exitOut = execAdbSync(adbBin, ["-s", deviceSerial, "shell", "dumpsys", "activity", "exit-info", pkg], {
         stdio: ["ignore", "pipe", "ignore"],
         maxBuffer: EXEC_MAX_BUFFER,
       }).toString();
@@ -176,7 +176,7 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
       let totalPssKb = 0;
       const targets = procs.length > 0 ? procs.map((p) => p.name) : [pkg];
       for (const procName of targets) {
-        const memOut = execFileSync(adbBin, ["-s", deviceSerial, "shell", "dumpsys", "meminfo", procName], {
+        const memOut = execAdbSync(adbBin, ["-s", deviceSerial, "shell", "dumpsys", "meminfo", procName], {
           stdio: ["ignore", "pipe", "ignore"],
           maxBuffer: EXEC_MAX_BUFFER,
         }).toString();
@@ -199,7 +199,7 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
       if (fs.existsSync(hlPath)) healthRaw = fs.readFileSync(hlPath, "utf8");
     } else {
       try {
-        healthRaw = execFileSync(
+        healthRaw = execAdbSync(
           adbBin,
           ["-s", deviceSerial, "logcat", "-d", "-s", "PortifyHealth", "PortifyStub", "PortifyFallback", "chromium"],
           { stdio: ["ignore", "pipe", "ignore"], maxBuffer: EXEC_MAX_BUFFER }
@@ -259,7 +259,7 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
       try {
         const pngBuf = args.shot
           ? fs.readFileSync(path.resolve(args.shot))
-          : execFileSync(adbBin, ["-s", deviceSerial, "exec-out", "screencap", "-p"], {
+          : execAdbSync(adbBin, ["-s", deviceSerial, "exec-out", "screencap", "-p"], {
               maxBuffer: 64 * 1024 * 1024,
             });
         const img = decodePng(pngBuf);

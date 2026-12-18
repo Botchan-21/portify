@@ -1,0 +1,152 @@
+/** `portify oracle add|lock|run|list` and `portify sandbox policy|audit` */
+import fs from "node:fs";
+import path from "node:path";
+import { frontierDir } from "../lib/frontier-ledger.mjs";
+import {
+  loadOracles,
+  addOracle,
+  lockOracle,
+  runOracle,
+  verifyOracleIntegrity,
+  loadVerdicts,
+} from "../lib/oracle.mjs";
+import {
+  defaultSandboxPolicy,
+  sandboxPolicyFile,
+  loadSandboxPolicy,
+  auditSandbox,
+} from "../lib/sandbox.mjs";
+
+function fail(errors) {
+  console.error(`Oracle error:\n  - ${errors.join("\n  - ")}`);
+  process.exit(1);
+}
+
+export function cmdOracle(args) {
+  const sub = args._[1] || "list";
+  const projectDir = path.resolve(args.project || ".");
+
+  if (sub === "add") {
+    let argv = null;
+    if (args.argv) {
+      try {
+        argv = JSON.parse(args.argv);
+      } catch {
+        fail(['--argv must be a JSON array, for example --argv \'["node","check.mjs"]\'']);
+      }
+    }
+    const files = args.file && args.kind !== "file-contains"
+      ? String(args.file).split(",").map((s) => s.trim()).filter(Boolean)
+      : args.files
+        ? String(args.files).split(",").map((s) => s.trim()).filter(Boolean)
+        : [];
+    const result = addOracle(projectDir, {
+      id: args.id,
+      kind: args.kind,
+      description: args.description || "",
+      argv,
+      file: args.kind === "file-contains" ? args.file : null,
+      pattern: args.pattern || null,
+      receipt: args.receipt || null,
+      check_id: args["check-id"] || null,
+      expect_status: args["expect-status"] || "pass",
+      expect_exit: args["expect-exit"] !== undefined ? Number(args["expect-exit"]) : 0,
+      timeout_seconds: args.timeout ? Number(args.timeout) : 120,
+      files,
+    });
+    if (!result.ok) fail(result.errors);
+    console.log(`Oracle ${result.oracle.id} registered (${result.oracle.kind}). Lock it before any experiment: portify oracle lock --project ${projectDir} --id ${result.oracle.id}`);
+    return;
+  }
+
+  if (sub === "lock") {
+    const result = lockOracle(projectDir, args.id);
+    if (!result.ok) fail(result.errors);
+    console.log(`Oracle ${result.oracle.id} locked. lock_hash=${result.oracle.lock_hash.slice(0, 16)}... files=${result.oracle.file_hashes.length}`);
+    return;
+  }
+
+  if (sub === "run") {
+    const result = runOracle(projectDir, args.id);
+    if (!result.ok) {
+      if (result.integrity_failed) {
+        console.error(`Oracle integrity failure:\n  - ${result.errors.join("\n  - ")}`);
+        process.exit(1);
+      }
+      fail(result.errors);
+    }
+    console.log(`Oracle ${result.verdict.oracle}: ${result.verdict.result.toUpperCase()} — ${result.verdict.detail}`);
+    process.exitCode = result.verdict.result === "pass" ? 0 : 1;
+    return;
+  }
+
+  if (sub === "list") {
+    const registry = loadOracles(projectDir);
+    const verdicts = loadVerdicts(projectDir);
+    const rows = registry.oracles.map((oracle) => ({
+      id: oracle.id,
+      kind: oracle.kind,
+      locked: oracle.locked,
+      integrity: oracle.locked ? (verifyOracleIntegrity(projectDir, oracle).length === 0 ? "ok" : "FAILED") : "unlocked",
+      verdicts: verdicts.filter((v) => v.oracle === oracle.id).length,
+      last_result: verdicts.filter((v) => v.oracle === oracle.id).at(-1)?.result || null,
+    }));
+    if (args.json) {
+      console.log(JSON.stringify({ oracles: rows }, null, 2));
+      return;
+    }
+    console.log(`\n=== portify oracle list ===`);
+    if (rows.length === 0) console.log("  (no oracles registered)");
+    for (const row of rows) {
+      console.log(`  ${row.id.padEnd(24)} ${row.kind.padEnd(15)} locked=${row.locked} integrity=${row.integrity} verdicts=${row.verdicts} last=${row.last_result || "-"}`);
+    }
+    console.log("");
+    return;
+  }
+
+  console.error(`Unknown oracle subcommand '${sub}'. Valid subcommands: add, lock, run, list`);
+  process.exit(2);
+}
+
+export function cmdSandbox(args) {
+  const sub = args._[1] || "audit";
+  const projectDir = path.resolve(args.project || ".");
+
+  if (sub === "policy") {
+    const file = sandboxPolicyFile(projectDir);
+    if (!fs.existsSync(file) || args.force) {
+      fs.mkdirSync(frontierDir(projectDir), { recursive: true });
+      fs.writeFileSync(file, JSON.stringify(defaultSandboxPolicy(), null, 2) + "\n", "utf8");
+      console.log(`Sandbox policy written: ${file} (egress deny, oracle mount none, gate not passed)`);
+    }
+    console.log(JSON.stringify(loadSandboxPolicy(projectDir), null, 2));
+    return;
+  }
+
+  if (sub === "audit") {
+    if (!loadSandboxPolicy(projectDir)) {
+      console.error("No sandbox policy. Run `portify sandbox policy --project <dir>` first.");
+      process.exit(2);
+    }
+    const audit = auditSandbox(projectDir);
+    if (args.json) {
+      console.log(JSON.stringify(audit, null, 2));
+    } else {
+      console.log(`\n=== portify sandbox audit ===`);
+      console.log(`Backend: ${audit.backend}; gate passed: ${audit.sandbox_gate_passed}`);
+      console.log(audit.gate_note);
+      for (const error of audit.policy_errors) console.log(`  [POLICY] ${error}`);
+      for (const finding of audit.findings) console.log(`  [SECRET] ${finding.path}: ${finding.message}`);
+      if (audit.env_secret_names.length) {
+        console.log(`  [ENV] secret-like variables present (names only): ${audit.env_secret_names.join(", ")}`);
+      }
+      console.log(audit.ok ? "Audit: no policy violation or secret material found." : "Audit: FAILED");
+      console.log("");
+    }
+    process.exitCode = audit.ok ? 0 : 1;
+    return;
+  }
+
+  console.error(`Unknown sandbox subcommand '${sub}'. Valid subcommands: policy, audit`);
+  process.exit(2);
+}

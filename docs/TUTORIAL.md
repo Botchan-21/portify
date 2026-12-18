@@ -1,4 +1,4 @@
-# portify Tutorial — End-to-End Guide (v3.0.1)
+# portify Tutorial — End-to-End Guide (v3.1.0)
 
 This tutorial walks you through setting up **`portify`** on Windows, Linux, or macOS, running the demo project, starting a new game port (using per-game folders like `ports/<game-id>` in multi-game workspaces), verifying 16 KB alignment & ADB telemetry, tracing verified control hooks, and pairing `portify` with an AI coding agent.
 
@@ -38,7 +38,7 @@ portify report   --project examples/demo-port --out examples/demo-port/portify-d
 ```
 
 Open `examples/demo-port/portify-dashboard.html` in any desktop or mobile browser:
-- **Tab 1 (Multi-Path & Packaging):** Compare all 6 porting paths, packaging mode (`decoupled-shell` vs `bundled-standalone`), original branding config, and gated milestones.
+- **Tab 1 (Multi-Path & Packaging):** Compare all 13 path families + 1 modifier, packaging mode (`decoupled-shell` vs `bundled-standalone`), original branding config, and gated milestones.
 - **Tab 2 (PAL & Pivot Delta):** Inspect audited layer portability (`agnostic`, `adapt`, `platform_specific`, `unknown`), assumptions, and `arm64-v8a` dependencies.
 - **Tab 3 (Controls Simulator):**
   - Switch **State** (`gameplay`, `aiming`, `inventory`, `dialog`) and **Device** (`16:9`, `20:9`, `Foldable`).
@@ -102,7 +102,7 @@ portify init \
   --template rpgmv
 ```
 
-- `--path`: `static-recomp` | `decomp-reimpl` | `engine-runtime-swap` | `engine-rebuild` | `embedded-emulator` | `pivot-delta`
+- `--path`: `static-recomp` | `decomp-reimpl` | `engine-runtime-swap` | `engine-rebuild` | `embedded-emulator` | `lazy-jit-hybrid` | `direct-isa-shim` | `hybrid-recomp-emu` | `compat-layer` | `managed-vm-relocation` | `oracle-guided-reimpl` | `guest-os-virtualization` | `remote-stream` | `pivot-delta` (see `patterns/path-registry.json`; `pivot-delta` is a modifier)
 - `--mode`: `decoupled-shell` (APK shell + user supplies own game files) | `bundled-standalone` (self-contained APK)
 - `--template` *(optional)*: `rpgmv`, `godot4`, `godot3`, `mkxpz`, `gamemaker`, `fna`, `love2d`, `renpy`, or `portmaster`.
 
@@ -241,7 +241,7 @@ Project Context:
 - Game title: [ORIGINAL GAME TITLE]
 - Source game directory or console image: [PATH TO LEGALLY OWNED GAME FILES / .iso / .cso / .chd]
 - Route: [e.g., windows-x64 -> android-arm64]
-- Preferred path (verify first): [static-recomp | decomp-reimpl | engine-runtime-swap | engine-rebuild | embedded-emulator | pivot-delta]
+- Preferred path (verify first): [static-recomp | decomp-reimpl | engine-runtime-swap | engine-rebuild | embedded-emulator | lazy-jit-hybrid | direct-isa-shim | hybrid-recomp-emu | compat-layer | managed-vm-relocation | oracle-guided-reimpl | guest-os-virtualization | remote-stream | pivot-delta]
 - Packaging mode: [decoupled-shell | bundled-standalone]
 - Android rules: sideload arm64-v8a APK only, 16 KB page-size aligned, original game app_name and icon (never generic placeholders), no Google Play AAB/PAD.
 

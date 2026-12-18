@@ -10,7 +10,7 @@
     "portify_version": { "type": "string" },
     "command": {
       "type": "string",
-      "enum": ["doctor", "validate", "verify", "visual", "diverge", "patch-check", "loc", "pivot", "trace", "runtime", "shader-audit", "cook", "export-controls", "recipe", "re"]
+      "enum": ["doctor", "validate", "verify", "visual", "diverge", "patch-check", "loc", "pivot", "trace", "runtime", "shader-audit", "cook", "export-controls", "recipe", "re", "paths", "frontier", "oracle", "sandbox"]
     },
     "lane": { "type": "string", "enum": ["static", "headless", "adb", "avd", "pc", "parity"] },
     "timestamp": { "type": "string" },
@@ -18,7 +18,9 @@
     "repo_dirty": { "type": "boolean" },
     "apk_sha256": { "type": ["string", "null"] },
     "device_serial": { "type": ["string", "null"] },
-    "feasibility": { "type": "string", "enum": ["feasible", "conditional", "infeasible"] },
+    "feasibility": { "type": "string", "enum": ["feasible", "conditional", "frontier", "blocked_proven", "frontier_exhausted", "infeasible"] },
+    "blockers": { "type": "array" },
+    "ranked_paths": { "type": "array" },
     "result": { "type": "string", "enum": ["PASSED", "FAILED", "INCOMPLETE"] },
     "passed": { "type": "boolean" },
     "required_checks": { "type": "array", "items": { "type": "string" } },

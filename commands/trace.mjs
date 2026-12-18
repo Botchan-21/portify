@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { readJsonSafe } from "../lib/schema.mjs";
-import { selectAdbSerial, findPackageProcesses, parsePortifyTraceLog } from "../lib/adb.mjs";
+import { selectAdbSerial, findPackageProcesses, parsePortifyTraceLog, execAdbSync } from "../lib/adb.mjs";
 import { updateMatrix } from "../lib/matrix.mjs";
 import { EXEC_MAX_BUFFER, overall, exitCodeForResult, sha256File, getGitInfo, resolveTool, writeReceipt, printSummary } from "./_shared.mjs";
 
@@ -52,7 +52,7 @@ export function cmdTrace(args) {
       for (const p of procs) {
         try {
           chunks.push(
-            execFileSync(adbBin, ["-s", deviceSerial, "logcat", "-d", `--pid=${p.pid}`, "-s", "PortifyTrace", "chromium"], {
+            execAdbSync(adbBin, ["-s", deviceSerial, "logcat", "-d", `--pid=${p.pid}`, "-s", "PortifyTrace", "chromium"], {
               maxBuffer: EXEC_MAX_BUFFER,
             }).toString()
           );
@@ -61,7 +61,7 @@ export function cmdTrace(args) {
       rawLog = chunks.join("\n");
     }
     if (!rawLog.trim()) {
-      rawLog = execFileSync(adbBin, ["-s", deviceSerial, "logcat", "-d", "-s", "PortifyTrace", "chromium"], {
+      rawLog = execAdbSync(adbBin, ["-s", deviceSerial, "logcat", "-d", "-s", "PortifyTrace", "chromium"], {
         maxBuffer: EXEC_MAX_BUFFER,
       }).toString();
     }

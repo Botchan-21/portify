@@ -3,7 +3,7 @@
 Curated, long-lived technical facts, architectural decisions, and constraints for this port.
 
 ## Architectural Decisions
-- **Selected Path:** `<static-recomp | decomp-reimpl | engine-runtime-swap | engine-rebuild | embedded-emulator | pivot-delta>`
+- **Selected Path:** `<static-recomp | decomp-reimpl | engine-runtime-swap | engine-rebuild | embedded-emulator | lazy-jit-hybrid | direct-isa-shim | hybrid-recomp-emu | compat-layer | managed-vm-relocation | oracle-guided-reimpl | guest-os-virtualization | remote-stream | pivot-delta>` (registry: `patterns/path-registry.json`)
 - **Packaging Mode:** `<decoupled-shell | bundled-standalone>`
 - **Package Name & Keystore:** `<com.example.port>` (signing key backed up externally; never rotate)
 - **Graphics Backend:** `<Vulkan | GLES 3.0>`

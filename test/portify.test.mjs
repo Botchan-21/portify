@@ -55,10 +55,35 @@ const __dirname = path.dirname(__filename);
 const CLI = path.resolve(__dirname, "..", "bin", "portify.mjs");
 
 function runCli(args, envExtra = {}) {
+  // Windows env keys are case-insensitive and usually spelled "Path";
+  // spreading a new "PATH" over it leaves both keys and the stale one can
+  // win in the child. Normalize before applying overrides.
+  const env = { ...process.env };
+  if (envExtra.PATH !== undefined) {
+    for (const key of Object.keys(env)) {
+      if (key.toLowerCase() === "path") delete env[key];
+    }
+  }
   return spawnSync(process.execPath, [CLI, ...args], {
     encoding: "utf8",
-    env: { ...process.env, ...envExtra },
+    env: { ...env, ...envExtra },
   });
+}
+
+/**
+ * Windows cannot execute an extensionless shebang file, and `where adb`
+ * only finds PATHEXT names. Install an adb.cmd shim next to the POSIX mock
+ * so the same tests exercise the adb lane on every platform.
+ */
+function installMockAdbShim(binDir) {
+  const mock = path.join(binDir, "adb");
+  const body = fs.readFileSync(mock, "utf8").replace(/^#!.*\n/, "");
+  fs.writeFileSync(path.join(binDir, "adb-mock.mjs"), body, "utf8");
+  fs.writeFileSync(
+    path.join(binDir, "adb.cmd"),
+    `@echo off\r\n"${process.execPath}" "%~dp0adb-mock.mjs" %*\r\n`,
+    "utf8"
+  );
 }
 
 function makeTempProject(id = "testgame", extraInitArgs = []) {
@@ -126,8 +151,9 @@ if (args === "devices") {
       { mode: 0o755 }
     );
 
+    installMockAdbShim(mockBin);
     const res = runCli(["verify", "--project", proj, "--lane", "adb", "--wait", "0"], {
-      PATH: `${mockBin}:${process.env.PATH}`,
+      PATH: `${mockBin}${path.delimiter}${process.env.PATH}`,
     });
     assert.equal(res.status, 1, `Expected FAILED (exit 1) on Java crash, got ${res.status}\n${res.stdout}`);
     const receipt = JSON.parse(fs.readFileSync(path.join(proj, "receipts", "gate-verify-adb.json"), "utf8"));
@@ -284,6 +310,7 @@ else if (args.includes("meminfo")) console.log("TOTAL PSS: 120000");
 `
     );
     fs.chmodSync(mockAdb, 0o755);
+    installMockAdbShim(fakeBin);
 
     const healthLog = path.join(root, "health.log");
     fs.writeFileSync(
@@ -576,6 +603,7 @@ if (args === "devices") {
       { mode: 0o755 }
     );
 
+    installMockAdbShim(mockBin);
     const rVerify = runCli(["verify", "--project", proj, "--lane", "adb", "--torture", "--lock-cycles", "1", "--wait", "0"], {
       PATH: `${mockBin}${path.delimiter}${process.env.PATH}`,
     });
@@ -810,7 +838,7 @@ test("v2.0.0: ELF DT_NEEDED closure, versioned SONAME (.so.1) & host libEGL.so p
   }
 });
 
-test("v2.0.0: doctor halts as infeasible on PE SteamStub .bind DRM and emits quantitative feasibility scores", () => {
+test("v2.0.0/v3.1.0: doctor halts as BLOCKED_PROVEN on PE SteamStub .bind DRM and emits quantitative feasibility scores", () => {
   const { root, proj } = makeTempProject("drmgame", ["--from", "windows-x64", "--path", "engine-runtime-swap"]);
   try {
     const srcDir = path.join(root, "drmgame-src");
@@ -827,9 +855,13 @@ test("v2.0.0: doctor halts as infeasible on PE SteamStub .bind DRM and emits qua
     fs.writeFileSync(path.join(srcDir, "drmgame.exe"), pe);
 
     const res = runCli(["doctor", "--project", proj, "--source", srcDir]);
-    assert.equal(res.status, 1, `Expected FAILED/INFEASIBLE on SteamStub .bind DRM, got ${res.status}\n${res.stdout}`);
+    assert.equal(res.status, 1, `Expected FAILED/BLOCKED_PROVEN on SteamStub .bind DRM, got ${res.status}\n${res.stdout}`);
     const receipt = JSON.parse(fs.readFileSync(path.join(proj, "receipts", "gate-doctor.json"), "utf8"));
-    assert.equal(receipt.feasibility, "infeasible");
+    assert.equal(receipt.feasibility, "blocked_proven");
+    const drmBlocker = receipt.blockers.find((b) => b.signature === "drm-present");
+    assert.equal(drmBlocker.status, "BLOCKED_PROVEN");
+    assert.equal(drmBlocker.proof.type, "legal");
+    assert.equal(receipt.ranked_paths.find((r) => r.path === "compat-layer").alive, false);
     assert.equal(receipt.checks.find((c) => c.id === "doctor.drm-encrypted-binary")?.status, "fail");
     assert.equal(receipt.feasibility_scores.recommended_path, null);
   } finally {
@@ -1173,6 +1205,194 @@ test("v3.0.1: Direct Import by Default, doctor requires_cooker detection & Direc
     assert.match(impKt, /Blocked Zip Slip/);
     assert.match(impKt, /stagingDir/);
     assert.match(impKt, /StatFs/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v3.1.0 phase 1: path registry is the single source of truth (13 families + pivot-delta modifier)", async () => {
+  const { loadPathRegistry, validatePathRegistry, checkPathConsistency, familyIds, modifierIds, pathIds } =
+    await import("../lib/paths.mjs");
+  const { VALID_PATHS } = await import("../lib/schema.mjs");
+  const root = path.resolve(__dirname, "..");
+  const registry = loadPathRegistry(root);
+  assert.deepEqual(validatePathRegistry(registry), []);
+  assert.equal(familyIds(registry).length, 13);
+  assert.deepEqual(modifierIds(registry), ["pivot-delta"]);
+  assert.deepEqual(VALID_PATHS, pathIds(registry));
+  assert.deepEqual(checkPathConsistency(root, registry), []);
+  for (const id of ["compat-layer", "managed-vm-relocation", "oracle-guided-reimpl", "guest-os-virtualization", "remote-stream"]) {
+    assert.ok(VALID_PATHS.includes(id), `missing new path family ${id}`);
+  }
+});
+
+test("v3.1.0 phase 1: portify paths list and init accept new path families", () => {
+  const list = runCli(["paths", "list"]);
+  assert.equal(list.status, 0, list.stderr);
+  assert.match(list.stdout, /13 path families \+ 1 modifier/);
+  assert.match(list.stdout, /compat-layer/);
+  assert.match(list.stdout, /oracle-guided-reimpl/);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-paths-"));
+  const proj = path.join(root, "ports", "compatgame");
+  const res = runCli(["init", "--dir", proj, "--id", "compatgame", "--from", "windows-x64", "--to", "android-arm64", "--path", "compat-layer", "--mode", "decoupled-shell"]);
+  assert.equal(res.status, 0, res.stderr);
+  const plan = JSON.parse(fs.readFileSync(path.join(proj, "port-plan.json"), "utf8"));
+  assert.equal(plan.selected_path, "compat-layer");
+  const validate = runCli(["validate", "--project", proj]);
+  assert.equal(validate.status, 0, validate.stdout + validate.stderr);
+});
+
+test("v3.1.0 phase 2: doctor emits FRONTIER blockers and paths rank lists living routes", async () => {
+  const { validateBlockers, deriveFeasibility, normalizeFeasibility } = await import("../lib/frontier.mjs");
+  // BLOCKED_PROVEN without proof is rejected; legacy infeasible is read-only.
+  assert.ok(validateBlockers([{
+    id: "B-001", claim: "x", assumed_because: "y", evidence_level: "assumed",
+    resolution_known: false, status: "BLOCKED_PROVEN", signature: "x",
+    flipped_assumptions: [], proof: null, budget_ref: "default",
+  }]).length > 0);
+  assert.deepEqual(normalizeFeasibility("infeasible"), { feasibility: "blocked_proven", proof: "legacy", legacy: true });
+  assert.equal(deriveFeasibility([], {}), "feasible");
+
+  // binary_only + engine-rebuild (needs source) has no known route as planned.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-frontier-"));
+  try {
+    const proj = path.join(root, "ports", "frontiergame");
+    const init = runCli(["init", "--dir", proj, "--id", "frontiergame", "--from", "windows-x64", "--to", "android-arm64", "--path", "engine-rebuild", "--mode", "decoupled-shell"]);
+    assert.equal(init.status, 0, init.stderr);
+    const profilePath = path.join(proj, "port-profile.json");
+    const profile = JSON.parse(fs.readFileSync(profilePath, "utf8"));
+    profile.game.code_origin = "binary_only";
+    fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2) + "\n", "utf8");
+    const res = runCli(["doctor", "--project", proj]);
+    assert.equal(res.status, 1, res.stdout);
+    const receipt = JSON.parse(fs.readFileSync(path.join(proj, "receipts", "gate-doctor.json"), "utf8"));
+    assert.notEqual(receipt.feasibility, "infeasible");
+    const blocker = receipt.blockers.find((b) => b.signature === "path-code-origin-mismatch");
+    assert.equal(blocker.status, "FRONTIER");
+    assert.equal(blocker.proof, null);
+    assert.ok(receipt.ranked_paths.some((r) => r.alive));
+    const rank = runCli(["paths", "rank", "--project", proj, "--json"]);
+    assert.equal(rank.status, 0, rank.stderr);
+    const parsed = JSON.parse(rank.stdout);
+    assert.equal(parsed.ranked_paths.length, 13);
+    assert.ok(parsed.ranked_paths[0].alive);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v3.1.0 phase 3: frontier ledger cycle, governor locks, and dossier", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-frontier-ledger-"));
+  try {
+    const proj = path.join(root, "ports", "ledgergame");
+    assert.equal(runCli(["init", "--dir", proj, "--id", "ledgergame", "--from", "windows-x64", "--to", "android-arm64", "--path", "engine-rebuild", "--mode", "decoupled-shell"]).status, 0);
+    const profilePath = path.join(proj, "port-profile.json");
+    const profile = JSON.parse(fs.readFileSync(profilePath, "utf8"));
+    profile.game.code_origin = "binary_only";
+    fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2) + "\n", "utf8");
+    runCli(["doctor", "--project", proj]);
+
+    assert.equal(runCli(["frontier", "init", "--project", proj]).status, 0);
+    assert.equal(fs.existsSync(path.join(proj, "frontier", "budget.json")), true);
+
+    const next = runCli(["frontier", "next", "--project", proj, "--json"]);
+    assert.equal(next.status, 0, next.stderr);
+    assert.equal(JSON.parse(next.stdout).blocker, "B-001");
+
+    // L3 is locked until the sandbox gate passes.
+    const l3 = runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L3", "--hypothesis", "forge tool", "--flips", "A-01", "--predicted", "works", "--oracle", "O-1"]);
+    assert.equal(l3.status, 1);
+    assert.match(l3.stderr, /locked/);
+
+    // Missing prediction is rejected.
+    const noPred = runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L0", "--hypothesis", "probe", "--flips", "A-01", "--oracle", "O-1"]);
+    assert.equal(noPred.status, 1);
+    assert.match(noPred.stderr, /predicted_outcome/);
+
+    // Plan + resolve a refuted experiment.
+    const planned = runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L0", "--hypothesis", "runtime swap loads logic", "--flips", "A-source-required", "--predicted", "boots to menu", "--oracle", "O-boot", "--minutes", "10", "--steps", "5"]);
+    assert.equal(planned.status, 0, planned.stderr);
+    const resolved = runCli(["frontier", "log", "--project", proj, "--resolve", "1", "--result", "refuted", "--observed", "native code missing", "--lesson", "logic is compiled, not scripted"]);
+    assert.equal(resolved.status, 0, resolved.stderr);
+
+    // Repeating the refuted hypothesis without a new fact is rejected.
+    const repeat = runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L0", "--hypothesis", "runtime swap loads logic", "--flips", "A-source-required", "--predicted", "boots to menu", "--oracle", "O-boot"]);
+    assert.equal(repeat.status, 1);
+    assert.match(repeat.stderr, /already refuted/);
+
+    const status = runCli(["frontier", "status", "--project", proj, "--json"]);
+    assert.equal(status.status, 0, status.stderr);
+    const parsed = JSON.parse(status.stdout);
+    assert.equal(parsed.experiments, 2);
+    assert.equal(parsed.refuted, 1);
+    assert.equal(parsed.budget.L3.locked, true);
+
+    // Tampering with the ledger is detected.
+    const ledgerPath = path.join(proj, "frontier", "experiments.jsonl");
+    const original = fs.readFileSync(ledgerPath, "utf8");
+    fs.writeFileSync(ledgerPath, original.replace("runtime swap loads logic", "edited hypothesis"), "utf8");
+    const tampered = runCli(["frontier", "status", "--project", proj]);
+    assert.equal(tampered.status, 1);
+    assert.match(tampered.stderr, /integrity failure/);
+    fs.writeFileSync(ledgerPath, original, "utf8");
+
+    const dossier = runCli(["frontier", "dossier", "--project", proj, "--exhausted"]);
+    assert.equal(dossier.status, 0, dossier.stderr);
+    const dossierText = fs.readFileSync(path.join(proj, "frontier", "dossier.md"), "utf8");
+    assert.match(dossierText, /Frontier Dossier/);
+    assert.match(dossierText, /logic is compiled, not scripted/);
+    const blockers = JSON.parse(fs.readFileSync(path.join(proj, "frontier", "blockers.json"), "utf8"));
+    assert.equal(blockers[0].status, "FRONTIER_EXHAUSTED");
+    assert.equal(blockers[0].dossier, "frontier/dossier.md");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v3.1.0 phase 4: oracle lock/run, confirmed gate, and sandbox audit", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-oracle-cli-"));
+  try {
+    const proj = path.join(root, "ports", "oraclegame");
+    assert.equal(runCli(["init", "--dir", proj, "--id", "oraclegame", "--from", "windows-x64", "--to", "android-arm64", "--path", "engine-rebuild", "--mode", "decoupled-shell"]).status, 0);
+    const profilePath = path.join(proj, "port-profile.json");
+    const profile = JSON.parse(fs.readFileSync(profilePath, "utf8"));
+    profile.game.code_origin = "binary_only";
+    fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2) + "\n", "utf8");
+    runCli(["doctor", "--project", proj]);
+    assert.equal(runCli(["frontier", "init", "--project", proj]).status, 0);
+
+    fs.writeFileSync(path.join(proj, "ref-quad.txt"), "PASS\n", "utf8");
+    assert.equal(runCli(["oracle", "add", "--project", proj, "--id", "O-quad", "--kind", "file-contains", "--file", "ref-quad.txt", "--pattern", "PASS", "--files", "ref-quad.txt"]).status, 0);
+    // Unlocked oracle cannot run.
+    assert.equal(runCli(["oracle", "run", "--project", proj, "--id", "O-quad"]).status, 1);
+    assert.equal(runCli(["oracle", "lock", "--project", proj, "--id", "O-quad"]).status, 0);
+
+    const planned = runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L1", "--hypothesis", "quad renders", "--flips", "A-01", "--predicted", "quad PASS", "--oracle", "O-quad"]);
+    assert.equal(planned.status, 0, planned.stderr);
+    // Confirmed without a verdict is rejected.
+    const early = runCli(["frontier", "log", "--project", proj, "--resolve", "1", "--result", "confirmed", "--observed", "looks fine"]);
+    assert.equal(early.status, 1);
+    assert.match(early.stderr, /oracle/);
+    // Run the locked oracle, then confirmation succeeds.
+    assert.equal(runCli(["oracle", "run", "--project", proj, "--id", "O-quad"]).status, 0);
+    const confirmed = runCli(["frontier", "log", "--project", proj, "--resolve", "1", "--result", "confirmed", "--observed", "quad PASS by O-quad"]);
+    assert.equal(confirmed.status, 0, confirmed.stderr);
+
+    // Tampering with the locked file fails integrity.
+    fs.writeFileSync(path.join(proj, "ref-quad.txt"), "PASS!\n", "utf8");
+    const tampered = runCli(["oracle", "run", "--project", proj, "--id", "O-quad"]);
+    assert.equal(tampered.status, 1);
+    assert.match(tampered.stderr, /integrity/);
+    fs.writeFileSync(path.join(proj, "ref-quad.txt"), "PASS\n", "utf8");
+
+    // Sandbox policy + audit; secret material fails the audit.
+    assert.equal(runCli(["sandbox", "policy", "--project", proj]).status, 0);
+    const audit = runCli(["sandbox", "audit", "--project", proj, "--json"]);
+    assert.equal(audit.status, 0, audit.stdout + audit.stderr);
+    assert.equal(JSON.parse(audit.stdout).sandbox_gate_passed, false);
+    fs.writeFileSync(path.join(proj, "leak.txt"), "token ghp_1234567890abcdefghij1234\n", "utf8");
+    const dirty = runCli(["sandbox", "audit", "--project", proj]);
+    assert.equal(dirty.status, 1);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

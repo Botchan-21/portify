@@ -10,7 +10,12 @@ import { measureEncodedBytes } from "../lib/localization.mjs";
 import { inspectGameMakerArchive } from "../lib/probes.mjs";
 import { auditShaderDir } from "../lib/tooling.mjs";
 import { normalizeCrlfBuffer } from "../templates/cooker/cook-manifest.mjs";
-import { VERSION } from "./_shared.mjs";
+import { VERSION, PORTIFY_ROOT } from "./_shared.mjs";
+import { loadPathRegistry, validatePathRegistry, checkPathConsistency, familyIds, modifierIds } from "../lib/paths.mjs";
+import { blockersFromChecks, validateBlockers, deriveFeasibility, rankPaths, normalizeFeasibility } from "../lib/frontier.mjs";
+import { defaultBudget, governExperiment, verifyLedger, entryHash } from "../lib/frontier-ledger.mjs";
+import { addOracle, lockOracle, runOracle, verifyOracleIntegrity, loadOracles, getOracle, confirmationGate } from "../lib/oracle.mjs";
+import { defaultSandboxPolicy, validateSandboxPolicy } from "../lib/sandbox.mjs";
 
 /**
  * Sabotage Selftest Suite (`portify selftest`, v1.0.0 — 16 deterministic sabotage gates):
@@ -379,6 +384,153 @@ export function cmdSelftest() {
     id: "control.cooker-lossless-sjis-crlf",
     pass: sjisNorm.changed && sjisNorm.buffer.equals(Buffer.from([0x54, 0x3d, 0x96, 0x60, 0x8c, 0xaf, 0x0a])),
     detail: `preserved Shift-JIS bytes cleanly (${sjisNorm.buffer.length}B)`,
+  });
+
+  // 23. Control: path registry is structurally valid (13 families + 1 modifier)
+  const registry = loadPathRegistry(PORTIFY_ROOT);
+  const registryErrors = validatePathRegistry(registry);
+  results.push({
+    id: "control.path-registry-valid",
+    pass: registryErrors.length === 0 && familyIds(registry).length === 13 && modifierIds(registry).join(",") === "pivot-delta",
+    detail: registryErrors.length ? registryErrors.join("; ") : `${familyIds(registry).length} families + ${modifierIds(registry).length} modifier`,
+  });
+
+  // 24. Sabotage: registry/docs/schema drift MUST be caught (stale "six paths" era)
+  const driftErrors = checkPathConsistency(PORTIFY_ROOT, registry);
+  const sabotaged = JSON.parse(JSON.stringify(registry));
+  sabotaged.paths.push({ ...sabotaged.paths[0] });
+  const sabotageCaught = validatePathRegistry(sabotaged).some((e) => e.includes("duplicate path id"));
+  results.push({
+    id: "sabotage.path-registry-drift",
+    pass: driftErrors.length === 0 && sabotageCaught,
+    detail: driftErrors.length ? driftErrors.join("; ") : "docs, schema enums, and generated table agree with registry; duplicate id caught",
+  });
+
+  // 25. Sabotage: BLOCKED_PROVEN without a typed proof MUST be rejected
+  const unproven = [{
+    id: "B-001", claim: "cannot run", assumed_because: "guess", evidence_level: "assumed",
+    resolution_known: false, status: "BLOCKED_PROVEN", signature: "guess",
+    flipped_assumptions: [], proof: null, budget_ref: "default",
+  }];
+  const provenDrm = blockersFromChecks([
+    { id: "doctor.drm-encrypted-binary", status: "fail", message: "SteamStub .bind DRM detected" },
+  ]);
+  results.push({
+    id: "sabotage.blocked-proven-without-proof",
+    pass:
+      validateBlockers(unproven).some((e) => e.includes("requires a typed proof")) &&
+      validateBlockers(provenDrm).length === 0 &&
+      provenDrm[0].status === "BLOCKED_PROVEN" &&
+      provenDrm[0].proof.type === "legal" &&
+      deriveFeasibility(provenDrm) === "blocked_proven",
+    detail: `unproven rejected; DRM blocker proven legal; legacy infeasible reads as ${normalizeFeasibility("infeasible").feasibility}/${normalizeFeasibility("infeasible").proof}`,
+  });
+
+  // 26. Control: unknown-route blocker is FRONTIER, known-resolution stays conditional, rank closes DRM routes
+  const frontierBlockers = blockersFromChecks([
+    { id: "doctor.code-origin", status: "fail", message: "binary_only with no known route on selected path" },
+  ]);
+  const rankedDrm = rankPaths(registry, {
+    sourcePlatform: "windows-x64", targetPlatform: "android-arm64",
+    codeOrigin: "binary_only", hasDrm: true,
+  });
+  const compat = rankedDrm.find((r) => r.path === "compat-layer");
+  results.push({
+    id: "control.frontier-status-and-rank",
+    pass:
+      frontierBlockers[0].status === "FRONTIER" &&
+      deriveFeasibility(frontierBlockers, { conditional: true }) === "conditional" &&
+      deriveFeasibility([{ ...frontierBlockers[0], resolution_known: false }]) === "frontier" &&
+      compat.alive === false &&
+      compat.blocked_by.includes("drm-present") &&
+      rankedDrm[0].alive === true,
+    detail: `frontier derivation ok; compat-layer closed by drm-present; top living path ${rankedDrm.find((r) => r.alive)?.path}`,
+  });
+
+  // 27. Sabotage: L3 experiment while the sandbox gate has not passed MUST be rejected
+  const frontierState = {
+    blockers: [{ id: "B-001", claim: "x", assumed_because: "y", evidence_level: "inferred", resolution_known: false, status: "FRONTIER", signature: "x", flipped_assumptions: [], proof: null, budget_ref: "default" }],
+    budget: defaultBudget(),
+    entries: [],
+  };
+  const l3 = governExperiment(frontierState, {
+    blocker: "B-001", hypothesis: "forge a lifter", flips: "A-01", level: "L3",
+    predicted_outcome: "tool builds", oracle: "O-selftest",
+  });
+  const noPrediction = governExperiment(frontierState, {
+    blocker: "B-001", hypothesis: "probe", flips: "A-01", level: "L0", oracle: "O-selftest",
+  });
+  results.push({
+    id: "sabotage.frontier-l3-locked",
+    pass: !l3.ok && l3.errors.some((e) => e.includes("locked")) && !noPrediction.ok,
+    detail: `L3 rejected (${l3.errors[0]}); missing prediction rejected`,
+  });
+
+  // 28. Sabotage: editing an old ledger line MUST break the hash chain
+  const e1 = { seq: 1, prev: "", blocker: "B-001", hypothesis: "h", flips: "A-01", level: "L0", predicted_outcome: "p", oracle: "O", result: "planned" };
+  e1.hash = entryHash(e1);
+  const e2 = { seq: 2, prev: e1.hash, blocker: "B-001", hypothesis: "h", flips: "A-01", level: "L0", predicted_outcome: "p", oracle: "O", result: "refuted", resolves: 1, observed: "no" };
+  e2.hash = entryHash(e2);
+  const tampered = [{ ...e1, hypothesis: "edited after the fact" }, e2];
+  results.push({
+    id: "sabotage.frontier-ledger-tamper",
+    pass: verifyLedger([e1, e2]).length === 0 && verifyLedger(tampered).length > 0,
+    detail: "clean chain verifies; edited history detected",
+  });
+
+  // 29. Sabotage: changing one byte of a locked oracle file MUST fail integrity
+  const tmpOracleDir = fs.mkdtempSync(path.join(os.tmpdir(), "portify-oracle-"));
+  try {
+    fs.mkdirSync(path.join(tmpOracleDir, "frontier"), { recursive: true });
+    fs.writeFileSync(path.join(tmpOracleDir, "ref.txt"), "PASS\n", "utf8");
+    addOracle(tmpOracleDir, { id: "O-ref", kind: "file-contains", file: "ref.txt", pattern: "PASS", files: ["ref.txt"] });
+    const unlockedRun = runOracle(tmpOracleDir, "O-ref");
+    lockOracle(tmpOracleDir, "O-ref");
+    const cleanRun = runOracle(tmpOracleDir, "O-ref");
+    const gateBefore = confirmationGate(tmpOracleDir, { oracle: "O-ref", timestamp: new Date(Date.now() - 60000).toISOString() });
+    fs.writeFileSync(path.join(tmpOracleDir, "ref.txt"), "PASS!\n", "utf8");
+    const tampered = verifyOracleIntegrity(tmpOracleDir, getOracle(loadOracles(tmpOracleDir), "O-ref"));
+    const tamperedRun = runOracle(tmpOracleDir, "O-ref");
+    const redefine = addOracle(tmpOracleDir, { id: "O-ref", kind: "file-contains", file: "ref.txt", pattern: "PASS!", files: ["ref.txt"] });
+    results.push({
+      id: "sabotage.oracle-lock-tamper",
+      pass:
+        !unlockedRun.ok &&
+        cleanRun.ok && cleanRun.verdict.result === "pass" &&
+        gateBefore.ok &&
+        tampered.length > 0 &&
+        !tamperedRun.ok && tamperedRun.integrity_failed === true &&
+        !redefine.ok,
+      detail: "unlocked run refused; locked run passes; one-byte edit fails integrity; locked id cannot be redefined",
+    });
+  } finally {
+    fs.rmSync(tmpOracleDir, { recursive: true, force: true });
+  }
+
+  // 30. Sabotage: sandbox policy with open egress or a fake gate MUST be rejected
+  const openPolicy = { ...defaultSandboxPolicy(), network: { egress: "allow", dns: "deny" } };
+  const fakeGate = { ...defaultSandboxPolicy(), sandbox_gate_passed: true, backend: "none" };
+  results.push({
+    id: "sabotage.sandbox-policy",
+    pass:
+      validateSandboxPolicy(defaultSandboxPolicy()).length === 0 &&
+      validateSandboxPolicy(openPolicy).length > 0 &&
+      validateSandboxPolicy(fakeGate).length > 0,
+    detail: "default policy valid; open egress and gate-without-backend rejected",
+  });
+
+  // 31. Control: version strings stay in sync across package, CLI, and headers
+  const pkgVersion = JSON.parse(fs.readFileSync(path.join(PORTIFY_ROOT, "package.json"), "utf8")).version;
+  const headerFiles = ["README.md", "SPEC.md", "docs/TUTORIAL.md", "bin/portify.mjs"];
+  const staleHeaders = headerFiles.filter((rel) => {
+    const text = fs.readFileSync(path.join(PORTIFY_ROOT, rel), "utf8");
+    return !text.includes(`v${VERSION}`);
+  });
+  const changelog = fs.readFileSync(path.join(PORTIFY_ROOT, "CHANGELOG.md"), "utf8");
+  results.push({
+    id: "control.version-sync",
+    pass: pkgVersion === VERSION && staleHeaders.length === 0 && changelog.includes(`## ${VERSION}`),
+    detail: `package=${pkgVersion} cli=${VERSION} stale headers=${staleHeaders.join(",") || "none"}`,
   });
 
   const allPassed = results.every((r) => r.pass);

@@ -1,0 +1,83 @@
+# Frontier Mode Playbook (`portify`)
+
+Load this playbook when `portify doctor` reports feasibility `frontier`, or when a blocker has no known resolution in `patterns/path-registry.json`.
+
+## Status model
+
+| Status | Meaning | Requirement |
+| :--- | :--- | :--- |
+| `feasible` / `conditional` | A known route exists (conditional = with explicit Gate 1 choices) | Doctor receipt |
+| `blocked_proven` | Impossible, and proven | Every blocker carries a typed proof: `legal` (DRM/encryption without a lawful key), `missing_input` (user files absent), or `physical` (measured hardware limit). Without a proof record the validator rejects this status. |
+| `frontier` | No known route, impossibility **not** proven | Blockers listed with `evidence_level` (`observed` / `inferred` / `assumed`) and `resolution_known: false` |
+| `frontier_exhausted` | Budget spent without a route | A negative-result dossier is mandatory |
+
+The bare word `infeasible` is a legacy receipt value. It is read as `blocked_proven` with `proof: "legacy"` and must be re-reviewed; doctor never emits it.
+
+## Rules
+
+1. **Never stop at the first blocker, and never report a bare `infeasible`.** A blocker without a typed proof is `FRONTIER`.
+2. **Never silently break a declared constraint.** Relaxation still needs an explicit Gate 1 choice, exactly as before.
+3. **Check the living routes first.** `portify paths rank --project <dir>` ranks every registry family for the game and marks which are closed by active blocker signatures. A blocker with `resolution_known: true` means the registry already holds a route — take it or record why not.
+4. **Audit assumptions before touching code.** For each frontier blocker write what is assumed true, the evidence level, what changes if the assumption is wrong, and the cheapest experiment that could flip it.
+5. **Legal blockers are terminal.** DRM or encryption without a lawful key is `BLOCKED_PROVEN` (`legal`). Do not attempt bypass, do not fetch leaked builds or stolen assets, and never commit copyrighted assets. The lawful exits are an unencrypted source the user owns or a DRM-free SKU.
+6. **`remote-stream` is not a port.** It is a playable fallback and a reference-frame source for oracles; never claim local execution from streamed frames.
+
+## Doctor v2 output
+
+`receipts/gate-doctor.json` carries, in addition to the existing checks:
+
+- `feasibility`: `feasible` | `conditional` | `frontier` | `blocked_proven` | `frontier_exhausted`
+- `blockers[]`: `{ id, claim, assumed_because, evidence_level, resolution_known, status, signature, check_id, flipped_assumptions, proof, budget_ref }` (schema: `schemas/blockers.schema.json`)
+- `ranked_paths[]`: every family with score, `alive` flag, `blocked_by` signatures, and reasons
+
+## Experiment cycle (ledger + governor)
+
+```bash
+portify frontier init    --project <dir>   # blockers + budget from the doctor receipt
+portify frontier next    --project <dir>   # next blocker, suggested level, advice
+portify frontier log     --project <dir> --blocker B-001 --level L1 \
+  --hypothesis "DXBC frontend translates this shader" --flips A-shader-source-required \
+  --predicted "spirv-val passes; quad within 3% of reference" --oracle O-visual-quad
+portify frontier log     --project <dir> --resolve <seq> --result refuted \
+  --observed "spirv-val passes; quad is solid magenta" --lesson "texture binding lost in translation"
+portify frontier status  --project <dir>
+portify frontier dossier --project <dir> [--exhausted]
+```
+
+- `frontier/experiments.jsonl` is append-only and hash-chained: editing an old line breaks the chain and every frontier command refuses to run.
+- Experiments are logged in two steps. The prediction is written **before** the result is seen; the resolution appends the oracle verdict. A hypothesis is only `confirmed` by its named oracle.
+- Escalation ladder: L0 probe, L1 isolate, L2 instrument, L3 forge tool, L4 reframe, L5 split/parallelize, L6 escalate to human. **L3 and above are locked in code** until the sandbox gate passes (`budget.sandbox_gate_passed`); the governor rejects them outright.
+- Anti-loop rules enforced by the governor: one new observed fact per variant of a refuted hypothesis; an assumption flipped twice without progress must be reframed or backed by a new fact; per-level minute/step budgets; reframe and branch caps; a no-progress window that forces escalation instead of repetition.
+- `frontier dossier` renders the negative-result dossier from the ledger. `--exhausted` additionally marks open blockers `FRONTIER_EXHAUSTED` with the dossier reference — that status is invalid without one.
+
+## Oracle integrity
+
+```bash
+portify oracle add  --project <dir> --id O-visual-quad --kind file-contains --file frontier/ref-quad.txt --pattern "PASS" --files frontier/ref-quad.txt
+portify oracle lock --project <dir> --id O-visual-quad
+portify oracle run  --project <dir> --id O-visual-quad
+portify oracle list --project <dir>
+```
+
+- Oracle kinds: `command` (argv array, no shell, secret-like environment variables scrubbed, timeout enforced), `file-contains`, and `receipt-check`.
+- Locking hashes the oracle definition plus every file it depends on. Changing one byte afterwards fails integrity verification, and a locked oracle id can never be redefined through the CLI.
+- Verdicts append to `frontier/oracle-verdicts.jsonl` under the lock hash they were produced with.
+- `frontier log --resolve <seq> --result confirmed` is rejected unless a passing verdict from the experiment's locked oracle exists after the experiment was planned. Refuted and inconclusive resolutions do not need a verdict.
+- Honest boundary: hash-locking is tamper-evidence on one machine, not a signature against an agent with write access to the whole workspace. Verifier separation and signed receipts are a later phase.
+
+## Sandbox policy and audit
+
+```bash
+portify sandbox policy --project <dir>
+portify sandbox audit  --project <dir>
+```
+
+The policy is versioned with the project: egress and DNS denied (including package-proxy paths), oracle directory mounted `none` for experiments, resource limits, `kill_and_log` on violation, and separate research/experiment phases. The audit scans the workspace for secret material and checks the policy shape.
+
+The audit does **not** claim isolation exists. `sandbox_gate_passed` stays false until a real backend (microVM, user-namespace + seccomp, or WSL2) proves egress denial and workspace confinement with escape tests. Until then L3+ remains locked.
+
+## Release state (v3.1.0)
+
+Shipped in 3.1.0: path registry, doctor v2, frontier ledger/governor/dossier, oracle hash-locking, sandbox policy/audit, and full playbooks for `compat-layer` and `oracle-guided-reimpl`.
+
+Deliberately not in 3.1.0: the sandbox isolation backend and signed receipts with verifier separation (3.2.0), and cross-port memory promotion plus Frontier Bench (3.3.0). Until the sandbox gate passes, frontier work stays at L0–L2: assumption audits, isolation reproducers, and instrumentation, all recorded in the ledger.

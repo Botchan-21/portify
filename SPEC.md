@@ -1,4 +1,4 @@
-# portify Technical Specification (v3.0.1)
+# portify Technical Specification (v3.1.0)
 
 `portify` is designed as a **gated porting pipeline**: verify feasibility first, establish one Virtual File System (VFS) and one Platform Abstraction Layer (PAL), cook heavy assets on PC, and prove every engineering claim with deterministic tests and receipts.
 
@@ -53,16 +53,25 @@ Since September 30, 2026, Indonesia entered the first phase of Android developer
 
 ---
 
-## 1. Six Porting Paths
+## 1. Porting Paths (13 path families + 1 modifier)
 
-`portify` explicitly models six distinct porting strategies:
+`patterns/path-registry.json` is the single source of truth for path ids, axes, and maturity; this section mirrors it and `portify selftest` fails on drift. A real port is usually a composition (for example recompiled CPU plus emulated services), recorded in `port-plan.json` as `selected_path` (primary family) plus the optional `path_composition` object. `pivot-delta` is a work-mode modifier, not an execution strategy.
 
 1. **`static-recomp`** — Binary-to-C++ ahead-of-time recompilation (e.g., N64Recomp, PS2Recomp, PSP Recomp) paired with a split-ABI runtime (`lib<game>_runtime.so` in APK shell + user-built `lib<game>_code.so` loaded via `dlopen` with explicit `GAME_ABI_VERSION` and SHA-256 validation).
 2. **`decomp-reimpl`** — Matching/non-matching decompilation or clean-room native engine reimplementation (C/C++/Rust) reading original disc/archive formats directly.
 3. **`engine-runtime-swap`** — Running an existing game's data on a target-native build of the **same engine runtime** (Godot 4 `.pck`/`GDPC`, Unity Mono player + IL `StubPatcher`, RPG Maker MV Capacitor shell, RGSS3 `mkxp-z`), replacing PC-only SDKs (Steamworks, Win32 P/Invoke) with clean stubs.
 4. **`engine-rebuild`** — Migrating or rebuilding game logic and assets on a modern cross-platform engine.
 5. **`embedded-emulator`** — Curated emulator / libretro core wrapper with per-game performance configs, shader caches, and custom touch/controller overlays.
-6. **`pivot-delta`** — Chained porting from an already-verified `port-profile.json` (e.g., `Console → PC → Android` or `Android → PC`), reusing proven `agnostic` layers and isolating only target deltas.
+6. **`lazy-jit-hybrid`** — Clean-room on-device lazy JIT (x86/x64 → ARM64) into a persistent code cache, with optional self-build AOT.
+7. **`direct-isa-shim`** — Same-ISA native execution with a syscall host and AOT shader translation.
+8. **`hybrid-recomp-emu`** — Statically recompiled main CPU plus emulated hardware services (DMA, audio DSP, kernel, GPU).
+9. **`compat-layer`** — Existing translation ecosystem wrapped in one Android app: Wine + Box64/FEX-Emu + DXVK/VKD3D + Turnip. Fastest route to playable for DRM-free PC binaries; verify license and source availability of every component before shipping.
+10. **`managed-vm-relocation`** — Run the original managed runtime (JVM, CLR, Lua) on the target and shim its native bindings (window, GL, input).
+11. **`oracle-guided-reimpl`** — Reimplement function by function, proving behavioral equivalence by differential testing against the original game on a reference emulator. Byte-exactness is not required.
+12. **`guest-os-virtualization`** — Run a guest OS in a VM on the target (for example Debian via Android AVF), then the game inside it. Maturity: `frontier`.
+13. **`remote-stream`** — The game runs on the owner's PC and the phone is a streaming client. Not a port; a playable fallback and a reference-frame source for oracles.
+
+Modifier: **`pivot-delta`** — Chained porting from an already-verified `port-profile.json` (e.g., `Console → PC → Android` or `Android → PC`), reusing proven `agnostic` layers and isolating only target deltas. Composes with any family above.
 
 ---
 
@@ -212,7 +221,7 @@ AI may propose candidate game states, but **only runtime-verified hooks may driv
 
 Start with a small open-source game lacking an Android port. Every phase must produce a passing receipt before proceeding:
 
-1. **Phase 1 (`doctor`):** Feasibility report. *Gate:* Builds cleanly on PC (or declares `infeasible`).
+1. **Phase 1 (`doctor`):** Feasibility report with `blockers[]` and `ranked_paths[]`. *Gate:* Builds cleanly on PC, or declares `frontier` (no known route, not proven impossible — load `references/frontier.md`) or `blocked_proven` (typed proof required: `legal`, `missing_input`, or `physical`). A bare `infeasible` is a legacy value and is never emitted.
 2. **Phase 2 (`PAL + VFS`):** Platform layer & VFS ready. *Gate:* Main menu boots on Android.
 3. **Phase 3 (`Renderer`):** Shaders & textures ported. *Gate:* One playable level renders accurately on both Adreno and Mali.
 4. **Phase 4 (`Lifecycle + Save`):** Surface state machine & atomic saves. *Gate:* All 8 torture tests pass.

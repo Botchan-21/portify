@@ -10,7 +10,7 @@ import { validateReceiptObject } from "../lib/schema.mjs";
 export const __filename = fileURLToPath(import.meta.url);
 export const __dirname = path.dirname(__filename);
 export const PORTIFY_ROOT = path.resolve(__dirname, "..");
-export const VERSION = "3.0.1";
+export const VERSION = "3.1.0";
 export const IS_WIN = process.platform === "win32";
 export const EXEC_MAX_BUFFER = 32 * 1024 * 1024;
 export const VALID_LANES = ["headless", "adb", "avd", "pc", "parity"];
@@ -194,11 +194,21 @@ export function resolveTool(toolName) {
   const exe = IS_WIN ? `${toolName}.exe` : toolName;
   try {
     const finder = IS_WIN ? "where" : "which";
-    const out = execFileSync(finder, [exe], { stdio: ["ignore", "pipe", "ignore"] })
+    // `where <name>` honors PATHEXT, so .exe/.cmd/.bat shims all resolve.
+    const lines = execFileSync(finder, [IS_WIN ? toolName : exe], { stdio: ["ignore", "pipe", "ignore"] })
       .toString()
-      .trim()
-      .split(/\r?\n/)[0];
-    if (out && fs.existsSync(out.trim())) return out.trim();
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    // Windows cannot execute an extensionless file even when `where`
+    // lists one (e.g. a POSIX mock beside its .cmd shim); prefer a
+    // PATHEXT-executable candidate.
+    const candidates = IS_WIN
+      ? lines.filter((line) => /\.(exe|cmd|bat)$/i.test(line))
+      : lines;
+    for (const candidate of candidates) {
+      if (fs.existsSync(candidate)) return candidate;
+    }
   } catch {}
 
   for (const sdk of getAndroidSdkRoots()) {

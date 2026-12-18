@@ -1,0 +1,582 @@
+{
+  "axes": {
+    "content": [
+      "decoupled-shell",
+      "bundled-standalone",
+      "cooked",
+      "zero-copy-container",
+      "streaming"
+    ],
+    "execution": [
+      "source-rebuild",
+      "aot-translate",
+      "lazy-jit",
+      "dynarec-translate",
+      "native-same-isa",
+      "interpreted-emulated",
+      "same-engine-runtime",
+      "managed-vm",
+      "guest-os-vm",
+      "remote-host",
+      "behavioral-reimplementation"
+    ],
+    "maturity": [
+      "proven",
+      "experimental",
+      "frontier"
+    ],
+    "provenance": [
+      "source-available",
+      "decomp-available",
+      "binary-only",
+      "clean-room"
+    ],
+    "services": [
+      "hle-reimplemented",
+      "lle-emulated-core",
+      "api-translation",
+      "stub-shim",
+      "native-new",
+      "host-provided"
+    ]
+  },
+  "description": "Single source of truth for portify porting path families, modifiers, axes, and maturity. Docs, schema enums, and CLI path validation must agree with this registry; portify selftest fails on drift.",
+  "paths": [
+    {
+      "axes": {
+        "execution": "aot-translate",
+        "provenance": "binary-only",
+        "services": "hle-reimplemented"
+      },
+      "cost_model": {
+        "per_game_polish": "high",
+        "time_to_first_boot": "medium"
+      },
+      "id": "static-recomp",
+      "kind": "family",
+      "known_blockers": [
+        "indirect-jump-coverage",
+        "self-modifying-code",
+        "encrypted-executable"
+      ],
+      "maturity": "proven",
+      "oracle_requirements": [
+        "BOOT",
+        "VISUAL",
+        "PARITY",
+        "SOAK"
+      ],
+      "playbook": "references/paths.md",
+      "preconditions": [
+        "static recompiler exists for the source ISA",
+        "function boundaries are recoverable"
+      ],
+      "reference_repos": [
+        "N64Recomp/N64Recomp",
+        "ran-j/PS2Recomp"
+      ],
+      "required_evidence": [
+        "boot receipt",
+        "visual receipt",
+        "parity receipt"
+      ],
+      "summary": "Binary-to-native ahead-of-time recompilation paired with a split-ABI runtime.",
+      "title": "Ahead-of-Time Binary Recompilation"
+    },
+    {
+      "axes": {
+        "execution": "source-rebuild",
+        "provenance": "decomp-available",
+        "services": "native-new"
+      },
+      "cost_model": {
+        "per_game_polish": "medium",
+        "time_to_first_boot": "high"
+      },
+      "id": "decomp-reimpl",
+      "kind": "family",
+      "known_blockers": [
+        "undocumented-formats",
+        "missing-subsystem-knowledge"
+      ],
+      "maturity": "proven",
+      "oracle_requirements": [
+        "BOOT",
+        "VISUAL",
+        "PARITY",
+        "SOAK"
+      ],
+      "playbook": "references/paths.md",
+      "preconditions": [
+        "decompilation or format documentation exists",
+        "assets are separable into a read-only VFS"
+      ],
+      "reference_repos": [
+        "libultraship",
+        "DevilutionX",
+        "OpenMW"
+      ],
+      "required_evidence": [
+        "boot receipt",
+        "visual receipt",
+        "parity receipt"
+      ],
+      "summary": "Matching/non-matching decompilation or clean-room engine reimplementation reading original formats directly.",
+      "title": "Decompilation or Clean-Room Native Engine"
+    },
+    {
+      "axes": {
+        "execution": "same-engine-runtime",
+        "provenance": "binary-only",
+        "services": "stub-shim"
+      },
+      "cost_model": {
+        "per_game_polish": "medium",
+        "time_to_first_boot": "low"
+      },
+      "id": "engine-runtime-swap",
+      "kind": "family",
+      "known_blockers": [
+        "engine-version-mismatch",
+        "il2cpp-native-code",
+        "dxbc-only-shaders"
+      ],
+      "maturity": "proven",
+      "oracle_requirements": [
+        "BOOT",
+        "VISUAL",
+        "INPUT",
+        "SOAK"
+      ],
+      "playbook": "references/paths.md",
+      "preconditions": [
+        "target-native build of the same engine runtime exists",
+        "game data is importable without the original executable"
+      ],
+      "reference_repos": [
+        "gmloader-next"
+      ],
+      "required_evidence": [
+        "boot receipt",
+        "visual receipt"
+      ],
+      "summary": "Run the game's data on a target-native build of the same engine runtime, stubbing PC-only SDKs.",
+      "title": "Target-Native Engine Player Shell"
+    },
+    {
+      "axes": {
+        "execution": "source-rebuild",
+        "provenance": "source-available",
+        "services": "native-new"
+      },
+      "cost_model": {
+        "per_game_polish": "medium",
+        "time_to_first_boot": "medium"
+      },
+      "id": "engine-rebuild",
+      "kind": "family",
+      "known_blockers": [
+        "obsolete-toolchain",
+        "missing-source-modules"
+      ],
+      "maturity": "proven",
+      "oracle_requirements": [
+        "BOOT",
+        "VISUAL",
+        "PARITY",
+        "SOAK"
+      ],
+      "playbook": "references/paths.md",
+      "preconditions": [
+        "full source and assets are available",
+        "license permits the target build"
+      ],
+      "reference_repos": [],
+      "required_evidence": [
+        "boot receipt",
+        "visual receipt",
+        "parity receipt"
+      ],
+      "summary": "Migrate or rebuild game logic and assets on a modern cross-platform engine from available source.",
+      "title": "Engine Migration / Source Rebuild"
+    },
+    {
+      "axes": {
+        "execution": "interpreted-emulated",
+        "provenance": "binary-only",
+        "services": "lle-emulated-core"
+      },
+      "cost_model": {
+        "per_game_polish": "medium",
+        "time_to_first_boot": "low"
+      },
+      "id": "embedded-emulator",
+      "kind": "family",
+      "known_blockers": [
+        "performance-tier",
+        "shader-cache-stutter"
+      ],
+      "maturity": "proven",
+      "oracle_requirements": [
+        "BOOT",
+        "VISUAL",
+        "INPUT",
+        "SOAK"
+      ],
+      "playbook": "references/paths.md",
+      "preconditions": [
+        "emulator core exists for the source platform",
+        "target SoC sustains the required performance tier"
+      ],
+      "reference_repos": [
+        "libretro"
+      ],
+      "required_evidence": [
+        "boot receipt",
+        "visual receipt",
+        "soak receipt"
+      ],
+      "summary": "Bundle a curated emulator or libretro core with per-game performance, shader-cache, and control profiles.",
+      "title": "Curated Emulator / Libretro Wrapper"
+    },
+    {
+      "axes": {
+        "execution": "lazy-jit",
+        "provenance": "binary-only",
+        "services": "api-translation"
+      },
+      "cost_model": {
+        "per_game_polish": "high",
+        "time_to_first_boot": "medium"
+      },
+      "id": "lazy-jit-hybrid",
+      "kind": "family",
+      "known_blockers": [
+        "jit-cache-invalidation",
+        "self-modifying-code",
+        "drm-present"
+      ],
+      "maturity": "experimental",
+      "oracle_requirements": [
+        "BOOT",
+        "VISUAL",
+        "SOAK"
+      ],
+      "playbook": "references/lazy-jit-and-direct-shim.md",
+      "preconditions": [
+        "source_isa in [x86, x86_64]",
+        "target_platform == android-arm64"
+      ],
+      "reference_repos": [],
+      "required_evidence": [
+        "boot receipt",
+        "visual receipt",
+        "cache-invalidation receipt"
+      ],
+      "summary": "On-device lazy JIT translation of x86/x64 to ARM64 into a persistent code cache, with optional self-build AOT.",
+      "title": "Clean-Room On-Device Lazy JIT + Self-Build AOT"
+    },
+    {
+      "axes": {
+        "execution": "native-same-isa",
+        "provenance": "binary-only",
+        "services": "stub-shim"
+      },
+      "cost_model": {
+        "per_game_polish": "high",
+        "time_to_first_boot": "medium"
+      },
+      "id": "direct-isa-shim",
+      "kind": "family",
+      "known_blockers": [
+        "cpu-isa-extension-sigill",
+        "undocumented-syscalls"
+      ],
+      "maturity": "experimental",
+      "oracle_requirements": [
+        "BOOT",
+        "VISUAL",
+        "PARITY",
+        "SOAK"
+      ],
+      "playbook": "references/lazy-jit-and-direct-shim.md",
+      "preconditions": [
+        "source ISA equals target ISA",
+        "loader format is documented or recoverable"
+      ],
+      "reference_repos": [
+        "AnkaNative",
+        "GR2port-android"
+      ],
+      "required_evidence": [
+        "boot receipt",
+        "visual receipt"
+      ],
+      "summary": "Game machine code runs directly on the host CPU; the runtime provides loader, syscall host, and shader translation.",
+      "title": "Same-ISA Native Execution + Syscall/GPU Replay"
+    },
+    {
+      "axes": {
+        "execution": "aot-translate",
+        "provenance": "binary-only",
+        "services": "lle-emulated-core"
+      },
+      "cost_model": {
+        "per_game_polish": "high",
+        "time_to_first_boot": "medium"
+      },
+      "id": "hybrid-recomp-emu",
+      "kind": "family",
+      "known_blockers": [
+        "timing-coupling",
+        "dma-coherency"
+      ],
+      "maturity": "experimental",
+      "oracle_requirements": [
+        "BOOT",
+        "VISUAL",
+        "PARITY",
+        "SOAK"
+      ],
+      "playbook": "references/console-static-recomp.md",
+      "preconditions": [
+        "static recompiler exists for the main CPU",
+        "emulator core exposes the required hardware services"
+      ],
+      "reference_repos": [
+        "melonDS",
+        "Azahar"
+      ],
+      "required_evidence": [
+        "boot receipt",
+        "visual receipt",
+        "parity receipt"
+      ],
+      "summary": "Main CPU statically recompiled to native code while DMA, audio DSP, kernel, and GPU services come from an emulator core.",
+      "title": "Static Recompiled CPU + Emulated Hardware Services"
+    },
+    {
+      "axes": {
+        "execution": "dynarec-translate",
+        "provenance": "binary-only",
+        "services": "api-translation"
+      },
+      "cost_model": {
+        "per_game_polish": "high",
+        "time_to_first_boot": "low"
+      },
+      "id": "compat-layer",
+      "kind": "family",
+      "known_blockers": [
+        "drm-present",
+        "storage-over-20gb",
+        "anti-cheat-present",
+        "license-or-source-availability-unverified"
+      ],
+      "maturity": "experimental",
+      "oracle_requirements": [
+        "BOOT",
+        "VISUAL",
+        "SOAK"
+      ],
+      "playbook": "references/compat-layer.md",
+      "preconditions": [
+        "source_isa in [x86, x86_64]",
+        "target_platform == android-arm64",
+        "game is DRM-free or user holds a license the layer can honor"
+      ],
+      "reference_repos": [
+        "brunodev85/winlator",
+        "ptitSeb/box64",
+        "FEX-Emu/FEX"
+      ],
+      "required_evidence": [
+        "boot receipt",
+        "visual receipt",
+        "soak receipt"
+      ],
+      "summary": "Wrap the existing translation ecosystem (Wine, Box64 or FEX-Emu, DXVK/VKD3D, Turnip) in one Android application.",
+      "title": "Compatibility Layer (Wine + Box64/FEX + DXVK/VKD3D)"
+    },
+    {
+      "axes": {
+        "execution": "managed-vm",
+        "provenance": "binary-only",
+        "services": "stub-shim"
+      },
+      "cost_model": {
+        "per_game_polish": "medium",
+        "time_to_first_boot": "medium"
+      },
+      "id": "managed-vm-relocation",
+      "kind": "family",
+      "known_blockers": [
+        "jni-native-libraries",
+        "runtime-version-mismatch"
+      ],
+      "maturity": "experimental",
+      "oracle_requirements": [
+        "BOOT",
+        "VISUAL",
+        "INPUT",
+        "SOAK"
+      ],
+      "playbook": "references/paths.md",
+      "preconditions": [
+        "game logic runs on a portable managed runtime",
+        "native bindings are enumerable and shimmable"
+      ],
+      "reference_repos": [
+        "TeamPojavLauncher/PojavLauncher",
+        "AngelAuraMC/Amethyst-Android"
+      ],
+      "required_evidence": [
+        "boot receipt",
+        "visual receipt"
+      ],
+      "summary": "Run the original managed runtime (JVM, CLR, Lua) on the target and shim its native bindings (window, GL, input).",
+      "title": "Managed VM Relocation"
+    },
+    {
+      "axes": {
+        "execution": "behavioral-reimplementation",
+        "provenance": "clean-room",
+        "services": "native-new"
+      },
+      "cost_model": {
+        "per_game_polish": "high",
+        "time_to_first_boot": "high"
+      },
+      "id": "oracle-guided-reimpl",
+      "kind": "family",
+      "known_blockers": [
+        "no-reference-oracle",
+        "nondeterministic-reference"
+      ],
+      "maturity": "experimental",
+      "oracle_requirements": [
+        "PARITY",
+        "VISUAL",
+        "SOAK"
+      ],
+      "playbook": "references/oracle-guided-reimpl.md",
+      "preconditions": [
+        "reference build runs under an emulator or on original hardware",
+        "differential oracle exists (diverge, parity, or trace)"
+      ],
+      "reference_repos": [],
+      "required_evidence": [
+        "differential parity receipt",
+        "visual receipt"
+      ],
+      "summary": "Reimplement function by function, proving behavioral equivalence by differential testing against the original game on a reference emulator; byte-exactness is not required.",
+      "title": "Oracle-Guided Reimplementation"
+    },
+    {
+      "axes": {
+        "execution": "guest-os-vm",
+        "provenance": "binary-only",
+        "services": "host-provided"
+      },
+      "cost_model": {
+        "per_game_polish": "high",
+        "time_to_first_boot": "high"
+      },
+      "id": "guest-os-virtualization",
+      "kind": "family",
+      "known_blockers": [
+        "gpu-acceleration-unavailable",
+        "device-support-fragmentation"
+      ],
+      "maturity": "frontier",
+      "oracle_requirements": [
+        "BOOT",
+        "VISUAL"
+      ],
+      "playbook": "references/paths.md",
+      "preconditions": [
+        "target device exposes a usable VM backend",
+        "GPU acceleration path exists for the guest"
+      ],
+      "reference_repos": [],
+      "required_evidence": [
+        "boot receipt",
+        "visual receipt"
+      ],
+      "summary": "Run a guest OS (for example Debian via Android AVF) in a VM on the target, then the game inside it.",
+      "title": "Guest OS Virtualization"
+    },
+    {
+      "axes": {
+        "execution": "remote-host",
+        "provenance": "binary-only",
+        "services": "host-provided"
+      },
+      "cost_model": {
+        "per_game_polish": "low",
+        "time_to_first_boot": "low"
+      },
+      "id": "remote-stream",
+      "kind": "family",
+      "known_blockers": [
+        "network-latency",
+        "host-unavailable"
+      ],
+      "maturity": "proven",
+      "oracle_requirements": [
+        "VISUAL",
+        "INPUT"
+      ],
+      "playbook": "references/paths.md",
+      "preconditions": [
+        "owner PC can run the game",
+        "local network sustains the required bitrate and latency"
+      ],
+      "reference_repos": [
+        "Moonlight",
+        "Steam Link"
+      ],
+      "required_evidence": [
+        "visual receipt",
+        "input latency measurement"
+      ],
+      "summary": "The game runs on the owner's PC and the phone is a streaming client. Not a port; a playable fallback and a reference-frame source for oracles.",
+      "title": "Remote Streaming Fallback"
+    },
+    {
+      "axes": {
+        "execution": "source-rebuild",
+        "provenance": "source-available",
+        "services": "native-new"
+      },
+      "cost_model": {
+        "per_game_polish": "medium",
+        "time_to_first_boot": "low"
+      },
+      "id": "pivot-delta",
+      "kind": "modifier",
+      "known_blockers": [
+        "stale-profile-evidence"
+      ],
+      "maturity": "proven",
+      "oracle_requirements": [
+        "BOOT",
+        "VISUAL",
+        "PARITY"
+      ],
+      "playbook": "references/paths.md",
+      "preconditions": [
+        "a verified port-profile.json exists for another target"
+      ],
+      "reference_repos": [],
+      "required_evidence": [
+        "pivot receipt",
+        "parity receipt"
+      ],
+      "summary": "Work mode, not an execution strategy: reuse verified agnostic layers from an existing port and schedule only target deltas. Composes with any family.",
+      "title": "Chained Port from Existing port-profile.json"
+    }
+  ],
+  "registry_version": "3.1.0",
+  "schema_version": "1.0"
+}
