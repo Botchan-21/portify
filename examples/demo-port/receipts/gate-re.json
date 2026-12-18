@@ -1,0 +1,43 @@
+{
+  "schema_version": "1.0",
+  "portify_version": "3.0.0",
+  "repo_commit": "844560d",
+  "repo_dirty": true,
+  "command": "re",
+  "lane": "static",
+  "timestamp": "2026-12-18T00:32:23.875Z",
+  "result": "PASSED",
+  "passed": true,
+  "required_checks": [
+    "re.coverage-math",
+    "re.fallback-regression",
+    "re.overlays"
+  ],
+  "checks": [
+    {
+      "id": "re.coverage-math",
+      "status": "pass",
+      "message": "coverage counters consistent"
+    },
+    {
+      "id": "re.fallback-regression",
+      "status": "pass",
+      "message": "no fallback regression vs previous commit"
+    },
+    {
+      "id": "re.overlays",
+      "status": "pass",
+      "message": "overlays count: 0"
+    }
+  ],
+  "coverage": {
+    "total_functions": 0,
+    "recompiled_functions": 0,
+    "verified_functions": 0,
+    "fallback_functions": 0
+  },
+  "artifacts": [
+    "C:\\Users\\dafic\\portify\\examples\\demo-port\\re\\recomp-progress.json"
+  ],
+  "digest_sha256": "e6c27d95ec62fca7b8ac1cf13bc4cfa79880a02cf7b865c5d1c478251876737e"
+}

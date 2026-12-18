@@ -42,14 +42,17 @@ portify/
 ├── CLAUDE.md                       # Claude Code entry point (@AGENTS.md)
 ├── llms.txt                        # Concise cold-start index for AI coding agents
 ├── bin/
-│   └── portify.mjs                 # Deterministic CLI: init | doctor | runtime | validate | verify | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | report
+│   └── portify.mjs                 # Deterministic CLI: init | doctor | runtime | validate | verify | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | re | report
 ├── scripts/
 │   └── replay-corpus.mjs           # Deterministic corpus replay & offline HTML self-containment verifier
+├── mcp/
+│   └── portify-mcp.mjs             # Zero-dependency stdlib MCP server for Zed Assistant
 ├── lib/
 │   ├── visual.mjs                  # Pure-Node PNG codec, Visual Sanity Classifier, 16x9 Block-Grid SSIM, First-Divergence Finder
 │   ├── matrix.mjs                  # 8-Gate Verification Matrix, PortifyHealth parser, Stub Debt Ledger, Failure Pattern matcher
 │   ├── localization.mjs            # 3-Pass Localization deterministic validator (8 rules + pixel font metrics)
-│   └── recipe.mjs                  # Source-aware recipegame.json generator for portify-pack web converter
+│   ├── recipe.mjs                  # Source-aware recipegame.json generator for portify-pack web converter
+│   └── probes.mjs                  # Source-game probes: engine signatures, Unity/Godot/RGSS, APK/ABI ABI probes
 ├── patterns/
 │   ├── failure-patterns.json       # Living Failure Pattern Library (Sol Trigger, Felvidek, DreadOut, Yosuga no Sora)
 │   ├── mobile-gpu-quirks.json      # Android 17, Adreno, Mali, Xclipse, FUSE, statx & largeHeap quirks database
@@ -107,7 +110,20 @@ node ./bin/portify.mjs init --dir ./my-game-port --id my-game --from ps2 --to an
 
 # 6. Generate a source-aware recipegame.json for the companion browser converter (portify-pack)
 node ./bin/portify.mjs recipe --project ./my-game-port --source /path/to/original-game
+
+# 7. Track reverse-engineering & recomp coverage (RE gate)
+node ./bin/portify.mjs re init     --project ./my-game-port
+node ./bin/portify.mjs re progress --project ./my-game-port
+node ./bin/portify.mjs re check    --project ./my-game-port   # writes receipts/gate-re.json
 ```
+
+### Editor Integration: Zed Tasks + MCP Server
+
+`portify` includes zero-dependency editor integrations so gates never require opening a terminal.
+
+**Zed Tasks** (`.zed/tasks.json`, run via `task: spawn`): `portify doctor`, `portify verify --lane headless`, `portify re init|progress|check`, `portify selftest`, `portify replay-corpus`. Output lands in the Task panel; CLI errors surface in the terminal.
+
+**Zed Assistant MCP server** (`mcp/portify-mcp.mjs`, stdlib only, wired in `settings.json` under `context_servers.portify`). Exposed tools: `portify.doctor`, `portify.verify`, `portify.re`, `portify.selftest`. Zed Assistant calls them over MCP and returns output + exit code to the chat.
 
 ### Companion Browser Converter (`portify-pack`)
 

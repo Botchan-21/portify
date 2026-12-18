@@ -1,0 +1,11 @@
+{
+  "schema_version": "1.0",
+  "game_id": "demo-port",
+  "total_functions": 0,
+  "recompiled_functions": 0,
+  "verified_functions": 0,
+  "fallback_functions": 0,
+  "overlays": [],
+  "previous": null,
+  "updated_at": "2026-12-18T00:32:23.806Z"
+}

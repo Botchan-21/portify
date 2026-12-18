@@ -50,6 +50,44 @@ Open `examples/demo-port/portify-dashboard.html` in any desktop or mobile browse
 
 ---
 
+## 2b. Tracking Reverse-Engineering & Recomp Coverage (`portify re`)
+
+`portify re` is a deterministic RE tracking gate: total functions / instructions / overlays, recompiled vs verified vs fallback counters, `dead_ends.md` merging with the `HANDOFF.md` ruled-out list, and regression detection when the fallback count rises between commits.
+
+```bash
+# Create ports/<game-id>/re/ with recomp-progress.json, REVERSE.md, labels.csv
+portify re init     --project ./ports/my-game
+
+# Update progress counters without overwriting verified data
+portify re progress --project ./ports/my-game
+
+# Run the coverage gate -> receipts/gate-re.json
+portify re check    --project ./ports/my-game
+```
+
+`re check` verifies coverage math (`recompiled + fallback <= total`, `verified <= recompiled`), warns on fallback regressions vs the previous run, validates that `overlays` is an array, and writes a SHA-256 receipt. A `warn` or `INCOMPLETE` result is never `PASSED`.
+
+---
+
+## 2c. Editor Integration (Zed Tasks + MCP Server)
+
+`portify` ships zero-dependency editor integrations so gates run without a terminal.
+
+**Zed Tasks** (`.zed/tasks.json`, via `task: spawn`): `portify doctor`, `portify verify (headless)`, `portify re init|progress|check`, `portify selftest`, `portify replay-corpus`. Output goes to the Task panel; CLI errors surface in the terminal pane.
+
+**Zed Assistant MCP server** (`mcp/portify-mcp.mjs`, wired in `settings.json` under `context_servers.portify`, stdlib only):
+
+| Tool | Args |
+|---|---|
+| `portify.doctor` | `project` |
+| `portify.verify` | `project`, `lane` (default `headless`) |
+| `portify.re` | `project`, `subcommand` (`init` \| `progress` \| `check`) |
+| `portify.selftest` | none |
+
+Zed Assistant calls these tools over MCP; output and exit status return to the chat.
+
+---
+
 ## 3. Starting a New Game Port from Scratch
 
 ### Step 1 — Initialize Your Port Workspace (With Optional Starter Shell)
@@ -213,4 +251,6 @@ Mandatory Gated Workflow:
 3. Run `validate` and `report` to generate `./ports/<game-id>/portify-dashboard.html`.
 4. STOP after Phase 1 (`doctor`) and present the feasibility verdict, blockers, recommended path, and dashboard path for my approval before writing platform code.
 5. Maintain `HANDOFF.md` (with Proven Results and Ruled-Out List) and `MEMORY.md`, load only relevant playbooks from `<PATH_TO_PORTIFY>/references/`, and verify touch states via `portify trace` (`src=game`) before flipping `hook_verified: true`.
+6. Track RE/recomp coverage with `portify re init|progress|check` and run `portify selftest` before pushing.
+7. When in Zed, use the portify MCP tools (`portify.doctor` / `portify.verify` / `portify.re` / `portify.selftest`) or the `.zed/tasks.json` tasks instead of typing CLI commands manually.
 ```
