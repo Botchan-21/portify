@@ -60,6 +60,8 @@
         "target_sdk": { "type": "integer", "minimum": 28 },
         "page_size_16kb": { "type": "boolean" },
         "offline_by_design": { "type": "boolean" },
+        "requires_cooker": { "type": "boolean", "description": "false = Direct Import by default (HTML5/Electron, standard RPGMV/RenPy, ready ZIP); true = pre-processing via cooker/portify-pack required (.dds, .rar/.7z/.iso, 4K textures, shader/audio conversion)." },
+        "cooker_reason": { "type": "string" },
         "cooker_location": { "type": "string", "enum": ["pc-build-time", "pc-companion-pack", "on-device-resumable"] },
         "zero_copy_container": { "type": "string", "enum": ["none", "obb", "iso-direct", "saf-stream"] }
       }

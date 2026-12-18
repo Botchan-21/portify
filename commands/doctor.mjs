@@ -309,6 +309,32 @@ export function cmdDoctor(args) {
     hasPcOnlyShaders: scanMeta?.hasPcOnlyShaders || false,
   });
 
+  // Compute Direct Import vs Cooker On-Demand (`requires_cooker`)
+  const cookerReasons = [];
+  if (checks.some((c) => c.id === "doctor.s3tc-dds-textures" && c.status !== "pass")) {
+    cookerReasons.push("S3TC/DXT .dds textures require ETC2/ASTC/KTX2 transcoding");
+  }
+  if (checks.some((c) => c.id === "doctor.source-image") || (args.source && /\.(rar|7z|iso|bin|cue|cso|chd)$/i.test(args.source))) {
+    cookerReasons.push("Non-ZIP archive or console disc image requires extraction/re-pack");
+  }
+  if (scanMeta?.hasPcOnlyShaders) {
+    cookerReasons.push("PC-only shaders require SPIR-V / ES 3.00 conversion");
+  }
+  if (scanMeta?.footprint?.maxTextureDim >= 4096) {
+    cookerReasons.push(`4K+ textures (${scanMeta.footprint.maxTextureDim}px) risk mobile OOM without downscale`);
+  }
+  if (socTierReport.some((t) => t.tier === (args.tier || "tier-4gb-mid") && t.status === "fail")) {
+    cookerReasons.push("Asset footprint exceeds target SoC RAM tier without cooker optimization");
+  }
+  const requiresCooker = cookerReasons.length > 0;
+  checks.push({
+    id: "doctor.cooker-necessity",
+    status: "pass",
+    message: requiresCooker
+      ? `requires_cooker=true (Cooker / portify-pack needed: ${cookerReasons.join("; ")})`
+      : "requires_cooker=false (Direct Import ready: standard ZIP/web/RPGMV/Ren'Py assets can stream directly on-device)",
+  });
+
   const required = ["schema.port-plan", "schema.port-profile", "schema.controls", "doctor.vfs-case-collisions"];
   const result = feasibility === "infeasible" ? "FAILED" : overall(required, checks);
   const { outPath, receipt } = writeReceipt(projectDir, "gate-doctor.json", {
@@ -316,6 +342,8 @@ export function cmdDoctor(args) {
     lane: "static",
     timestamp: new Date().toISOString(),
     feasibility,
+    requires_cooker: requiresCooker,
+    cooker_reasons: cookerReasons,
     result,
     passed: result === "PASSED",
     required_checks: required,

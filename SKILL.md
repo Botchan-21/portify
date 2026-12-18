@@ -132,3 +132,8 @@ Do **not** force a virtual gamepad overlay on touch-first or PC pointer games:
 - `portify init --input-mode <direct-touch|trackpad-cursor|hybrid|virtual-gamepad|gesture-only>` configures `controls.json` `input_paradigm`, `viewport_zoom` (`1.0x`–`3.0x` pinch-to-zoom + 2-finger pan + `inverse_coordinate_remap`), and `touch_gestures` (2-finger tap right-click, 2-finger drag scroll, virtual keyboard trigger).
 - Defaults automatically to `trackpad-cursor` for PC sources (`windows-x64`, `linux-x64`, `macos-arm64`) and `hybrid` for `rpgmv`/`renpy`.
 - Drop-in runtime helpers live in `templates/controls/TouchZoomOverlay.kt` (Android native/Unity/Godot/SDL3) and `templates/controls/portify-touch-zoom.js` (WebView/HTML5).
+
+### Direct Import by Default, Cooker On-Demand (`requires_cooker`)
+- `portify init` defaults to `packaging.requires_cooker: false` and does **not** force `recipegame.json` unless `--requires-cooker` or `--with-recipe` is passed.
+- `portify doctor --source <dir>` evaluates `requires_cooker` automatically (`false` for standard web/Electron/RPGMV/Ren'Py/ready ZIPs; `true` for `.dds` S3TC textures, `.rar`/`.7z`/`.iso`/raw disc images, 4K+ textures on low RAM tiers, or PC-only shaders).
+- Android shells should use `templates/shells/_shared/DirectZipImporter.kt` (`importFrom()`) for 64 KB streaming `ZipInputStream`, case-insensitive content-marker stripping (`www/`, `resources/app/dist/`, `gamedata/`), Zip Slip guard, `stagingDir` atomic swap, and optional `portify-pack-manifest.json` / `cooked-manifest.json` support.

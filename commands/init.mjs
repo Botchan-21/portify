@@ -216,6 +216,8 @@ export function cmdInit(args) {
     process.exit(2);
   }
   const inputMode = resolveDefaultInputMode(args, templateKey, from);
+  const requiresCooker = Boolean(args["requires-cooker"]);
+  const withRecipe = Boolean(args["with-recipe"]) || requiresCooker;
 
   fs.mkdirSync(path.join(dir, "receipts"), { recursive: true });
   const isAndroid = to === "android-arm64" || to === "android-armv7-legacy";
@@ -250,6 +252,10 @@ export function cmdInit(args) {
       ...(isAndroid ? { min_sdk: to === "android-armv7-legacy" ? 21 : 26, target_sdk: to === "android-armv7-legacy" ? 28 : 35 } : {}),
       page_size_16kb: to === "android-arm64",
       offline_by_design: true,
+      requires_cooker: requiresCooker,
+      cooker_reason: requiresCooker
+        ? "Explicitly flagged for pre-processing via cooker / portify-pack"
+        : "Direct Import by default (streaming ZIP / native assets; run portify recipe on-demand if conversion needed)",
       cooker_location: mode === "decoupled-shell" ? "pc-companion-pack" : "pc-build-time",
     },
     graphics: {
@@ -312,8 +318,10 @@ export function cmdInit(args) {
   fs.writeFileSync(path.join(dir, "port-plan.json"), JSON.stringify(plan, null, 2) + "\n");
   fs.writeFileSync(path.join(dir, "port-profile.json"), JSON.stringify(profile, null, 2) + "\n");
   fs.writeFileSync(path.join(dir, "controls.json"), JSON.stringify(controls, null, 2) + "\n");
-  const recipe = generateRecipeGame({ plan, profile, portifyVersion: VERSION });
-  fs.writeFileSync(path.join(dir, "recipegame.json"), JSON.stringify(recipe, null, 2) + "\n");
+  if (withRecipe) {
+    const recipe = generateRecipeGame({ plan, profile, portifyVersion: VERSION });
+    fs.writeFileSync(path.join(dir, "recipegame.json"), JSON.stringify(recipe, null, 2) + "\n");
+  }
 
   for (const [tpl, dest] of [
     ["HANDOFF.template.md", "HANDOFF.md"],

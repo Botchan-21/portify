@@ -926,13 +926,18 @@ test("v2.0.0: shader-audit, cook (atomic manifest + LF normalization), and expor
   }
 });
 
-test("v2.1.0: init & portify recipe generate schema-valid recipegame.json for portify-pack", () => {
+test("v2.1.0: init defaults to Direct Import (no forced recipegame.json) & portify recipe generates schema-valid recipegame.json on-demand", () => {
   const { root, proj } = makeTempProject("felvidek", ["--from", "windows-x64", "--path", "engine-runtime-swap", "--template", "rpgmv"]);
   try {
+    const plan = JSON.parse(fs.readFileSync(path.join(proj, "port-plan.json"), "utf8"));
+    assert.equal(plan.packaging.requires_cooker, false);
     const recipePath = path.join(proj, "recipegame.json");
-    assert.equal(fs.existsSync(recipePath), true, "init must scaffold recipegame.json");
+    assert.equal(fs.existsSync(recipePath), false, "init must NOT force recipegame.json when requires_cooker=false");
+    assert.equal(runCli(["validate", "--project", proj]).status, 0, "validate must pass without recipegame.json");
+
     const rRec = runCli(["recipe", "--project", proj, "--profile", "tier-2gb-entry"]);
     assert.equal(rRec.status, 0, rRec.stdout);
+    assert.equal(fs.existsSync(recipePath), true, "portify recipe must generate recipegame.json on-demand");
     const recipe = JSON.parse(fs.readFileSync(recipePath, "utf8"));
     assert.equal(recipe.game_id, "felvidek");
     assert.equal(recipe.shell.shell_type, "rpgmv-webview");
@@ -1132,6 +1137,42 @@ test("touch-first paradigms: direct-touch, trackpad-cursor, viewport_zoom valida
     const js = fs.readFileSync(path.join(repoRoot, "templates/controls/portify-touch-zoom.js"), "utf8");
     assert.match(js, /remapClientToCanvas/);
     assert.match(js, /portify-zoom-reset/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v3.0.1: Direct Import by Default, doctor requires_cooker detection & DirectZipImporter.kt contract", () => {
+  const { root, proj } = makeTempProject("directimport", ["--from", "windows-x64", "--template", "rpgmv"]);
+  try {
+    // 1. Clean HTML5/RPGMV source -> doctor sets requires_cooker=false
+    const cleanSrc = path.join(root, "clean-web-game");
+    fs.mkdirSync(path.join(cleanSrc, "www"), { recursive: true });
+    fs.writeFileSync(path.join(cleanSrc, "www", "index.html"), "<!doctype html><title>Game</title>");
+    const rDocClean = runCli(["doctor", "--project", proj, "--source", cleanSrc]);
+    assert.equal(rDocClean.status, 0, rDocClean.stdout + rDocClean.stderr);
+    const recClean = JSON.parse(fs.readFileSync(path.join(proj, "receipts", "gate-doctor.json"), "utf8"));
+    assert.equal(recClean.requires_cooker, false);
+
+    // 2. Source with .dds S3TC textures -> doctor sets requires_cooker=true
+    const heavySrc = path.join(root, "heavy-dds-game");
+    fs.mkdirSync(heavySrc, { recursive: true });
+    fs.writeFileSync(path.join(heavySrc, "albedo.dds"), Buffer.from("DDS \x7c\x00\x00\x00", "binary"));
+    runCli(["doctor", "--project", proj, "--source", heavySrc]);
+    const recHeavy = JSON.parse(fs.readFileSync(path.join(proj, "receipts", "gate-doctor.json"), "utf8"));
+    assert.equal(recHeavy.requires_cooker, true);
+    assert.ok(recHeavy.cooker_reasons.some((r) => /\.dds/i.test(r)));
+
+    // 3. Standardized DirectZipImporter.kt contract
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+    const impKt = fs.readFileSync(path.join(repoRoot, "templates/shells/_shared/DirectZipImporter.kt"), "utf8");
+    assert.match(impKt, /fun importFrom\(/);
+    assert.match(impKt, /stripToMarker/);
+    assert.match(impKt, /resources\/app\/dist\//);
+    assert.match(impKt, /portify-pack-manifest\.json/);
+    assert.match(impKt, /Blocked Zip Slip/);
+    assert.match(impKt, /stagingDir/);
+    assert.match(impKt, /StatFs/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
