@@ -1,9 +1,195 @@
 /** `portify init` */
 import fs from "node:fs";
 import path from "node:path";
-import { VALID_PATHS, VALID_TARGETS, VALID_PACKAGING_MODES } from "../lib/schema.mjs";
+import { VALID_PATHS, VALID_TARGETS, VALID_PACKAGING_MODES, VALID_INPUT_PARADIGMS } from "../lib/schema.mjs";
 import { generateRecipeGame } from "../lib/recipe.mjs";
 import { PORTIFY_ROOT, VERSION, SHELL_TEMPLATE_MAP, getGitInfo, copyDirRecursive } from "./_shared.mjs";
+
+function resolveDefaultInputMode(args, templateKey, from) {
+  if (args["input-mode"]) {
+    const mode = String(args["input-mode"]).toLowerCase();
+    if (!VALID_INPUT_PARADIGMS.includes(mode)) {
+      console.error(`Unknown --input-mode '${mode}'. Valid modes: ${VALID_INPUT_PARADIGMS.join(", ")}`);
+      process.exit(2);
+    }
+    return mode;
+  }
+  if (templateKey === "rpgmv" || templateKey === "renpy") return "hybrid";
+  if (from === "windows-x64" || from === "linux-x64" || from === "macos-arm64") return "trackpad-cursor";
+  return "virtual-gamepad";
+}
+
+function buildControlsTemplate(inputMode) {
+  const baseRules = {
+    lock_pointer_per_control: true,
+    release_all_on_state_change: true,
+    auto_hide_on_gamepad: true,
+    min_touch_target_dp: 48,
+  };
+  const baseDesktop = {
+    move: { keyboard: ["W", "A", "S", "D"], gamepad: "left_stick" },
+    confirm: { keyboard: ["Space", "Enter"], mouse: "left_click", gamepad: "south" },
+    cancel: { keyboard: ["Escape", "Backspace"], mouse: "right_click", gamepad: "east" },
+    menu: { keyboard: ["Tab"], gamepad: "start" },
+  };
+  const pcZoomConfig = {
+    enabled: true,
+    min_scale: 1.0,
+    max_scale: 3.0,
+    pan_fingers: 2,
+    double_tap_reset: true,
+    quick_reset_button: true,
+    inverse_coordinate_remap: true,
+    lock_during_fast_gameplay: false,
+  };
+
+  if (inputMode === "direct-touch" || inputMode === "gesture-only") {
+    return {
+      schema_version: "1.0",
+      hook_policy: "verified-runtime-stack",
+      input_paradigm: inputMode,
+      viewport_zoom: pcZoomConfig,
+      touch_gestures: {
+        cursor_mode: "direct-tap",
+        right_click_gesture: "two-finger-tap",
+        scroll_gesture: "two-finger-drag",
+        virtual_keyboard_trigger: "three-finger-tap",
+      },
+      runtime_rules: baseRules,
+      actions: ["move", "confirm", "cancel", "menu", "zoom_reset"],
+      desktop_bindings: baseDesktop,
+      states: {
+        gameplay: {
+          input_paradigm: inputMode,
+          hook_verified: false,
+          hook_symbol: "TBD_verify_via_portify_trace",
+          canvas_touch_enabled: true,
+          controls: [],
+        },
+        menu: {
+          input_paradigm: "direct-touch",
+          hook_verified: false,
+          hook_symbol: "TBD_verify_via_portify_trace",
+          canvas_touch_enabled: true,
+          controls: [],
+        },
+      },
+    };
+  }
+
+  if (inputMode === "trackpad-cursor") {
+    return {
+      schema_version: "1.0",
+      hook_policy: "verified-runtime-stack",
+      input_paradigm: "trackpad-cursor",
+      viewport_zoom: pcZoomConfig,
+      touch_gestures: {
+        cursor_mode: "trackpad-relative",
+        right_click_gesture: "two-finger-tap",
+        scroll_gesture: "two-finger-drag",
+        virtual_keyboard_trigger: "floating-button",
+      },
+      runtime_rules: baseRules,
+      actions: ["move", "confirm", "cancel", "menu", "zoom_reset", "keyboard"],
+      desktop_bindings: baseDesktop,
+      states: {
+        gameplay: {
+          input_paradigm: "trackpad-cursor",
+          hook_verified: false,
+          hook_symbol: "TBD_verify_via_portify_trace",
+          canvas_touch_enabled: true,
+          controls: [
+            { id: "btn_zoom_reset", label: "1x", type: "zoom-reset", action: "zoom_reset", anchor: "top-left", x: 48, y: 36, size: 48 },
+            { id: "btn_keyboard", label: "KB", type: "keyboard-toggle", action: "keyboard", anchor: "top-right", x: 108, y: 36, size: 48 },
+            { id: "btn_menu", label: "Menu", type: "button", action: "menu", anchor: "top-right", x: 48, y: 36, size: 48 },
+          ],
+        },
+        menu: {
+          input_paradigm: "direct-touch",
+          hook_verified: false,
+          hook_symbol: "TBD_verify_via_portify_trace",
+          canvas_touch_enabled: true,
+          controls: [],
+        },
+      },
+    };
+  }
+
+  if (inputMode === "hybrid") {
+    return {
+      schema_version: "1.0",
+      hook_policy: "verified-runtime-stack",
+      input_paradigm: "hybrid",
+      viewport_zoom: pcZoomConfig,
+      touch_gestures: {
+        cursor_mode: "direct-tap",
+        right_click_gesture: "two-finger-tap",
+        scroll_gesture: "two-finger-drag",
+        virtual_keyboard_trigger: "floating-button",
+      },
+      runtime_rules: baseRules,
+      actions: ["move", "confirm", "cancel", "menu", "zoom_reset"],
+      desktop_bindings: baseDesktop,
+      states: {
+        gameplay: {
+          input_paradigm: "hybrid",
+          hook_verified: false,
+          hook_symbol: "TBD_verify_via_portify_trace",
+          canvas_touch_enabled: true,
+          controls: [
+            { id: "direct_canvas", label: "Direct Touch", type: "direct-touch", action: "confirm", anchor: "full-screen" },
+            { id: "btn_zoom_reset", label: "1x", type: "zoom-reset", action: "zoom_reset", anchor: "top-left", x: 48, y: 36, size: 48 },
+            { id: "btn_cancel", label: "Back", type: "button", action: "cancel", anchor: "bottom-right", x: 56, y: 56, size: 52 },
+            { id: "btn_menu", label: "Menu", type: "button", action: "menu", anchor: "top-right", x: 48, y: 36, size: 48 },
+          ],
+        },
+        menu: {
+          input_paradigm: "direct-touch",
+          hook_verified: false,
+          hook_symbol: "TBD_verify_via_portify_trace",
+          canvas_touch_enabled: true,
+          controls: [
+            { id: "direct_ui", label: "Direct Touch", type: "direct-touch", action: "confirm", anchor: "full-screen" },
+            { id: "btn_back", label: "Back", type: "button", action: "cancel", anchor: "top-left", x: 48, y: 36, size: 52 },
+          ],
+        },
+      },
+    };
+  }
+
+  return {
+    schema_version: "1.0",
+    hook_policy: "verified-runtime-stack",
+    input_paradigm: "virtual-gamepad",
+    runtime_rules: baseRules,
+    actions: ["move", "confirm", "cancel", "menu"],
+    desktop_bindings: baseDesktop,
+    states: {
+      gameplay: {
+        input_paradigm: "virtual-gamepad",
+        hook_verified: false,
+        hook_symbol: "TBD_verify_via_portify_trace",
+        canvas_touch_enabled: false,
+        controls: [
+          { id: "stick_move", label: "Move", type: "stick", action: "move", anchor: "bottom-left", x: 96, y: 96, size: 128 },
+          { id: "btn_confirm", label: "A", type: "button", action: "confirm", anchor: "bottom-right", x: 84, y: 80, size: 68 },
+          { id: "btn_cancel", label: "B", type: "button", action: "cancel", anchor: "bottom-right", x: 168, y: 112, size: 60 },
+          { id: "btn_menu", label: "Menu", type: "button", action: "menu", anchor: "top-right", x: 48, y: 36, size: 52 },
+        ],
+      },
+      menu: {
+        input_paradigm: "direct-touch",
+        hook_verified: false,
+        hook_symbol: "TBD_verify_via_portify_trace",
+        canvas_touch_enabled: true,
+        controls: [
+          { id: "direct_ui", label: "Direct Touch", type: "direct-touch", action: "confirm", anchor: "full-screen" },
+          { id: "btn_back", label: "Back", type: "button", action: "cancel", anchor: "top-left", x: 48, y: 36, size: 52 },
+        ],
+      },
+    },
+  };
+}
 
 export function cmdInit(args) {
   const dir = path.resolve(args.dir || "./ports/new-port");
@@ -29,6 +215,7 @@ export function cmdInit(args) {
     console.error(`Unknown --template '${templateKey}'. Supported: ${Object.keys(SHELL_TEMPLATE_MAP).join(", ")}`);
     process.exit(2);
   }
+  const inputMode = resolveDefaultInputMode(args, templateKey, from);
 
   fs.mkdirSync(path.join(dir, "receipts"), { recursive: true });
   const isAndroid = to === "android-arm64" || to === "android-armv7-legacy";
@@ -120,45 +307,7 @@ export function cmdInit(args) {
     assets: { manifest: "assets.manifest.json", profiles: [] },
   };
 
-  const controls = {
-    schema_version: "1.0",
-    hook_policy: "verified-runtime-stack",
-    runtime_rules: {
-      lock_pointer_per_control: true,
-      release_all_on_state_change: true,
-      auto_hide_on_gamepad: true,
-      min_touch_target_dp: 48,
-    },
-    actions: ["move", "confirm", "cancel", "menu"],
-    desktop_bindings: {
-      move: { keyboard: ["W", "A", "S", "D"], gamepad: "left_stick" },
-      confirm: { keyboard: ["Space", "Enter"], gamepad: "south" },
-      cancel: { keyboard: ["Escape", "Backspace"], gamepad: "east" },
-      menu: { keyboard: ["Tab"], gamepad: "start" },
-    },
-    states: {
-      gameplay: {
-        hook_verified: false,
-        hook_symbol: "TBD_verify_via_portify_trace",
-        canvas_touch_enabled: false,
-        controls: [
-          { id: "stick_move", label: "Move", type: "stick", action: "move", anchor: "bottom-left", x: 96, y: 96, size: 128 },
-          { id: "btn_confirm", label: "A", type: "button", action: "confirm", anchor: "bottom-right", x: 84, y: 80, size: 68 },
-          { id: "btn_cancel", label: "B", type: "button", action: "cancel", anchor: "bottom-right", x: 168, y: 112, size: 60 },
-          { id: "btn_menu", label: "Menu", type: "button", action: "menu", anchor: "top-right", x: 48, y: 36, size: 52 },
-        ],
-      },
-      menu: {
-        hook_verified: false,
-        hook_symbol: "TBD_verify_via_portify_trace",
-        canvas_touch_enabled: true,
-        controls: [
-          { id: "direct_ui", label: "Direct Touch", type: "direct-touch", action: "confirm", anchor: "full-screen" },
-          { id: "btn_back", label: "Back", type: "button", action: "cancel", anchor: "top-left", x: 48, y: 36, size: 52 },
-        ],
-      },
-    },
-  };
+  const controls = buildControlsTemplate(inputMode);
 
   fs.writeFileSync(path.join(dir, "port-plan.json"), JSON.stringify(plan, null, 2) + "\n");
   fs.writeFileSync(path.join(dir, "port-profile.json"), JSON.stringify(profile, null, 2) + "\n");

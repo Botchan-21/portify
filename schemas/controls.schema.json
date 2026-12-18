@@ -11,6 +11,35 @@
       "type": "string",
       "enum": ["verified-runtime-stack", "manual-layout-switcher"]
     },
+    "input_paradigm": {
+      "type": "string",
+      "enum": ["direct-touch", "trackpad-cursor", "hybrid", "virtual-gamepad", "gesture-only"],
+      "description": "Primary input paradigm: direct-touch (no forced buttons), trackpad-cursor (PC hover/mouse), hybrid (canvas + minimal buttons), virtual-gamepad, or gesture-only."
+    },
+    "viewport_zoom": {
+      "type": "object",
+      "description": "Pinch-to-zoom and 2-finger pan configuration for small PC/retro UIs on mobile screens.",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "min_scale": { "type": "number", "minimum": 1 },
+        "max_scale": { "type": "number", "minimum": 1, "maximum": 8 },
+        "pan_fingers": { "type": "integer", "minimum": 1, "maximum": 2 },
+        "double_tap_reset": { "type": "boolean" },
+        "quick_reset_button": { "type": "boolean" },
+        "inverse_coordinate_remap": { "type": "boolean", "description": "Transform touch/cursor coordinates inversely against current zoom/pan matrix so clicks hit exact game UI." },
+        "lock_during_fast_gameplay": { "type": "boolean" }
+      }
+    },
+    "touch_gestures": {
+      "type": "object",
+      "description": "PC/touch-first gesture mappings for right-click, scroll, hover, and virtual keyboard.",
+      "properties": {
+        "cursor_mode": { "type": "string", "enum": ["direct-tap", "trackpad-relative", "hover-before-click"] },
+        "right_click_gesture": { "type": "string", "enum": ["two-finger-tap", "long-press", "none"] },
+        "scroll_gesture": { "type": "string", "enum": ["two-finger-drag", "edge-drag", "none"] },
+        "virtual_keyboard_trigger": { "type": "string", "enum": ["three-finger-tap", "floating-button", "none"] }
+      }
+    },
     "display_modes": {
       "type": "object",
       "description": "Single-screen collapse (NDS/3DS/Wii U top-screen to 16:9/21:9/32:9) vs dual-screen companion (AYN Thor / foldable secondary widgets).",
@@ -61,11 +90,15 @@
       "minProperties": 1,
       "additionalProperties": {
         "type": "object",
-        "required": ["controls"],
         "properties": {
+          "input_paradigm": {
+            "type": "string",
+            "enum": ["direct-touch", "trackpad-cursor", "hybrid", "virtual-gamepad", "gesture-only"]
+          },
           "hook_verified": { "type": "boolean" },
           "hook_symbol": { "type": "string" },
           "canvas_touch_enabled": { "type": "boolean" },
+          "viewport_zoom": { "$ref": "#/properties/viewport_zoom" },
           "controls": {
             "type": "array",
             "items": {
@@ -74,7 +107,7 @@
               "properties": {
                 "id": { "type": "string", "minLength": 1 },
                 "label": { "type": "string" },
-                "type": { "type": "string", "enum": ["stick", "dpad", "button", "drag-zone", "direct-touch", "radial"] },
+                "type": { "type": "string", "enum": ["stick", "dpad", "button", "drag-zone", "direct-touch", "radial", "zoom-reset", "keyboard-toggle"] },
                 "action": { "type": "string", "minLength": 1 },
                 "anchor": {
                   "type": "string",

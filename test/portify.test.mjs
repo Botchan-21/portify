@@ -1087,3 +1087,52 @@ test("v3.0.0: Zed MCP server speaks line-delimited JSON-RPC, lists portify tools
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("touch-first paradigms: direct-touch, trackpad-cursor, viewport_zoom validation & TouchZoom templates", () => {
+  const { root, proj: dtProj } = makeTempProject("directtouch", ["--from", "windows-x64", "--input-mode", "direct-touch"]);
+  try {
+    const dtCtrls = JSON.parse(fs.readFileSync(path.join(dtProj, "controls.json"), "utf8"));
+    assert.equal(dtCtrls.input_paradigm, "direct-touch");
+    assert.equal(dtCtrls.viewport_zoom.enabled, true);
+    assert.equal(dtCtrls.viewport_zoom.inverse_coordinate_remap, true);
+    assert.deepEqual(dtCtrls.states.gameplay.controls, []);
+    assert.equal(dtCtrls.states.gameplay.canvas_touch_enabled, true);
+
+    const rValDt = runCli(["validate", "--project", dtProj]);
+    assert.equal(rValDt.status, 0, rValDt.stdout + rValDt.stderr);
+
+    // PC source without --input-mode defaults to trackpad-cursor with pinch-to-zoom
+    const pcProj = path.join(root, "ports", "pc-auto");
+    const rInitPc = runCli(["init", "--dir", pcProj, "--id", "pc-auto", "--from", "windows-x64"]);
+    assert.equal(rInitPc.status, 0, rInitPc.stdout + rInitPc.stderr);
+    const pcCtrls = JSON.parse(fs.readFileSync(path.join(pcProj, "controls.json"), "utf8"));
+    assert.equal(pcCtrls.input_paradigm, "trackpad-cursor");
+    assert.equal(pcCtrls.viewport_zoom.max_scale, 3.0);
+    assert.equal(pcCtrls.touch_gestures.right_click_gesture, "two-finger-tap");
+    assert.equal(runCli(["validate", "--project", pcProj]).status, 0);
+
+    // Invalid: direct-touch with canvas_touch_enabled=false & min_scale > max_scale must fail
+    const badCtrls = JSON.parse(JSON.stringify(dtCtrls));
+    badCtrls.states.gameplay.canvas_touch_enabled = false;
+    badCtrls.viewport_zoom.min_scale = 4.0;
+    badCtrls.viewport_zoom.max_scale = 2.0;
+    fs.writeFileSync(path.join(dtProj, "controls.json"), JSON.stringify(badCtrls, null, 2));
+    const rBad = runCli(["validate", "--project", dtProj]);
+    assert.notEqual(rBad.status, 0, "Contradictory direct-touch + canvas_touch_enabled=false and invalid zoom range must fail");
+    assert.match(rBad.stdout, /canvas_touch_enabled=false/);
+    assert.match(rBad.stdout, /min_scale/);
+
+    // Verify TouchZoomOverlay.kt & portify-touch-zoom.js templates exist and include inverse coordinate remap
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+    const kt = fs.readFileSync(path.join(repoRoot, "templates/controls/TouchZoomOverlay.kt"), "utf8");
+    assert.match(kt, /remapToGameCoords/);
+    assert.match(kt, /ScaleGestureDetector/);
+    assert.match(kt, /TRACKPAD_CURSOR/);
+
+    const js = fs.readFileSync(path.join(repoRoot, "templates/controls/portify-touch-zoom.js"), "utf8");
+    assert.match(js, /remapClientToCanvas/);
+    assert.match(js, /portify-zoom-reset/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -126,3 +126,9 @@ Generate the standalone single-file HTML report:
 node <portify-dir>/bin/portify.mjs report --project <project-dir> --out <project-dir>/portify-dashboard.html
 ```
 Deliver the path to `portify-dashboard.html` so the user can inspect the Multi-Path Explorer, PAL/Pivot Delta Matrix, Interactive Controls Simulator, and Gate Receipts in any browser.
+
+### Input Paradigms & Pinch-to-Zoom (`--input-mode` & `templates/controls/`)
+Do **not** force a virtual gamepad overlay on touch-first or PC pointer games:
+- `portify init --input-mode <direct-touch|trackpad-cursor|hybrid|virtual-gamepad|gesture-only>` configures `controls.json` `input_paradigm`, `viewport_zoom` (`1.0x`–`3.0x` pinch-to-zoom + 2-finger pan + `inverse_coordinate_remap`), and `touch_gestures` (2-finger tap right-click, 2-finger drag scroll, virtual keyboard trigger).
+- Defaults automatically to `trackpad-cursor` for PC sources (`windows-x64`, `linux-x64`, `macos-arm64`) and `hybrid` for `rpgmv`/`renpy`.
+- Drop-in runtime helpers live in `templates/controls/TouchZoomOverlay.kt` (Android native/Unity/Godot/SDL3) and `templates/controls/portify-touch-zoom.js` (WebView/HTML5).

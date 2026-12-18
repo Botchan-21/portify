@@ -516,9 +516,16 @@ function syncSimulatorLayout() {
   safe.style.width = Math.round((spec.w - spec.insetL - spec.insetR) * spec.scale) + "px";
   safe.style.height = Math.round((spec.h - spec.insetT - spec.insetB) * spec.scale) + "px";
 
+  const paradigm = stDef.input_paradigm || ctrlsData.input_paradigm || "virtual-gamepad";
+  const vz = stDef.viewport_zoom || ctrlsData.viewport_zoom;
+  const zoomText = vz && vz.enabled
+    ? `Pinch ${vz.min_scale ?? 1}x–${vz.max_scale ?? 3}x${vz.inverse_coordinate_remap !== false ? " (Inverse Remap)" : ""}`
+    : "Off";
   document.getElementById("sim-state-meta").innerHTML = `
-    Hook: <span class="badge ${stDef.hook_verified ? "ok" : "warn"}">${stDef.hook_verified ? "Verified" : "Unverified"} (${esc(stDef.hook_symbol || "none")})</span>
+    Paradigm: <span class="badge ok">${esc(paradigm)}</span>
+    • Hook: <span class="badge ${stDef.hook_verified ? "ok" : "warn"}">${stDef.hook_verified ? "Verified" : "Unverified"} (${esc(stDef.hook_symbol || "none")})</span>
     • Canvas Tap: <span class="badge">${stDef.canvas_touch_enabled ? "Enabled (Direct Touch)" : "Disabled (Overlay Only)"}</span>
+    • Viewport Zoom: <span class="badge">${esc(zoomText)}</span>
   `;
 
   const warnings = [];
