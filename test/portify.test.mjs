@@ -61,6 +61,22 @@ function runCli(args, envExtra = {}) {
   });
 }
 
+/**
+ * Windows cannot execute an extensionless shebang file, and `where adb`
+ * only finds PATHEXT names. Install an adb.cmd shim next to the POSIX mock
+ * so the same tests exercise the adb lane on every platform.
+ */
+function installMockAdbShim(binDir) {
+  const mock = path.join(binDir, "adb");
+  const body = fs.readFileSync(mock, "utf8").replace(/^#!.*\n/, "");
+  fs.writeFileSync(path.join(binDir, "adb-mock.mjs"), body, "utf8");
+  fs.writeFileSync(
+    path.join(binDir, "adb.cmd"),
+    `@echo off\r\n"${process.execPath}" "%~dp0adb-mock.mjs" %*\r\n`,
+    "utf8"
+  );
+}
+
 function makeTempProject(id = "testgame", extraInitArgs = []) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-test-"));
   const proj = path.join(root, "ports", id);
@@ -126,8 +142,9 @@ if (args === "devices") {
       { mode: 0o755 }
     );
 
+    installMockAdbShim(mockBin);
     const res = runCli(["verify", "--project", proj, "--lane", "adb", "--wait", "0"], {
-      PATH: `${mockBin}:${process.env.PATH}`,
+      PATH: `${mockBin}${path.delimiter}${process.env.PATH}`,
     });
     assert.equal(res.status, 1, `Expected FAILED (exit 1) on Java crash, got ${res.status}\n${res.stdout}`);
     const receipt = JSON.parse(fs.readFileSync(path.join(proj, "receipts", "gate-verify-adb.json"), "utf8"));
@@ -284,6 +301,7 @@ else if (args.includes("meminfo")) console.log("TOTAL PSS: 120000");
 `
     );
     fs.chmodSync(mockAdb, 0o755);
+    installMockAdbShim(fakeBin);
 
     const healthLog = path.join(root, "health.log");
     fs.writeFileSync(
@@ -576,6 +594,7 @@ if (args === "devices") {
       { mode: 0o755 }
     );
 
+    installMockAdbShim(mockBin);
     const rVerify = runCli(["verify", "--project", proj, "--lane", "adb", "--torture", "--lock-cycles", "1", "--wait", "0"], {
       PATH: `${mockBin}${path.delimiter}${process.env.PATH}`,
     });

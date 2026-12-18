@@ -194,7 +194,8 @@ export function resolveTool(toolName) {
   const exe = IS_WIN ? `${toolName}.exe` : toolName;
   try {
     const finder = IS_WIN ? "where" : "which";
-    const out = execFileSync(finder, [exe], { stdio: ["ignore", "pipe", "ignore"] })
+    // `where <name>` honors PATHEXT, so .exe/.cmd/.bat shims all resolve.
+    const out = execFileSync(finder, [IS_WIN ? toolName : exe], { stdio: ["ignore", "pipe", "ignore"] })
       .toString()
       .trim()
       .split(/\r?\n/)[0];
