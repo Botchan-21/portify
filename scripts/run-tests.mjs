@@ -27,10 +27,19 @@ child.stderr.on("data", (chunk) => {
 
 child.on("close", (status) => {
   if (status !== 0 && process.env.GITHUB_ACTIONS) {
-    const failing = output
-      .split(/\r?\n/)
-      .filter((line) => /^(not ok|✖)/.test(line.trim()) || /^\s*✖/.test(line))
-      .slice(0, 20);
+    const lines = output.split(/\r?\n/);
+    const failing = [];
+    lines.forEach((line, index) => {
+      if (/^not ok/.test(line.trim())) {
+        const detail = lines
+          .slice(index + 1, index + 14)
+          .filter((l) => /(error|code|expected|actual|operator|stack)/i.test(l))
+          .map((l) => l.trim())
+          .join(" ");
+        failing.push(`${line.trim()} :: ${detail}`.slice(0, 900));
+      }
+    });
+    failing.splice(20);
     for (const line of failing) {
       console.log(`::error title=Failing test::${line.trim()}`);
     }
