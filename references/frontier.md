@@ -139,8 +139,10 @@ portify frontier log --project <dir> --blocker B-001 --level L3 --tools lifter .
 
 Registration records the tool's SHA-256. An experiment naming an unregistered tool, or a tool whose file changed since registration, is rejected: conclusions depending on a changed tool are invalid until it is re-registered and re-validated.
 
-## Release state (v3.1.0)
+## Release state (v3.2.0)
 
 Shipped in 3.1.0: path registry, doctor v2, frontier ledger/governor/dossier, oracle hash-locking, sandbox policy/audit, and full playbooks for `compat-layer` and `oracle-guided-reimpl`.
 
-Deliberately not in 3.1.0: the sandbox isolation backend and signed receipts with verifier separation (3.2.0), and cross-port memory promotion plus Frontier Bench (3.3.0). Until the sandbox gate passes, frontier work stays at L0–L2: assumption audits, isolation reproducers, and instrumentation, all recorded in the ledger.
+Shipped in 3.2.0: sandbox isolation backends (WSL2 dedicated distro, Linux bubblewrap/userns, macOS gate unavailable) with refusal instead of host fallback, the escape-test gate with per-machine evidence and policy-hash expiry, L3+ unlocking only under valid evidence, the forged-tool hash registry, the separate Ed25519 verifier with signed verdicts/receipts and key rotation, hidden checkpoint oracles, and claims lint. Backend playbook: `references/sandbox-backends.md`.
+
+Deliberately not in 3.2.0: cross-port memory promotion, the three-tier memory, and Frontier Bench (3.3.0). On machines where the gate has not passed, frontier work stays at L0–L2.

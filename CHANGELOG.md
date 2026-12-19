@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.2.0 — Containment & Signed Verdicts
+
+- Sandbox isolation backends: WSL2 dedicated distro on Windows, bubblewrap (preferred) or user-namespace on Linux, honest gate-unavailable on macOS. `sandbox doctor` reports the backend; `sandbox run` refuses instead of falling back to the host.
+- `sandbox escape-test`: seven escape attempts (egress, DNS, oracle sentinel, outside-workspace read/write, secret env, package registry) with per-machine gate evidence in `frontier/sandbox-gate.json`, expiring on policy or backend change.
+- L3+ frontier work unlocks only under valid gate evidence; forged tools are hash-registered (`frontier tool register|list`) and changed tools are rejected.
+- Separate verifier: Ed25519 keypair with the private key outside the workspace, signed oracle verdicts (`verifier run`), signed receipts, and key rotation with archived public keys. Once a verifier exists, `confirmed` requires a valid signed verdict.
+- Hidden checkpoint oracles (`oracle add --hidden`) held by the verifier outside the workspace.
+- `claims lint` checks strong claims in project documents against gate receipts and human signoff.
+- Playbook `references/sandbox-backends.md`; SKILL invariant #8 tightened to evidence-based gating.
+
 ## 3.1.0 — Frontier Mode
 
 Portify no longer stops at `infeasible` exactly where the problem gets

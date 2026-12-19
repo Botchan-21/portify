@@ -1,7 +1,9 @@
-# portify (v3.1.0)
+# portify (v3.2.0)
 
 **Gated, schema-validated AI Agent Skill and deterministic CLI pipeline for cross-platform game porting** — spanning Console → Android, Console → PC, PC → Android, and chained pivots (e.g., Console → PC → Android or Mobile → PC).
 
+> **New in v3.2.0 — Containment & Signed Verdicts:** sandbox isolation backends (WSL2 dedicated distro, Linux bubblewrap/userns) with a per-machine escape-test gate that unlocks L3+ frontier work only under valid evidence, a separate Ed25519 verifier whose private key lives outside the workspace, signed oracle verdicts and receipts, hidden checkpoint oracles, and `claims lint` checking document claims against receipts. See `references/sandbox-backends.md`.
+>
 > **New in v3.1.0 — Frontier Mode:**
 > - **Path registry as single source of truth:** 13 path families + `pivot-delta` modifier in `patterns/path-registry.json`; `portify paths list|rank`; docs generated and drift-checked by selftest.
 > - **Doctor v2 status model:** `FRONTIER` / `BLOCKED_PROVEN` (typed proof required) / `FRONTIER_EXHAUSTED` replace bare `infeasible`; blockers and ranked living routes in every doctor receipt.
