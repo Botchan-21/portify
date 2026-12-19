@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * portify CLI (v3.2.0)
+ * portify CLI (v3.3.0)
  * Deterministic, schema-validated gated game porting pipeline:
  *   init | doctor | runtime | validate | verify | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | re | report | paths | frontier | oracle | sandbox | verifier
  *
@@ -36,7 +36,7 @@ import { cmdExportControls } from "../commands/export-controls.mjs";
 import { cmdRecipe } from "../commands/recipe.mjs";
 import { cmdPaths } from "../commands/paths.mjs";
 import { cmdFrontier } from "../commands/frontier.mjs";
-import { cmdOracle, cmdSandbox, cmdVerifier, cmdClaims } from "../commands/oracle.mjs";
+import { cmdOracle, cmdSandbox, cmdVerifier, cmdClaims, cmdPromote, cmdMemory, cmdBench } from "../commands/oracle.mjs";
 
 export { overall, parseArgs } from "../commands/_shared.mjs";
 export { inspectExitInfo } from "../lib/adb.mjs";
@@ -70,9 +70,16 @@ Usage:
   portify frontier        <init|next|status|dossier> --project <dir> [--json] [--exhausted]
   portify frontier        log --project <dir> --blocker B-001 --level L0|L1|L2|L3|L4|L5 --hypothesis "..." --flips <assumption> --predicted "..." --oracle <check> [--new-fact "..."] [--tools a,b] [--minutes N] [--steps N]   (L3+ needs passed sandbox gate evidence)
   portify frontier        tool <register|list> --project <dir> [--name <tool>] [--file <path>]
+  portify frontier        calibrate --project <dir> [--json]
   portify frontier        log --project <dir> --resolve <seq> --result confirmed|refuted|inconclusive --observed "..." [--lesson "..."]
   portify oracle          <add|lock|run|list> --project <dir> --id O-<name> [--kind command|file-contains|receipt-check] [--argv '["node","check.mjs"]'] [--file <path>] [--pattern <regex>] [--receipt <path>] [--check-id <id>] [--files a,b] [--hidden]
   portify claims          lint --project <dir> [--json]
+  portify promote         candidates --project <dir> [--json]
+  portify promote         apply --project <dir> --experiment <n> --to memory|pattern --approved-by <name>
+  portify memory          <list|search> [--query "..."] [--path-family <family>] [--json]
+  portify memory          add --path-family <family> --flips <assumption> --resolution "..." --project <id> --experiment <n> --approved-by <name>
+  portify memory          retract --id <entry> --reason "..."
+  portify bench           run [--json]
   portify sandbox         <policy|audit|doctor|escape-test> --project <dir> [--json]
   portify sandbox         run --project <dir> --level L0|L1|L2 --argv '["node","experiment.mjs"]'   (L3+ locked until the sandbox gate passes)
   portify verifier        <init|status|rotate> --project <dir> [--key-dir <dir-outside-workspace>]
@@ -136,6 +143,15 @@ if (isMain) {
       break;
     case "claims":
       cmdClaims(args);
+      break;
+    case "promote":
+      cmdPromote(args);
+      break;
+    case "memory":
+      cmdMemory(args);
+      break;
+    case "bench":
+      cmdBench(args);
       break;
     case "export-controls":
       cmdExportControls(args);

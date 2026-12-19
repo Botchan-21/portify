@@ -20,6 +20,8 @@ import { detectBackend, buildSandboxCommand } from "../lib/sandbox-backend.mjs";
 import { runEscapeTest, gateStatus, policyHash } from "../lib/sandbox-escape.mjs";
 import { initVerifier, loadVerifier, signVerdict, verifyVerdictSignature } from "../lib/verifier.mjs";
 import { lintClaims } from "../lib/claims.mjs";
+import { promotionCandidates, applyPromotion } from "../lib/promote.mjs";
+import { addMemoryEntry, searchMemory, validateMemoryEntry } from "../lib/memory.mjs";
 
 /**
  * Sabotage Selftest Suite (`portify selftest`, v1.0.0 — 16 deterministic sabotage gates):
@@ -663,6 +665,64 @@ export function cmdSelftest() {
   } finally {
     fs.rmSync(tmpClaimsDir, { recursive: true, force: true });
   }
+
+  // 37. Sabotage: a confirmed experiment without a passing locked-oracle
+  // verdict MUST NOT become a promotion candidate
+  const tmpPromoteDir = fs.mkdtempSync(path.join(os.tmpdir(), "portify-promote-"));
+  try {
+    fs.mkdirSync(path.join(tmpPromoteDir, "frontier"), { recursive: true });
+    const planned = { seq: 1, timestamp: "2026-01-01T00:00:00.000Z", blocker: "B-001", hypothesis: "h", flips: "A-01", level: "L1", predicted_outcome: "p", oracle: "O-x", result: "planned" };
+    const resolution = { seq: 2, timestamp: "2026-01-01T01:00:00.000Z", blocker: "B-001", hypothesis: "h", flips: "A-01", level: "L1", oracle: "O-x", result: "confirmed", resolves: 1, observed: "looks fine" };
+    fs.writeFileSync(path.join(tmpPromoteDir, "frontier", "experiments.jsonl"), JSON.stringify(planned) + "\n" + JSON.stringify(resolution) + "\n", "utf8");
+    fs.writeFileSync(path.join(tmpPromoteDir, "frontier", "blockers.json"), "[]\n", "utf8");
+    fs.writeFileSync(path.join(tmpPromoteDir, "frontier", "budget.json"), JSON.stringify(defaultBudget(), null, 2) + "\n", "utf8");
+    fs.writeFileSync(path.join(tmpPromoteDir, "frontier", "oracles.json"), JSON.stringify({ schema_version: "1.0", oracles: [{ id: "O-x", kind: "file-contains", locked: true, lock_hash: "abc" }] }, null, 2) + "\n", "utf8");
+    const assessed = promotionCandidates(tmpPromoteDir);
+    results.push({
+      id: "sabotage.promote-candidate-eligibility",
+      pass: assessed.candidates.length === 0 && assessed.ineligible.length === 1,
+      detail: "confirmed without passing verdict is ineligible for promotion",
+    });
+  } finally {
+    fs.rmSync(tmpPromoteDir, { recursive: true, force: true });
+  }
+
+  // 38. Sabotage: memory entries without provenance/approval MUST be rejected
+  const tmpMemoryDir = fs.mkdtempSync(path.join(os.tmpdir(), "portify-memory-"));
+  try {
+    const noApproval = addMemoryEntry({
+      path_family: "compat-layer",
+      assumption_flipped: "A-01",
+      resolution: "shim the missing service",
+      provenance: { project: "game-a", experiment_seq: 3 },
+    }, { dir: tmpMemoryDir });
+    const approved = addMemoryEntry({
+      path_family: "compat-layer",
+      assumption_flipped: "A-01",
+      resolution: "shim the missing service",
+      provenance: { project: "game-a", experiment_seq: 3, approved_by: "owner" },
+    }, { dir: tmpMemoryDir });
+    const found = searchMemory({ query: "shim service", dir: tmpMemoryDir });
+    results.push({
+      id: "sabotage.memory-provenance",
+      pass:
+        !noApproval.ok &&
+        approved.ok &&
+        found.length === 1 &&
+        validateMemoryEntry({ tier: "T3" }).length > 0,
+      detail: "unapproved entry rejected; approved entry stored and searchable",
+    });
+  } finally {
+    fs.rmSync(tmpMemoryDir, { recursive: true, force: true });
+  }
+
+  // 39. Sabotage: promotion without human approval MUST be refused
+  const noApprovalPromotion = applyPromotion(os.tmpdir(), { experimentSeq: 1, to: "memory" });
+  results.push({
+    id: "sabotage.promote-requires-approval",
+    pass: !noApprovalPromotion.ok && /approved-by/.test(noApprovalPromotion.errors[0]),
+    detail: "promotion without --approved-by is refused before anything is read or written",
+  });
 
   const allPassed = results.every((r) => r.pass);
   console.log(`\n=== portify selftest (Sabotage Suite v${VERSION}) ===`);

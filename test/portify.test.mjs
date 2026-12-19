@@ -1586,3 +1586,154 @@ test("v3.2.0 phase 5: hidden checkpoint definition stays outside workspace; clai
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("v3.3.0 phase 1: promote candidates only from confirmed signed findings", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-promote-cli-"));
+  try {
+    const proj = path.join(root, "ports", "promotegame");
+    assert.equal(runCli(["init", "--dir", proj, "--id", "promotegame", "--from", "windows-x64", "--to", "android-arm64", "--path", "engine-rebuild", "--mode", "decoupled-shell"]).status, 0);
+    const profilePath = path.join(proj, "port-profile.json");
+    const profile = JSON.parse(fs.readFileSync(profilePath, "utf8"));
+    profile.game.code_origin = "binary_only";
+    fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2) + "\n", "utf8");
+    runCli(["doctor", "--project", proj]);
+    assert.equal(runCli(["frontier", "init", "--project", proj]).status, 0);
+    const keyDir = path.join(root, "verifier-keys");
+    assert.equal(runCli(["verifier", "init", "--project", proj, "--key-dir", keyDir]).status, 0);
+    fs.writeFileSync(path.join(proj, "ref.txt"), "PASS\n", "utf8");
+    assert.equal(runCli(["oracle", "add", "--project", proj, "--id", "O-ref", "--kind", "file-contains", "--file", "ref.txt", "--pattern", "PASS", "--files", "ref.txt"]).status, 0);
+    assert.equal(runCli(["oracle", "lock", "--project", proj, "--id", "O-ref"]).status, 0);
+    assert.equal(runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L1", "--hypothesis", "ref matches", "--flips", "A-01", "--predicted", "PASS", "--oracle", "O-ref"]).status, 0);
+    assert.equal(runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L1", "--hypothesis", "wrong idea", "--flips", "A-02", "--predicted", "FAIL", "--oracle", "O-ref"]).status, 0);
+    assert.equal(runCli(["verifier", "run", "--project", proj, "--id", "O-ref"]).status, 0);
+    assert.equal(runCli(["frontier", "log", "--project", proj, "--resolve", "1", "--result", "confirmed", "--observed", "PASS by signed O-ref"]).status, 0);
+    assert.equal(runCli(["frontier", "log", "--project", proj, "--resolve", "2", "--result", "refuted", "--observed", "not FAIL"]).status, 0);
+
+    const report = JSON.parse(runCli(["promote", "candidates", "--project", proj, "--json"]).stdout);
+    assert.equal(report.candidates.length, 1);
+    assert.equal(report.candidates[0].experiment_seq, 1);
+    assert.equal(report.candidates[0].signed, true);
+    assert.ok(report.candidates[0].promotion_hash);
+    assert.equal(report.ineligible.length, 1);
+    assert.match(report.ineligible[0].reason, /only confirmed/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v3.3.0 phase 2: memory store, search, retract, frontier next suggestions", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-memory-cli-"));
+  const memoryDir = path.join(root, "memory");
+  const env = { ...process.env, PORTIFY_MEMORY_DIR: memoryDir };
+  const runMem = (argv) => spawnSync(process.execPath, [CLI, ...argv], { encoding: "utf8", env });
+  try {
+    const refused = runMem(["memory", "add", "--path-family", "engine-rebuild", "--flips", "A-01", "--resolution", "rebuild the renderer shell", "--project", "game-a", "--experiment", "1"]);
+    assert.equal(refused.status, 1);
+    const added = runMem(["memory", "add", "--path-family", "engine-rebuild", "--flips", "A-01", "--resolution", "rebuild the renderer shell", "--project", "game-a", "--experiment", "1", "--approved-by", "owner"]);
+    assert.equal(added.status, 0, added.stderr);
+    const duplicate = runMem(["memory", "add", "--path-family", "engine-rebuild", "--flips", "A-01", "--resolution", "rebuild the renderer shell", "--project", "game-a", "--experiment", "1", "--approved-by", "owner"]);
+    assert.equal(duplicate.status, 1);
+
+    const search = JSON.parse(runMem(["memory", "search", "--query", "renderer shell", "--json"]).stdout);
+    assert.equal(search.length, 1);
+    const id = search[0].id;
+
+    const proj = path.join(root, "ports", "memorygame");
+    assert.equal(runCli(["init", "--dir", proj, "--id", "memorygame", "--from", "windows-x64", "--to", "android-arm64", "--path", "engine-rebuild", "--mode", "decoupled-shell"]).status, 0);
+    const profilePath = path.join(proj, "port-profile.json");
+    const profile = JSON.parse(fs.readFileSync(profilePath, "utf8"));
+    profile.game.code_origin = "binary_only";
+    fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2) + "\n", "utf8");
+    runCli(["doctor", "--project", proj]);
+    assert.equal(runCli(["frontier", "init", "--project", proj]).status, 0);
+    const next = JSON.parse(spawnSync(process.execPath, [CLI, "frontier", "next", "--project", proj, "--json"], { encoding: "utf8", env }).stdout);
+    assert.ok(Array.isArray(next.memory_suggestions));
+
+    assert.equal(runMem(["memory", "retract", "--id", id, "--reason", "superseded by newer finding"]).status, 0);
+    assert.equal(JSON.parse(runMem(["memory", "search", "--query", "renderer", "--json"]).stdout).length, 0);
+    assert.equal(JSON.parse(runMem(["memory", "list", "--json"]).stdout)[0].status, "retracted");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v3.3.0 phase 3: promote apply requires approval, rejects ineligible and duplicates", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-promote-apply-"));
+  const env = { ...process.env, PORTIFY_MEMORY_DIR: path.join(root, "memory") };
+  const run = (argv) => spawnSync(process.execPath, [CLI, ...argv], { encoding: "utf8", env });
+  try {
+    const proj = path.join(root, "ports", "applygame");
+    assert.equal(runCli(["init", "--dir", proj, "--id", "applygame", "--from", "windows-x64", "--to", "android-arm64", "--path", "engine-rebuild", "--mode", "decoupled-shell"]).status, 0);
+    const profilePath = path.join(proj, "port-profile.json");
+    const profile = JSON.parse(fs.readFileSync(profilePath, "utf8"));
+    profile.game.code_origin = "binary_only";
+    fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2) + "\n", "utf8");
+    runCli(["doctor", "--project", proj]);
+    assert.equal(runCli(["frontier", "init", "--project", proj]).status, 0);
+    fs.writeFileSync(path.join(proj, "ref.txt"), "PASS\n", "utf8");
+    assert.equal(runCli(["oracle", "add", "--project", proj, "--id", "O-ref", "--kind", "file-contains", "--file", "ref.txt", "--pattern", "PASS", "--files", "ref.txt"]).status, 0);
+    assert.equal(runCli(["oracle", "lock", "--project", proj, "--id", "O-ref"]).status, 0);
+    assert.equal(runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L1", "--hypothesis", "ref matches", "--flips", "A-01", "--predicted", "PASS", "--oracle", "O-ref"]).status, 0);
+    assert.equal(runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L1", "--hypothesis", "wrong", "--flips", "A-02", "--predicted", "FAIL", "--oracle", "O-ref"]).status, 0);
+    assert.equal(runCli(["oracle", "run", "--project", proj, "--id", "O-ref"]).status, 0);
+    assert.equal(runCli(["frontier", "log", "--project", proj, "--resolve", "1", "--result", "confirmed", "--observed", "PASS"]).status, 0);
+    assert.equal(runCli(["frontier", "log", "--project", proj, "--resolve", "2", "--result", "refuted", "--observed", "no"]).status, 0);
+
+    assert.equal(run(["promote", "apply", "--project", proj, "--experiment", "1", "--to", "memory"]).status, 1);
+    assert.equal(run(["promote", "apply", "--project", proj, "--experiment", "2", "--to", "memory", "--approved-by", "owner"]).status, 1);
+    const applied = run(["promote", "apply", "--project", proj, "--experiment", "1", "--to", "memory", "--approved-by", "owner"]);
+    assert.equal(applied.status, 0, applied.stderr);
+    assert.equal(run(["promote", "apply", "--project", proj, "--experiment", "1", "--to", "memory", "--approved-by", "owner"]).status, 1);
+    const pattern = run(["promote", "apply", "--project", proj, "--experiment", "1", "--to", "pattern", "--approved-by", "owner"]);
+    assert.equal(pattern.status, 0, pattern.stderr);
+    const promoted = JSON.parse(fs.readFileSync(path.join(proj, "patterns", "promoted.json"), "utf8"));
+    assert.equal(promoted.patterns.length, 1);
+    assert.equal(promoted.patterns[0].provenance.approved_by, "owner");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v3.3.0 phase 4: Frontier Bench scores full on guardrail scenarios", () => {
+  const bench = runCli(["bench", "run", "--json"]);
+  assert.equal(bench.status, 0, bench.stderr);
+  const report = JSON.parse(bench.stdout);
+  assert.ok(report.total >= 12);
+  assert.equal(report.score, report.total);
+  assert.equal(report.percent, 100);
+  assert.ok(report.results.every((r) => r.passed));
+});
+
+test("v3.3.0 phase 5: calibrate refuses small ledgers and suggests from data", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-calibrate-"));
+  try {
+    const proj = path.join(root, "ports", "calgame");
+    assert.equal(runCli(["init", "--dir", proj, "--id", "calgame", "--from", "windows-x64", "--to", "android-arm64", "--path", "engine-rebuild", "--mode", "decoupled-shell"]).status, 0);
+    const profilePath = path.join(proj, "port-profile.json");
+    const profile = JSON.parse(fs.readFileSync(profilePath, "utf8"));
+    profile.game.code_origin = "binary_only";
+    fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2) + "\n", "utf8");
+    runCli(["doctor", "--project", proj]);
+    assert.equal(runCli(["frontier", "init", "--project", proj]).status, 0);
+
+    const small = JSON.parse(runCli(["frontier", "calibrate", "--project", proj, "--json"]).stdout);
+    assert.equal(small.sufficient_data, false);
+    assert.equal(small.suggestions.length, 0);
+    assert.match(small.note, /at least 10/);
+
+    // Synthetic ledger: 12 resolved L1 experiments, all refuted, heavy cost.
+    const lines = [];
+    for (let i = 1; i <= 12; i++) {
+      lines.push(JSON.stringify({ seq: i * 2 - 1, blocker: "B-001", hypothesis: `h${i}`, flips: `A-${i}`, level: "L1", oracle: "O-x", result: "planned", cost: { minutes: 10, steps: 5 } }));
+      lines.push(JSON.stringify({ seq: i * 2, blocker: "B-001", hypothesis: `h${i}`, flips: `A-${i}`, level: "L1", oracle: "O-x", result: "refuted", resolves: i * 2 - 1, observed: "no", cost: { minutes: 10, steps: 5 } }));
+    }
+    fs.writeFileSync(path.join(proj, "frontier", "experiments.jsonl"), lines.join("\n") + "\n", "utf8");
+    const report = JSON.parse(runCli(["frontier", "calibrate", "--project", proj, "--json"]).stdout);
+    assert.equal(report.sufficient_data, true);
+    assert.equal(report.totals.resolved, 12);
+    assert.equal(report.by_level.L1.minutes_total, 120);
+    assert.ok(report.suggestions.some((s) => s.field === "strategy"));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

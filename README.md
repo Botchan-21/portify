@@ -1,7 +1,9 @@
-# portify (v3.2.0)
+# portify (v3.3.0)
 
 **Gated, schema-validated AI Agent Skill and deterministic CLI pipeline for cross-platform game porting** — spanning Console → Android, Console → PC, PC → Android, and chained pivots (e.g., Console → PC → Android or Mobile → PC).
 
+> **New in v3.3.0 — Memory & Measurement:** promotion candidates from confirmed signed findings, three-tier cross-port memory with mandatory human approval and provenance, Frontier Bench guardrail scenarios, and budget calibration from real ledger data. See `references/memory.md` and `references/frontier-bench.md`.
+>
 > **New in v3.2.0 — Containment & Signed Verdicts:** sandbox isolation backends (WSL2 dedicated distro, Linux bubblewrap/userns) with a per-machine escape-test gate that unlocks L3+ frontier work only under valid evidence, a separate Ed25519 verifier whose private key lives outside the workspace, signed oracle verdicts and receipts, hidden checkpoint oracles, and `claims lint` checking document claims against receipts. See `references/sandbox-backends.md`.
 >
 > **New in v3.1.0 — Frontier Mode:**

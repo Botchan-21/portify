@@ -27,6 +27,9 @@ import {
   verifyReceipt,
 } from "../lib/verifier.mjs";
 import { lintClaims } from "../lib/claims.mjs";
+import { promotionCandidates, applyPromotion } from "../lib/promote.mjs";
+import { addMemoryEntry, loadMemoryEntries, searchMemory, retractMemoryEntry, memoryDir } from "../lib/memory.mjs";
+import { runBench } from "../lib/bench.mjs";
 
 function fail(errors) {
   console.error(`Oracle error:\n  - ${errors.join("\n  - ")}`);
@@ -365,4 +368,124 @@ export function cmdClaims(args) {
     console.log("");
   }
   process.exitCode = findings.length === 0 ? 0 : 1;
+}
+
+export function cmdPromote(args) {
+  const sub = args._[1] || "candidates";
+  const projectDir = path.resolve(args.project || ".");
+  if (sub === "apply") {
+    const result = applyPromotion(projectDir, {
+      experimentSeq: args.experiment !== undefined ? Number(args.experiment) : null,
+      to: args.to || "memory",
+      approvedBy: args["approved-by"] || null,
+    });
+    if (!result.ok) fail(result.errors);
+    console.log(result.destination === "memory"
+      ? `Promoted experiment ${args.experiment} to cross-port memory (entry ${result.entry.id}, approved by ${args["approved-by"]}).`
+      : `Promoted experiment ${args.experiment} as pattern proposal in ${result.file} (approved by ${args["approved-by"]}); review it via the normal PR flow.`);
+    return;
+  }
+  if (sub !== "candidates") {
+    console.error(`Unknown promote subcommand '${sub}'. Valid subcommands: candidates, apply`);
+    process.exit(2);
+  }
+  const { candidates, ineligible } = promotionCandidates(projectDir);
+  if (args.json) {
+    console.log(JSON.stringify({ candidates, ineligible }, null, 2));
+    return;
+  }
+  console.log(`\n=== portify promote candidates ===`);
+  if (candidates.length === 0) console.log("  (no eligible candidates)");
+  for (const c of candidates) {
+    console.log(`  #${c.experiment_seq} [${c.level}] ${c.blocker} flips ${c.assumption_flipped}: ${c.hypothesis}`);
+    console.log(`    oracle ${c.oracle}${c.signed ? " (signed verdict)" : ""}, path ${c.path_family || "unknown"}, hash ${c.promotion_hash.slice(0, 16)}...`);
+  }
+  if (ineligible.length > 0) {
+    console.log(`  Ineligible:`);
+    for (const item of ineligible) {
+      console.log(`  #${item.experiment_seq} ${item.result}: ${item.reason}`);
+    }
+  }
+  console.log("");
+}
+
+export function cmdMemory(args) {
+  const sub = args._[1] || "list";
+  if (sub === "add") {
+    const result = addMemoryEntry({
+      tier: args.tier || "T3",
+      path_family: args["path-family"] || null,
+      blocker: args.blocker || null,
+      blocker_class: args["blocker-class"] || null,
+      level: args.level || null,
+      assumption_flipped: args.flips || null,
+      hypothesis: args.hypothesis || null,
+      resolution: args.resolution || null,
+      provenance: {
+        project: args.project || null,
+        experiment_seq: args.experiment !== undefined ? Number(args.experiment) : null,
+        approved_by: args["approved-by"] || null,
+      },
+    });
+    if (!result.ok) fail(result.errors);
+    console.log(`Memory entry ${result.entry.id} stored (${result.entry.tier}, ${memoryDir()}).`);
+    return;
+  }
+  if (sub === "list") {
+    const entries = loadMemoryEntries();
+    if (args.json) {
+      console.log(JSON.stringify(entries, null, 2));
+      return;
+    }
+    console.log(`\n=== portify memory (${entries.length}) ===`);
+    for (const entry of entries) {
+      console.log(`  ${entry.id} [${entry.status}] ${entry.path_family} flips ${entry.assumption_flipped}: ${entry.resolution}`);
+    }
+    console.log("");
+    return;
+  }
+  if (sub === "search") {
+    const results = searchMemory({
+      query: args.query || "",
+      pathFamily: args["path-family"] || null,
+      blockerClass: args["blocker-class"] || null,
+    });
+    if (args.json) {
+      console.log(JSON.stringify(results, null, 2));
+      return;
+    }
+    console.log(`\n=== portify memory search (${results.length}) ===`);
+    for (const entry of results) {
+      console.log(`  ${entry.id} score=${entry.score} ${entry.path_family} flips ${entry.assumption_flipped}: ${entry.resolution} (from ${entry.provenance.project} #${entry.provenance.experiment_seq}, approved by ${entry.provenance.approved_by})`);
+    }
+    console.log("");
+    return;
+  }
+  if (sub === "retract") {
+    const result = retractMemoryEntry(args.id, { reason: args.reason || null });
+    if (!result.ok) fail(result.errors);
+    console.log(`Memory entry ${result.entry.id} retracted: ${result.entry.retraction_reason}`);
+    return;
+  }
+  console.error(`Unknown memory subcommand '${sub}'. Valid subcommands: add, list, search, retract`);
+  process.exit(2);
+}
+
+export function cmdBench(args) {
+  const sub = args._[1] || "run";
+  if (sub !== "run") {
+    console.error(`Unknown bench subcommand '${sub}'. Valid subcommands: run`);
+    process.exit(2);
+  }
+  const report = runBench();
+  if (args.json) {
+    console.log(JSON.stringify(report, null, 2));
+  } else {
+    console.log(`\n=== portify Frontier Bench: ${report.score}/${report.total} (${report.percent}%) ===`);
+    for (const result of report.results) {
+      console.log(`  ${result.passed ? "[PASS]" : "[FAIL]"} ${result.id} — ${result.description}${result.error ? ` (${result.error})` : ""}`);
+    }
+    console.log("");
+  }
+  process.exitCode = report.score === report.total ? 0 : 1;
 }

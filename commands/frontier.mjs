@@ -7,6 +7,8 @@ import { confirmationGate, loadOracles, getOracle } from "../lib/oracle.mjs";
 import { loadSandboxPolicy } from "../lib/sandbox.mjs";
 import { detectBackend } from "../lib/sandbox-backend.mjs";
 import { gateStatus } from "../lib/sandbox-escape.mjs";
+import { searchMemory } from "../lib/memory.mjs";
+import { calibrateBudget } from "../lib/calibrate.mjs";
 import crypto from "node:crypto";
 
 /**
@@ -125,6 +127,22 @@ export function cmdFrontier(args) {
   if (sub === "next") {
     const state = requireState(projectDir);
     const next = nextStep(state);
+    if (!next.done) {
+      let pathFamily = null;
+      try {
+        const plan = JSON.parse(fs.readFileSync(path.join(projectDir, "port-plan.json"), "utf8"));
+        pathFamily = plan.selected_path || null;
+      } catch {}
+      next.memory_suggestions = searchMemory({ query: next.claim || "", pathFamily })
+        .slice(0, 3)
+        .map((entry) => ({
+          id: entry.id,
+          assumption_flipped: entry.assumption_flipped,
+          resolution: entry.resolution,
+          provenance: entry.provenance,
+          note: "suggestion with provenance, not an instruction; the oracle and gate still decide",
+        }));
+    }
     if (args.json) {
       console.log(JSON.stringify(next, null, 2));
       return;
@@ -322,6 +340,26 @@ export function cmdFrontier(args) {
     process.exit(2);
   }
 
-  console.error(`Unknown frontier subcommand '${sub}'. Valid subcommands: init, next, log, status, dossier, tool`);
+  if (sub === "calibrate") {
+    const report = calibrateBudget(projectDir);
+    if (args.json) {
+      console.log(JSON.stringify(report, null, 2));
+      return;
+    }
+    console.log(`\n=== portify frontier calibrate ===`);
+    console.log(`Resolved ${report.totals.resolved} (confirmed ${report.totals.confirmed}, refuted ${report.totals.refuted}, inconclusive ${report.totals.inconclusive})`);
+    for (const [level, stats] of Object.entries(report.by_level)) {
+      console.log(`  ${level}: ${stats.resolved} resolved, ${stats.minutes_total} min (median ${stats.minutes_median}), ${stats.steps_total} steps (median ${stats.steps_median})`);
+    }
+    if (report.note) console.log(`Note: ${report.note}`);
+    for (const suggestion of report.suggestions) {
+      console.log(`  Suggest ${suggestion.level} ${suggestion.field}: ${suggestion.current ?? "-"} -> ${suggestion.suggested}`);
+      console.log(`    ${suggestion.basis}`);
+    }
+    console.log("Suggestions only; budget.json is never written by calibration.\n");
+    return;
+  }
+
+  console.error(`Unknown frontier subcommand '${sub}'. Valid subcommands: init, next, log, status, dossier, tool, calibrate`);
   process.exit(2);
 }

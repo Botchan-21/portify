@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.3.0 — Memory & Measurement
+
+- `promote candidates`: findings are eligible only when confirmed by a passing verdict from the locked oracle, signed when a verifier exists; ineligible findings carry reasons.
+- Three-tier memory: T1 project ledger, T2 repo pattern proposals, T3 personal cross-port memory at `~/.portify/memory/` with provenance-required entries, deterministic search, and auditable retraction. `frontier next` attaches memory suggestions that never override oracle, gate, or governor.
+- `promote apply` with mandatory `--approved-by` human approval recorded in provenance; duplicates rejected; no automatic promotion.
+- Frontier Bench (`bench run`): 12 synthetic deterministic guardrail scenarios with a score report.
+- `frontier calibrate`: budget suggestions from real ledger statistics, refusing below ten resolved experiments and never writing `budget.json`.
+- Playbooks `references/memory.md` and `references/frontier-bench.md`; SKILL invariant #9 (Memory).
+
 ## 3.2.0 — Containment & Signed Verdicts
 
 - Sandbox isolation backends: WSL2 dedicated distro on Windows, bubblewrap (preferred) or user-namespace on Linux, honest gate-unavailable on macOS. `sandbox doctor` reports the backend; `sandbox run` refuses instead of falling back to the host.

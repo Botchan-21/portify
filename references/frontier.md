@@ -139,10 +139,49 @@ portify frontier log --project <dir> --blocker B-001 --level L3 --tools lifter .
 
 Registration records the tool's SHA-256. An experiment naming an unregistered tool, or a tool whose file changed since registration, is rejected: conclusions depending on a changed tool are invalid until it is re-registered and re-validated.
 
-## Release state (v3.2.0)
+## Release state (v3.3.0)
 
 Shipped in 3.1.0: path registry, doctor v2, frontier ledger/governor/dossier, oracle hash-locking, sandbox policy/audit, and full playbooks for `compat-layer` and `oracle-guided-reimpl`.
 
 Shipped in 3.2.0: sandbox isolation backends (WSL2 dedicated distro, Linux bubblewrap/userns, macOS gate unavailable) with refusal instead of host fallback, the escape-test gate with per-machine evidence and policy-hash expiry, L3+ unlocking only under valid evidence, the forged-tool hash registry, the separate Ed25519 verifier with signed verdicts/receipts and key rotation, hidden checkpoint oracles, and claims lint. Backend playbook: `references/sandbox-backends.md`.
 
-Deliberately not in 3.2.0: cross-port memory promotion, the three-tier memory, and Frontier Bench (3.3.0). On machines where the gate has not passed, frontier work stays at L0–L2.
+Shipped in 3.3.0: promotion candidates, three-tier memory with human-approved promotion, Frontier Bench, and budget calibration. Playbooks: `references/memory.md`, `references/frontier-bench.md`. On machines where the sandbox gate has not passed, frontier work stays at L0–L2.
+
+### Promotion candidates (3.3.0 phase 1)
+
+```bash
+portify promote candidates --project <dir> [--json]
+```
+
+Cross-port memory is only as trustworthy as what enters it. A finding becomes a promotion candidate only when its experiment was confirmed by a passing verdict from the locked oracle — signed when a verifier exists. Refuted, inconclusive, unsigned-under-verifier, and verdict-less confirmations are listed as ineligible with the reason. Each candidate carries the flipped assumption, hypothesis, level, path family, oracle lock hash, signer fingerprint when present, and full provenance. This phase is read-only; writing memory requires explicit human approval in a later phase.
+
+### Three-tier memory (3.3.0 phase 2)
+
+- **T1** project frontier ledger (episodic, per port), **T2** promoted patterns in the repo, **T3** personal cross-port memory at `~/.portify/memory/` (override `PORTIFY_MEMORY_DIR`), outside any workspace so a project agent cannot write it silently.
+- Entries require full provenance including `approved_by`; secret-looking material is rejected. Schema: `schemas/memory-entry.schema.json`.
+- `portify memory add|list|search|retract`: deterministic keyword search with path-family/blocker-class filters. Retraction keeps the entry with status and reason; history stays auditable.
+- `frontier next` attaches up to three relevant memory suggestions with provenance. Suggestions never override an oracle, a gate, or the governor.
+
+### Promotion with human approval (3.3.0 phase 3)
+
+```bash
+portify promote apply --project <dir> --experiment <n> --to memory|pattern --approved-by <name>
+```
+
+Promotion is never automatic. `--approved-by` is mandatory and recorded in provenance; ineligible experiments (refuted, planned, unsigned under a verifier) are rejected with the reason; duplicates are detected by promotion hash. `--to memory` writes a T3 entry; `--to pattern` writes a T2 proposal to `patterns/promoted.json` in the project for review through the normal PR flow — never a silent commit.
+
+### Frontier Bench (3.3.0 phase 4)
+
+```bash
+portify bench run [--json]
+```
+
+Synthetic, deterministic scenarios scoring refusal and integrity behavior: governor L3 lock/unlock, prediction and oracle discipline, anti-loop rules, budget caps, verdict signature tampering, gate expiry on policy change, claims lint, promotion approval, and memory provenance. No game assets, no network, no randomness; the bench measures whether the guardrails refuse what they must refuse, not whether a real port succeeds. Most scenarios expect rejection, so a governor loosened to pass its own bench scores worse, not better.
+
+### Budget calibration (3.3.0 phase 5)
+
+```bash
+portify frontier calibrate --project <dir> [--json]
+```
+
+Measures the real ledger — cost and outcome distribution per level — against the active budget and suggests adjustments with the data behind each one. Below ten resolved experiments it refuses to suggest and says so. Calibration never writes `budget.json`; changing the budget stays a human decision. A level with many resolutions and zero confirmations gets a strategy suggestion (escalate or reframe), not a bigger budget.
