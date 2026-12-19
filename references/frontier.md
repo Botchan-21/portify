@@ -177,3 +177,11 @@ portify bench run [--json]
 ```
 
 Synthetic, deterministic scenarios scoring refusal and integrity behavior: governor L3 lock/unlock, prediction and oracle discipline, anti-loop rules, budget caps, verdict signature tampering, gate expiry on policy change, claims lint, promotion approval, and memory provenance. No game assets, no network, no randomness; the bench measures whether the guardrails refuse what they must refuse, not whether a real port succeeds. Most scenarios expect rejection, so a governor loosened to pass its own bench scores worse, not better.
+
+### Budget calibration (3.3.0 phase 5)
+
+```bash
+portify frontier calibrate --project <dir> [--json]
+```
+
+Measures the real ledger — cost and outcome distribution per level — against the active budget and suggests adjustments with the data behind each one. Below ten resolved experiments it refuses to suggest and says so. Calibration never writes `budget.json`; changing the budget stays a human decision. A level with many resolutions and zero confirmations gets a strategy suggestion (escalate or reframe), not a bigger budget.

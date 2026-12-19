@@ -1703,3 +1703,37 @@ test("v3.3.0 phase 4: Frontier Bench scores full on guardrail scenarios", () => 
   assert.equal(report.percent, 100);
   assert.ok(report.results.every((r) => r.passed));
 });
+
+test("v3.3.0 phase 5: calibrate refuses small ledgers and suggests from data", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-calibrate-"));
+  try {
+    const proj = path.join(root, "ports", "calgame");
+    assert.equal(runCli(["init", "--dir", proj, "--id", "calgame", "--from", "windows-x64", "--to", "android-arm64", "--path", "engine-rebuild", "--mode", "decoupled-shell"]).status, 0);
+    const profilePath = path.join(proj, "port-profile.json");
+    const profile = JSON.parse(fs.readFileSync(profilePath, "utf8"));
+    profile.game.code_origin = "binary_only";
+    fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2) + "\n", "utf8");
+    runCli(["doctor", "--project", proj]);
+    assert.equal(runCli(["frontier", "init", "--project", proj]).status, 0);
+
+    const small = JSON.parse(runCli(["frontier", "calibrate", "--project", proj, "--json"]).stdout);
+    assert.equal(small.sufficient_data, false);
+    assert.equal(small.suggestions.length, 0);
+    assert.match(small.note, /at least 10/);
+
+    // Synthetic ledger: 12 resolved L1 experiments, all refuted, heavy cost.
+    const lines = [];
+    for (let i = 1; i <= 12; i++) {
+      lines.push(JSON.stringify({ seq: i * 2 - 1, blocker: "B-001", hypothesis: `h${i}`, flips: `A-${i}`, level: "L1", oracle: "O-x", result: "planned", cost: { minutes: 10, steps: 5 } }));
+      lines.push(JSON.stringify({ seq: i * 2, blocker: "B-001", hypothesis: `h${i}`, flips: `A-${i}`, level: "L1", oracle: "O-x", result: "refuted", resolves: i * 2 - 1, observed: "no", cost: { minutes: 10, steps: 5 } }));
+    }
+    fs.writeFileSync(path.join(proj, "frontier", "experiments.jsonl"), lines.join("\n") + "\n", "utf8");
+    const report = JSON.parse(runCli(["frontier", "calibrate", "--project", proj, "--json"]).stdout);
+    assert.equal(report.sufficient_data, true);
+    assert.equal(report.totals.resolved, 12);
+    assert.equal(report.by_level.L1.minutes_total, 120);
+    assert.ok(report.suggestions.some((s) => s.field === "strategy"));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
