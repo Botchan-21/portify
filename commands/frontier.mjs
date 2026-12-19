@@ -129,8 +129,8 @@ export function cmdFrontier(args) {
     if (!next.done) {
       let pathFamily = null;
       try {
-        const profile = JSON.parse(fs.readFileSync(path.join(projectDir, "port-profile.json"), "utf8"));
-        pathFamily = profile.plan?.selected_path || null;
+        const plan = JSON.parse(fs.readFileSync(path.join(projectDir, "port-plan.json"), "utf8"));
+        pathFamily = plan.selected_path || null;
       } catch {}
       next.memory_suggestions = searchMemory({ query: next.claim || "", pathFamily })
         .slice(0, 3)
