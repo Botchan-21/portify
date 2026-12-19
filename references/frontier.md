@@ -139,13 +139,15 @@ portify frontier log --project <dir> --blocker B-001 --level L3 --tools lifter .
 
 Registration records the tool's SHA-256. An experiment naming an unregistered tool, or a tool whose file changed since registration, is rejected: conclusions depending on a changed tool are invalid until it is re-registered and re-validated.
 
-## Release state (v3.3.0)
+## Release state (v3.4.0)
 
 Shipped in 3.1.0: path registry, doctor v2, frontier ledger/governor/dossier, oracle hash-locking, sandbox policy/audit, and full playbooks for `compat-layer` and `oracle-guided-reimpl`.
 
 Shipped in 3.2.0: sandbox isolation backends (WSL2 dedicated distro, Linux bubblewrap/userns, macOS gate unavailable) with refusal instead of host fallback, the escape-test gate with per-machine evidence and policy-hash expiry, L3+ unlocking only under valid evidence, the forged-tool hash registry, the separate Ed25519 verifier with signed verdicts/receipts and key rotation, hidden checkpoint oracles, and claims lint. Backend playbook: `references/sandbox-backends.md`.
 
-Shipped in 3.3.0: promotion candidates, three-tier memory with human-approved promotion, Frontier Bench, and budget calibration. Playbooks: `references/memory.md`, `references/frontier-bench.md`. On machines where the sandbox gate has not passed, frontier work stays at L0–L2.
+Shipped in 3.3.0: promotion candidates, three-tier memory with human-approved promotion, Frontier Bench, and budget calibration. Playbooks: `references/memory.md`, `references/frontier-bench.md`.
+
+Shipped in 3.4.0 (Ubuntu focus): bubblewrap gate proof with backend version reporting, signed ledger checkpoints (`verifier checkpoint`, verified by `frontier status` and the governor path), deterministic governor fuzzing, and the dogfood ladder with its friction log. Proof state and honest boundaries: `references/proof.md`. Windows/WSL2 gate proof remains pending a real machine; on machines where the sandbox gate has not passed, frontier work stays at L0–L2.
 
 ### Promotion candidates (3.3.0 phase 1)
 
