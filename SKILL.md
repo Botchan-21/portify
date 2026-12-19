@@ -43,9 +43,10 @@ You are executing a **strict, artifact-first, gated game porting pipeline**. Do 
    - The process that edits game or port code has no write access to oracles, reference frames, traces, or receipts. Register oracles with `portify oracle add`, hash-lock them with `portify oracle lock` **before** any experiment runs, and never edit a locked oracle or its files.
    - A frontier hypothesis is only `confirmed` by a passing verdict from its locked oracle (`portify oracle run`), recorded after the experiment was planned. Supplying your own expected answer as evidence is reward hacking and invalidates the claim.
 8. **Containment:**
-   - Frontier experiments above L2 run only through a proven sandbox. Until `sandbox_gate_passed` is true, L3+ stays locked and untrusted game code does not run on the host.
+   - Frontier experiments above L2 run only through a proven sandbox. The gate is escape-test evidence (`frontier/sandbox-gate.json`) matching the current policy and backend on this machine — never a hand-set flag, never evidence from another machine. Expired or failed evidence re-locks L3+ automatically; refusal is the only fallback.
    - Research (network, no untrusted code, no oracle access) and experiment (no network egress including DNS and package proxies, no credentials, no paths outside the port workspace) are separate phases. Never obtain an oracle's expected answer from outside the declared inputs.
-   - Run `portify sandbox policy` and `portify sandbox audit` before frontier work; secret material inside the workspace fails the audit.
+   - Run `portify sandbox policy`, `portify sandbox audit`, and `portify sandbox escape-test` before L3+ frontier work; secret material inside the workspace fails the audit. Backend playbook: `references/sandbox-backends.md`.
+   - Once a verifier exists, `confirmed` requires a signed verdict, and hidden checkpoint definitions stay in the verifier's directory outside the workspace. The verifier private key never enters the workspace.
 
 ---
 

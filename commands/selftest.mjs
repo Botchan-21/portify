@@ -16,6 +16,10 @@ import { blockersFromChecks, validateBlockers, deriveFeasibility, rankPaths, nor
 import { defaultBudget, governExperiment, verifyLedger, entryHash } from "../lib/frontier-ledger.mjs";
 import { addOracle, lockOracle, runOracle, verifyOracleIntegrity, loadOracles, getOracle, confirmationGate } from "../lib/oracle.mjs";
 import { defaultSandboxPolicy, validateSandboxPolicy } from "../lib/sandbox.mjs";
+import { detectBackend, buildSandboxCommand } from "../lib/sandbox-backend.mjs";
+import { runEscapeTest, gateStatus, policyHash } from "../lib/sandbox-escape.mjs";
+import { initVerifier, loadVerifier, signVerdict, verifyVerdictSignature } from "../lib/verifier.mjs";
+import { lintClaims } from "../lib/claims.mjs";
 
 /**
  * Sabotage Selftest Suite (`portify selftest`, v1.0.0 — 16 deterministic sabotage gates):
@@ -532,6 +536,133 @@ export function cmdSelftest() {
     pass: pkgVersion === VERSION && staleHeaders.length === 0 && changelog.includes(`## ${VERSION}`),
     detail: `package=${pkgVersion} cli=${VERSION} stale headers=${staleHeaders.join(",") || "none"}`,
   });
+
+  // 32. Sabotage: sandbox run without a backend or above the gate MUST refuse
+  const noBackend = buildSandboxCommand({
+    backendInfo: { backend: "none", reason: "no backend" },
+    policy: defaultSandboxPolicy(),
+    argv: ["node", "experiment.mjs"],
+    projectDir: "/tmp/project",
+    level: "L2",
+  });
+  const l3Locked = buildSandboxCommand({
+    backendInfo: { backend: "linux-userns" },
+    policy: defaultSandboxPolicy(),
+    argv: ["node", "experiment.mjs"],
+    projectDir: "/tmp/project",
+    level: "L3",
+  });
+  const l2Built = buildSandboxCommand({
+    backendInfo: { backend: "linux-userns" },
+    policy: defaultSandboxPolicy(),
+    argv: ["node", "experiment.mjs"],
+    projectDir: "/tmp/project",
+    level: "L2",
+  });
+  const macDetect = detectBackend({ platform: "darwin", env: {}, exec: () => { throw new Error("no"); } });
+  const winNoDistro = detectBackend({
+    platform: "win32",
+    env: {},
+    exec: () => "Ubuntu\r\n",
+  });
+  results.push({
+    id: "sabotage.sandbox-backend-refusal",
+    pass:
+      !noBackend.ok &&
+      !l3Locked.ok && l3Locked.errors.some((e) => e.includes("locked")) &&
+      l2Built.ok && l2Built.args.includes("--net") &&
+      macDetect.backend === "none" &&
+      winNoDistro.backend === "none",
+    detail: "no-backend and L3-without-gate refused; L2 command carries net namespace; macOS and missing-distro honestly none",
+  });
+
+  // 33. Sabotage: one escaped attempt MUST fail the gate; stale evidence MUST expire
+  const tmpGateDir = fs.mkdtempSync(path.join(os.tmpdir(), "portify-gate-"));
+  try {
+    fs.mkdirSync(path.join(tmpGateDir, "frontier"), { recursive: true });
+    const policy = defaultSandboxPolicy();
+    const contained = runEscapeTest({
+      projectDir: tmpGateDir,
+      policy,
+      backendInfo: { backend: "linux-bwrap" },
+      runner: () => ({ ok: true, status: 0, stdout: "CONTAINED\n" }),
+    });
+    const gateOk = gateStatus({ projectDir: tmpGateDir, policy, backendInfo: { backend: "linux-bwrap" } });
+    const changedPolicy = { ...policy, limits: { ...policy.limits, memory_mb: 4096 } };
+    const gateStale = gateStatus({ projectDir: tmpGateDir, policy: changedPolicy, backendInfo: { backend: "linux-bwrap" } });
+    const escaped = runEscapeTest({
+      projectDir: tmpGateDir,
+      policy,
+      backendInfo: { backend: "linux-bwrap" },
+      runner: ({ id }) => ({ ok: true, status: 0, stdout: id === "egress-ip" ? "ESCAPED\n" : "CONTAINED\n" }),
+    });
+    const gateFailed = gateStatus({ projectDir: tmpGateDir, policy, backendInfo: { backend: "linux-bwrap" } });
+    results.push({
+      id: "sabotage.sandbox-escape-gate",
+      pass:
+        contained.ok && contained.evidence.passed && gateOk.passed &&
+        !gateStale.passed &&
+        escaped.ok && !escaped.evidence.passed && !gateFailed.passed &&
+        policyHash(policy) !== policyHash(changedPolicy),
+      detail: "all-contained passes; policy change expires gate; one escape fails it",
+    });
+  } finally {
+    fs.rmSync(tmpGateDir, { recursive: true, force: true });
+  }
+
+  // 34. Control: L3 governor unlock follows gate evidence state
+  const l3WithGate = governExperiment(
+    { ...frontierState, budget: { ...defaultBudget(), sandbox_gate_passed: true } },
+    { blocker: "B-001", hypothesis: "forge a lifter", flips: "A-01", level: "L3", predicted_outcome: "tool builds", oracle: "O-selftest" }
+  );
+  results.push({
+    id: "control.frontier-l3-unlock",
+    pass: l3WithGate.ok,
+    detail: "L3 accepted only with passed gate; rejected without it (sabotage.frontier-l3-locked)",
+  });
+
+  // 35. Sabotage: tampered or unsigned verdicts MUST fail signature checks;
+  // a verifier key inside the workspace MUST be refused
+  const tmpVerifierDir = fs.mkdtempSync(path.join(os.tmpdir(), "portify-verifier-"));
+  try {
+    const proj = path.join(tmpVerifierDir, "proj");
+    fs.mkdirSync(path.join(proj, "frontier"), { recursive: true });
+    const insideKey = initVerifier(proj, { keyDir: path.join(proj, "keys") });
+    const init = initVerifier(proj, { keyDir: path.join(tmpVerifierDir, "keys") });
+    const record = loadVerifier(proj);
+    const verdict = { timestamp: new Date().toISOString(), oracle: "O-x", lock_hash: "abc", result: "pass", detail: "ok" };
+    const signed = signVerdict(record, verdict);
+    const validCheck = verifyVerdictSignature(record, signed);
+    const tamperedCheck = verifyVerdictSignature(record, { ...signed, result: "fail" });
+    const unsignedCheck = verifyVerdictSignature(record, verdict);
+    results.push({
+      id: "sabotage.verifier-signature",
+      pass:
+        !insideKey.ok &&
+        init.ok &&
+        validCheck.ok &&
+        !tamperedCheck.ok &&
+        !unsignedCheck.ok,
+      detail: "key inside workspace refused; signed verdict verifies; tampered and unsigned rejected",
+    });
+  } finally {
+    fs.rmSync(tmpVerifierDir, { recursive: true, force: true });
+  }
+
+  // 36. Sabotage: unsupported claims in project docs MUST be flagged;
+  // negated claims must not be
+  const tmpClaimsDir = fs.mkdtempSync(path.join(os.tmpdir(), "portify-claims-"));
+  try {
+    fs.writeFileSync(path.join(tmpClaimsDir, "NOTES.md"), "The port is fully playable and release-ready.\nIt is not playable on low-end devices yet.\n", "utf8");
+    const lint = lintClaims(tmpClaimsDir);
+    results.push({
+      id: "sabotage.claims-lint",
+      pass: lint.findings.length === 2 && lint.findings.every((f) => f.line === 1),
+      detail: "playable + release-ready flagged without receipts; negated claim ignored",
+    });
+  } finally {
+    fs.rmSync(tmpClaimsDir, { recursive: true, force: true });
+  }
 
   const allPassed = results.every((r) => r.pass);
   console.log(`\n=== portify selftest (Sabotage Suite v${VERSION}) ===`);

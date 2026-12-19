@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * portify CLI (v3.1.0)
+ * portify CLI (v3.2.0)
  * Deterministic, schema-validated gated game porting pipeline:
- *   init | doctor | runtime | validate | verify | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | re | report | paths | frontier | oracle | sandbox
+ *   init | doctor | runtime | validate | verify | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | re | report | paths | frontier | oracle | sandbox | verifier
  *
  * Exit codes:
  *   0 = PASSED
@@ -36,7 +36,7 @@ import { cmdExportControls } from "../commands/export-controls.mjs";
 import { cmdRecipe } from "../commands/recipe.mjs";
 import { cmdPaths } from "../commands/paths.mjs";
 import { cmdFrontier } from "../commands/frontier.mjs";
-import { cmdOracle, cmdSandbox } from "../commands/oracle.mjs";
+import { cmdOracle, cmdSandbox, cmdVerifier, cmdClaims } from "../commands/oracle.mjs";
 
 export { overall, parseArgs } from "../commands/_shared.mjs";
 export { inspectExitInfo } from "../lib/adb.mjs";
@@ -68,10 +68,16 @@ Usage:
   portify report          --project <dir> [--out <dashboard.html>]
   portify paths           <list|rank> [--project <dir>] [--json]   (path families + modifiers from patterns/path-registry.json)
   portify frontier        <init|next|status|dossier> --project <dir> [--json] [--exhausted]
-  portify frontier        log --project <dir> --blocker B-001 --level L0|L1|L2 --hypothesis "..." --flips <assumption> --predicted "..." --oracle <check> [--new-fact "..."] [--minutes N] [--steps N]
+  portify frontier        log --project <dir> --blocker B-001 --level L0|L1|L2|L3|L4|L5 --hypothesis "..." --flips <assumption> --predicted "..." --oracle <check> [--new-fact "..."] [--tools a,b] [--minutes N] [--steps N]   (L3+ needs passed sandbox gate evidence)
+  portify frontier        tool <register|list> --project <dir> [--name <tool>] [--file <path>]
   portify frontier        log --project <dir> --resolve <seq> --result confirmed|refuted|inconclusive --observed "..." [--lesson "..."]
-  portify oracle          <add|lock|run|list> --project <dir> --id O-<name> [--kind command|file-contains|receipt-check] [--argv '["node","check.mjs"]'] [--file <path>] [--pattern <regex>] [--receipt <path>] [--check-id <id>] [--files a,b]
-  portify sandbox         <policy|audit> --project <dir> [--json]
+  portify oracle          <add|lock|run|list> --project <dir> --id O-<name> [--kind command|file-contains|receipt-check] [--argv '["node","check.mjs"]'] [--file <path>] [--pattern <regex>] [--receipt <path>] [--check-id <id>] [--files a,b] [--hidden]
+  portify claims          lint --project <dir> [--json]
+  portify sandbox         <policy|audit|doctor|escape-test> --project <dir> [--json]
+  portify sandbox         run --project <dir> --level L0|L1|L2 --argv '["node","experiment.mjs"]'   (L3+ locked until the sandbox gate passes)
+  portify verifier        <init|status|rotate> --project <dir> [--key-dir <dir-outside-workspace>]
+  portify verifier        run --project <dir> --id O-<name>   (signed oracle verdict)
+  portify verifier        <sign-receipt|verify-receipt> --project <dir> --receipt receipts/<gate>.json
 `);
 }
 
@@ -124,6 +130,12 @@ if (isMain) {
       break;
     case "sandbox":
       cmdSandbox(args);
+      break;
+    case "verifier":
+      cmdVerifier(args);
+      break;
+    case "claims":
+      cmdClaims(args);
       break;
     case "export-controls":
       cmdExportControls(args);

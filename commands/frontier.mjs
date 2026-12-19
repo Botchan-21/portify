@@ -4,6 +4,41 @@ import path from "node:path";
 import { writeReceipt } from "./_shared.mjs";
 import { validateBlockers } from "../lib/frontier.mjs";
 import { confirmationGate, loadOracles, getOracle } from "../lib/oracle.mjs";
+import { loadSandboxPolicy } from "../lib/sandbox.mjs";
+import { detectBackend } from "../lib/sandbox-backend.mjs";
+import { gateStatus } from "../lib/sandbox-escape.mjs";
+import crypto from "node:crypto";
+
+/**
+ * The governor trusts gate evidence, not a hand-set boolean: L3+ unlocks
+ * only when the escape-test evidence matches the current policy and backend.
+ */
+function withEffectiveGate(state, projectDir) {
+  const policy = loadSandboxPolicy(projectDir);
+  if (!policy || !state.budget) return state;
+  const gate = gateStatus({ projectDir, policy, backendInfo: detectBackend() });
+  return {
+    ...state,
+    budget: { ...state.budget, sandbox_gate_passed: gate.passed },
+    gate,
+  };
+}
+
+function toolsFile(projectDir) {
+  return path.join(frontierDir(projectDir), "tools.json");
+}
+
+function loadTools(projectDir) {
+  try {
+    return JSON.parse(fs.readFileSync(toolsFile(projectDir), "utf8"));
+  } catch {
+    return { schema_version: "1.0", tools: [] };
+  }
+}
+
+function sha256File(file) {
+  return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+}
 import {
   defaultBudget,
   frontierDir,
@@ -35,7 +70,7 @@ function requireState(projectDir) {
     console.error(`Frontier ledger integrity failure:\n  - ${chainErrors.join("\n  - ")}`);
     process.exit(1);
   }
-  return state;
+  return withEffectiveGate(state, projectDir);
 }
 
 export function cmdFrontier(args) {
@@ -136,7 +171,24 @@ export function cmdFrontier(args) {
       console.log(`Resolved seq ${args.resolve} as ${result.entry.result} (ledger seq ${result.entry.seq}).`);
       return;
     }
+    const toolNames = args.tools ? String(args.tools).split(",").map((s) => s.trim()).filter(Boolean) : [];
+    const registry = loadTools(projectDir);
+    const toolRecords = [];
+    for (const name of toolNames) {
+      const tool = registry.tools.find((t) => t.name === name);
+      if (!tool) {
+        console.error(`Frontier governor rejected the experiment:\n  - tool ${name} is not registered; register forged tools with \`portify frontier tool register\` before use`);
+        process.exit(1);
+      }
+      const full = path.join(projectDir, tool.file);
+      if (!fs.existsSync(full) || sha256File(full) !== tool.sha256) {
+        console.error(`Frontier governor rejected the experiment:\n  - tool ${name} changed since registration; conclusions depending on it are invalid until it is re-registered and re-validated`);
+        process.exit(1);
+      }
+      toolRecords.push({ name: tool.name, sha256: tool.sha256 });
+    }
     const result = appendExperiment(projectDir, state, {
+      tools: toolRecords,
       blocker: args.blocker,
       hypothesis: args.hypothesis,
       flips: args.flips,
@@ -225,6 +277,51 @@ export function cmdFrontier(args) {
     return;
   }
 
-  console.error(`Unknown frontier subcommand '${sub}'. Valid subcommands: init, next, log, status, dossier`);
+  if (sub === "tool") {
+    const action = args._[2] || "list";
+    const registry = loadTools(projectDir);
+    if (action === "register") {
+      if (!args.name || !args.file) {
+        console.error("frontier tool register requires --name <name> --file <path-inside-project>");
+        process.exit(2);
+      }
+      const full = path.join(projectDir, args.file);
+      if (!fs.existsSync(full)) {
+        console.error(`Tool file not found: ${args.file}`);
+        process.exit(1);
+      }
+      const record = {
+        name: args.name,
+        file: args.file,
+        sha256: sha256File(full),
+        registered_at: new Date().toISOString(),
+        blocker: args.blocker || null,
+      };
+      registry.tools = [...registry.tools.filter((t) => t.name !== record.name), record];
+      fs.mkdirSync(frontierDir(projectDir), { recursive: true });
+      fs.writeFileSync(toolsFile(projectDir), JSON.stringify(registry, null, 2) + "\n", "utf8");
+      console.log(`Forged tool ${record.name} registered (sha256 ${record.sha256.slice(0, 16)}...). Experiments using it must pass --tools ${record.name}.`);
+      return;
+    }
+    if (action === "list") {
+      if (args.json) {
+        console.log(JSON.stringify(registry, null, 2));
+        return;
+      }
+      console.log(`\n=== portify frontier tools ===`);
+      if (registry.tools.length === 0) console.log("  (no forged tools registered)");
+      for (const tool of registry.tools) {
+        const full = path.join(projectDir, tool.file);
+        const current = fs.existsSync(full) && sha256File(full) === tool.sha256;
+        console.log(`  ${tool.name.padEnd(24)} ${tool.file} sha256=${tool.sha256.slice(0, 16)}... ${current ? "current" : "CHANGED"}`);
+      }
+      console.log("");
+      return;
+    }
+    console.error(`Unknown frontier tool action '${action}'. Valid actions: register, list`);
+    process.exit(2);
+  }
+
+  console.error(`Unknown frontier subcommand '${sub}'. Valid subcommands: init, next, log, status, dossier, tool`);
   process.exit(2);
 }

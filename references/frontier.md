@@ -63,7 +63,32 @@ portify oracle list --project <dir>
 - Locking hashes the oracle definition plus every file it depends on. Changing one byte afterwards fails integrity verification, and a locked oracle id can never be redefined through the CLI.
 - Verdicts append to `frontier/oracle-verdicts.jsonl` under the lock hash they were produced with.
 - `frontier log --resolve <seq> --result confirmed` is rejected unless a passing verdict from the experiment's locked oracle exists after the experiment was planned. Refuted and inconclusive resolutions do not need a verdict.
-- Honest boundary: hash-locking is tamper-evidence on one machine, not a signature against an agent with write access to the whole workspace. Verifier separation and signed receipts are a later phase.
+- Honest boundary: hash-locking is tamper-evidence on one machine, not a signature against an agent with write access to the whole workspace. Signed verdicts below close that gap for the verdict itself.
+
+### Separate verifier and signed verdicts (3.2.0 phase 4)
+
+```bash
+portify verifier init --project <dir> [--key-dir <dir-outside-workspace>]
+portify verifier run --project <dir> --id O-visual-quad
+portify verifier rotate --project <dir>
+portify verifier sign-receipt --project <dir> --receipt receipts/gate-verify.json
+portify verifier verify-receipt --project <dir> --receipt receipts/gate-verify.json
+```
+
+- The Ed25519 private key lives outside the port workspace (default `~/.portify/verifier/<project>/`, mode 0600); init refuses a key directory inside the workspace. The project stores only the public key and fingerprint in `frontier/verifier.json`.
+- `verifier run` executes the locked oracle and appends a verdict signed over its canonical payload. Once a verifier exists, `confirmed` requires a passing verdict with a valid signature — unsigned or tampered verdicts are rejected with the reason.
+- Rotation archives the old public key so old verdicts stay verifiable, and the rotation record is signed by the old key when available.
+- A signature proves the verdict came from the key holder, not that the oracle is correct. What it prevents is the agent inventing a verdict.
+
+### Hidden checkpoints and claims lint (3.2.0 phase 5)
+
+```bash
+portify oracle add --project <dir> --id O-checkpoint-3 --kind file-contains --file output.txt --pattern "<secret>" --files ref.bin --hidden
+portify claims lint --project <dir> [--json]
+```
+
+- A `--hidden` oracle's definition and backing files are copied into the verifier's directory outside the workspace; the project registry records only the id and where the definition is held. The agent being judged cannot read the checkpoint it will be judged by, and verdict details do not leak the pattern. Hidden checkpoints require an initialized verifier and run through `verifier run` for signed verdicts.
+- `claims lint` scans the project's Markdown documents (root and `frontier/`) for strong claims — playable, 100% complete, all tests pass, no known issues, release-ready — and checks them against receipts. Playable/complete claims need `gate-verify` PASSED; release claims additionally need `human_signoff`. Unsupported claims are findings with file and line; negated or goal phrasing ("not playable yet", "until it is playable") is not flagged.
 
 ## Sandbox policy and audit
 
@@ -74,10 +99,50 @@ portify sandbox audit  --project <dir>
 
 The policy is versioned with the project: egress and DNS denied (including package-proxy paths), oracle directory mounted `none` for experiments, resource limits, `kill_and_log` on violation, and separate research/experiment phases. The audit scans the workspace for secret material and checks the policy shape.
 
-The audit does **not** claim isolation exists. `sandbox_gate_passed` stays false until a real backend (microVM, user-namespace + seccomp, or WSL2) proves egress denial and workspace confinement with escape tests. Until then L3+ remains locked.
+The audit does **not** claim isolation exists. `sandbox_gate_passed` stays false until a real backend proves egress denial and workspace confinement with escape tests. Until then L3+ remains locked.
 
-## Release state (v3.1.0)
+### Backends (3.2.0 phase 1)
+
+```bash
+portify sandbox doctor --project <dir> [--json]
+portify sandbox run --project <dir> --level L2 --argv '["node","experiment.mjs"]'
+```
+
+- Windows: a dedicated WSL2 distro (default name `portify`, override `PORTIFY_WSL_DISTRO`). Reusing a daily-driver distro is refused by detection guidance: experiments must not share filesystem, credentials, or network with daily work.
+- Linux: `unshare --net --map-root-user` (user + network namespace).
+- macOS: no backend in 3.2.0; the gate is unavailable and L3+ stays locked, stated plainly instead of simulated.
+- Inside the backend the experiment runs under a fresh network namespace (egress and DNS dead by construction), ulimit resource caps from the policy, and a secret-scrubbed environment.
+- Backend `none` refuses to run. There is no silent fallback to the host, and a backend that fails to start is a refusal, not a downgrade.
+- Phase 1 proves command construction and refusal paths. Whether this machine's backend actually denies escapes is proven by the escape test below; the gate stays unpassed until then.
+
+### Escape test and gate evidence (3.2.0 phase 2)
+
+```bash
+portify sandbox escape-test --project <dir> [--json]
+```
+
+The battery runs inside the sandbox: egress to a public IP, DNS lookup, reading the oracle sentinel, reading and writing outside the workspace, reading a secret environment variable, and reaching a package registry. Every attempt must print CONTAINED; one ESCAPED — or one attempt that cannot run at all — fails the gate with the reason recorded.
+
+Evidence lands in `frontier/sandbox-gate.json` with the backend and the policy hash it was proven under. Changing the policy or the backend expires the gate until the test runs again. The policy's `sandbox_gate_passed` flag mirrors the evidence and is never set by hand. On Linux, `bwrap` (bubblewrap) is preferred when present because it provides real bind-mount confinement and masks the oracle directory; plain `unshare` network-namespace isolation does not confine the filesystem, and the escape test will say so.
+
+### Unlocking L3+ (3.2.0 phase 3)
+
+The governor, `frontier next`, and `sandbox run` all read the gate from evidence, not from a boolean: L3 (forge tool), L4 (reframe), and L5 (parallel branches) unlock only while escape-test evidence matches the current policy and backend on this machine. Expired evidence re-locks them automatically.
+
+Forged tools are registered before use:
+
+```bash
+portify frontier tool register --project <dir> --name lifter --file frontier/tools/lifter.mjs
+portify frontier tool list --project <dir>
+portify frontier log --project <dir> --blocker B-001 --level L3 --tools lifter ...
+```
+
+Registration records the tool's SHA-256. An experiment naming an unregistered tool, or a tool whose file changed since registration, is rejected: conclusions depending on a changed tool are invalid until it is re-registered and re-validated.
+
+## Release state (v3.2.0)
 
 Shipped in 3.1.0: path registry, doctor v2, frontier ledger/governor/dossier, oracle hash-locking, sandbox policy/audit, and full playbooks for `compat-layer` and `oracle-guided-reimpl`.
 
-Deliberately not in 3.1.0: the sandbox isolation backend and signed receipts with verifier separation (3.2.0), and cross-port memory promotion plus Frontier Bench (3.3.0). Until the sandbox gate passes, frontier work stays at L0–L2: assumption audits, isolation reproducers, and instrumentation, all recorded in the ledger.
+Shipped in 3.2.0: sandbox isolation backends (WSL2 dedicated distro, Linux bubblewrap/userns, macOS gate unavailable) with refusal instead of host fallback, the escape-test gate with per-machine evidence and policy-hash expiry, L3+ unlocking only under valid evidence, the forged-tool hash registry, the separate Ed25519 verifier with signed verdicts/receipts and key rotation, hidden checkpoint oracles, and claims lint. Backend playbook: `references/sandbox-backends.md`.
+
+Deliberately not in 3.2.0: cross-port memory promotion, the three-tier memory, and Frontier Bench (3.3.0). On machines where the gate has not passed, frontier work stays at L0–L2.

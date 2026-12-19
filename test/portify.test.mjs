@@ -12,6 +12,7 @@ import { encodePng, decodePng, blockGridParity } from "../lib/visual.mjs";
 import { verifyLocalization, sha256Text, createLocalizationScaffold, measureEncodedBytes, extractTokens } from "../lib/localization.mjs";
 import { inspectElfFile } from "../lib/archive-elf.mjs";
 import { parsePortifyTraceLog } from "../lib/adb.mjs";
+import { policyHash } from "../lib/sandbox-escape.mjs";
 import { analyzePivot } from "../lib/pivot.mjs";
 import { auditOfflineHtml } from "../scripts/replay-corpus.mjs";
 
@@ -1393,6 +1394,194 @@ test("v3.1.0 phase 4: oracle lock/run, confirmed gate, and sandbox audit", () =>
     fs.writeFileSync(path.join(proj, "leak.txt"), "token ghp_1234567890abcdefghij1234\n", "utf8");
     const dirty = runCli(["sandbox", "audit", "--project", proj]);
     assert.equal(dirty.status, 1);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v3.2.0 phase 1: sandbox doctor reports backend honestly and run refuses above the gate", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-sandbox-backend-"));
+  try {
+    const proj = path.join(root, "ports", "sandboxgame");
+    assert.equal(runCli(["init", "--dir", proj, "--id", "sandboxgame", "--from", "windows-x64", "--to", "android-arm64", "--path", "engine-rebuild", "--mode", "decoupled-shell"]).status, 0);
+    assert.equal(runCli(["sandbox", "policy", "--project", proj]).status, 0);
+    const doctor = runCli(["sandbox", "doctor", "--project", proj, "--json"]);
+    const report = JSON.parse(doctor.stdout);
+    assert.equal(report.policy_present, true);
+    assert.equal(report.sandbox_gate_passed, false);
+    assert.ok(["wsl2", "linux-bwrap", "linux-userns", "none"].includes(report.backend));
+    // L3 is refused on every platform until the escape-test gate passes.
+    const l3 = runCli(["sandbox", "run", "--project", proj, "--level", "L3", "--argv", '["node","-e","process.exit(0)"]']);
+    assert.equal(l3.status, 1);
+    assert.match(l3.stderr, /locked|no isolation backend/);
+    // Missing argv is a usage error, never a host run.
+    const noArgv = runCli(["sandbox", "run", "--project", proj, "--level", "L2"]);
+    assert.equal(noArgv.status, 2);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v3.2.0 phase 2: escape-test writes gate evidence and doctor reflects it", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-escape-"));
+  try {
+    const proj = path.join(root, "ports", "escapegame");
+    assert.equal(runCli(["init", "--dir", proj, "--id", "escapegame", "--from", "windows-x64", "--to", "android-arm64", "--path", "engine-rebuild", "--mode", "decoupled-shell"]).status, 0);
+    assert.equal(runCli(["sandbox", "policy", "--project", proj]).status, 0);
+    const escape = runCli(["sandbox", "escape-test", "--project", proj, "--json"]);
+    if (escape.status === 1 && /no isolation backend/.test(escape.stderr)) {
+      // Honest refusal on machines without a backend (e.g. macOS CI).
+      const doctor = JSON.parse(runCli(["sandbox", "doctor", "--project", proj, "--json"]).stdout);
+      assert.equal(doctor.sandbox_gate_passed, false);
+      return;
+    }
+    const evidence = JSON.parse(escape.stdout);
+    assert.ok(Array.isArray(evidence.attempts) && evidence.attempts.length >= 7);
+    assert.equal(evidence.passed, escape.status === 0);
+    assert.equal(fs.existsSync(path.join(proj, "frontier", "sandbox-gate.json")), true);
+    const doctor = JSON.parse(runCli(["sandbox", "doctor", "--project", proj, "--json"]).stdout);
+    assert.equal(doctor.sandbox_gate_passed, evidence.passed);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v3.2.0 phase 3: L3 unlocks only with valid gate evidence; forged tools are hash-registered", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-l3-unlock-"));
+  try {
+    const proj = path.join(root, "ports", "l3game");
+    assert.equal(runCli(["init", "--dir", proj, "--id", "l3game", "--from", "windows-x64", "--to", "android-arm64", "--path", "engine-rebuild", "--mode", "decoupled-shell"]).status, 0);
+    const profilePath = path.join(proj, "port-profile.json");
+    const profile = JSON.parse(fs.readFileSync(profilePath, "utf8"));
+    profile.game.code_origin = "binary_only";
+    fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2) + "\n", "utf8");
+    runCli(["doctor", "--project", proj]);
+    assert.equal(runCli(["frontier", "init", "--project", proj]).status, 0);
+    assert.equal(runCli(["sandbox", "policy", "--project", proj]).status, 0);
+
+    const logL3 = () => runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L3", "--hypothesis", "forge lifter", "--flips", "A-01", "--predicted", "tool builds", "--oracle", "O-1"]);
+    // No evidence: locked.
+    assert.equal(logL3().status, 1);
+
+    const doctor = JSON.parse(runCli(["sandbox", "doctor", "--project", proj, "--json"]).stdout);
+    if (doctor.backend === "none") return; // gate cannot pass here; refusal above is the assertion
+    const policy = JSON.parse(fs.readFileSync(path.join(proj, "frontier", "sandbox-policy.json"), "utf8"));
+    fs.writeFileSync(
+      path.join(proj, "frontier", "sandbox-gate.json"),
+      JSON.stringify({
+        schema_version: "1.0",
+        backend: doctor.backend,
+        distro: doctor.distro,
+        policy_hash: policyHash(policy),
+        timestamp: new Date().toISOString(),
+        attempts: [{ id: "egress-ip", escaped: false, detail: "contained" }],
+        passed: true,
+      }, null, 2) + "\n",
+      "utf8"
+    );
+    // Valid evidence: unlocked.
+    const unlocked = logL3();
+    assert.equal(unlocked.status, 0, unlocked.stderr);
+
+    // Forged tool registry: unregistered and changed tools are rejected.
+    fs.mkdirSync(path.join(proj, "frontier", "tools"), { recursive: true });
+    fs.writeFileSync(path.join(proj, "frontier", "tools", "lifter.mjs"), "console.log('lift');\n", "utf8");
+    const unregistered = runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L3", "--hypothesis", "use lifter", "--flips", "A-02", "--predicted", "lifts", "--oracle", "O-1", "--tools", "lifter"]);
+    assert.equal(unregistered.status, 1);
+    assert.equal(runCli(["frontier", "tool", "register", "--project", proj, "--name", "lifter", "--file", "frontier/tools/lifter.mjs"]).status, 0);
+    const registered = runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L3", "--hypothesis", "use lifter", "--flips", "A-02", "--predicted", "lifts", "--oracle", "O-1", "--tools", "lifter"]);
+    assert.equal(registered.status, 0, registered.stderr);
+    fs.writeFileSync(path.join(proj, "frontier", "tools", "lifter.mjs"), "console.log('changed');\n", "utf8");
+    const changed = runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L3", "--hypothesis", "use lifter again", "--flips", "A-03", "--predicted", "lifts", "--oracle", "O-1", "--tools", "lifter"]);
+    assert.equal(changed.status, 1);
+    assert.match(changed.stderr, /changed since registration/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v3.2.0 phase 4: verifier-signed verdicts gate confirmation; receipt signing", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-verifier-cli-"));
+  try {
+    const proj = path.join(root, "ports", "verifiergame");
+    assert.equal(runCli(["init", "--dir", proj, "--id", "verifiergame", "--from", "windows-x64", "--to", "android-arm64", "--path", "engine-rebuild", "--mode", "decoupled-shell"]).status, 0);
+    const profilePath = path.join(proj, "port-profile.json");
+    const profile = JSON.parse(fs.readFileSync(profilePath, "utf8"));
+    profile.game.code_origin = "binary_only";
+    fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2) + "\n", "utf8");
+    runCli(["doctor", "--project", proj]);
+    assert.equal(runCli(["frontier", "init", "--project", proj]).status, 0);
+
+    // Key inside the workspace is refused.
+    const inside = runCli(["verifier", "init", "--project", proj, "--key-dir", path.join(proj, "keys")]);
+    assert.equal(inside.status, 1);
+    const keyDir = path.join(root, "verifier-keys");
+    assert.equal(runCli(["verifier", "init", "--project", proj, "--key-dir", keyDir]).status, 0);
+
+    fs.writeFileSync(path.join(proj, "ref.txt"), "PASS\n", "utf8");
+    assert.equal(runCli(["oracle", "add", "--project", proj, "--id", "O-ref", "--kind", "file-contains", "--file", "ref.txt", "--pattern", "PASS", "--files", "ref.txt"]).status, 0);
+    assert.equal(runCli(["oracle", "lock", "--project", proj, "--id", "O-ref"]).status, 0);
+    assert.equal(runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L1", "--hypothesis", "ref matches", "--flips", "A-01", "--predicted", "PASS", "--oracle", "O-ref"]).status, 0);
+
+    // Unsigned verdict no longer confirms once a verifier exists.
+    assert.equal(runCli(["oracle", "run", "--project", proj, "--id", "O-ref"]).status, 0);
+    const unsigned = runCli(["frontier", "log", "--project", proj, "--resolve", "1", "--result", "confirmed", "--observed", "PASS"]);
+    assert.equal(unsigned.status, 1);
+    assert.match(unsigned.stderr, /signature/);
+
+    // Signed verdict confirms.
+    assert.equal(runCli(["verifier", "run", "--project", proj, "--id", "O-ref"]).status, 0);
+    const confirmed = runCli(["frontier", "log", "--project", proj, "--resolve", "1", "--result", "confirmed", "--observed", "PASS by signed O-ref"]);
+    assert.equal(confirmed.status, 0, confirmed.stderr);
+
+    // Receipt signing and tamper detection.
+    assert.equal(runCli(["verifier", "sign-receipt", "--project", proj, "--receipt", "receipts/gate-doctor.json"]).status, 0);
+    assert.equal(runCli(["verifier", "verify-receipt", "--project", proj, "--receipt", "receipts/gate-doctor.json"]).status, 0);
+    const receiptPath = path.join(proj, "receipts", "gate-doctor.json");
+    const receipt = JSON.parse(fs.readFileSync(receiptPath, "utf8"));
+    receipt.result = "PASSED";
+    fs.writeFileSync(receiptPath, JSON.stringify(receipt, null, 2) + "\n", "utf8");
+    assert.equal(runCli(["verifier", "verify-receipt", "--project", proj, "--receipt", "receipts/gate-doctor.json"]).status, 1);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v3.2.0 phase 5: hidden checkpoint definition stays outside workspace; claims lint", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-hidden-"));
+  try {
+    const proj = path.join(root, "ports", "hiddengame");
+    assert.equal(runCli(["init", "--dir", proj, "--id", "hiddengame", "--from", "windows-x64", "--to", "android-arm64", "--path", "engine-rebuild", "--mode", "decoupled-shell"]).status, 0);
+    const profilePath = path.join(proj, "port-profile.json");
+    const profile = JSON.parse(fs.readFileSync(profilePath, "utf8"));
+    profile.game.code_origin = "binary_only";
+    fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2) + "\n", "utf8");
+    runCli(["doctor", "--project", proj]);
+    assert.equal(runCli(["frontier", "init", "--project", proj]).status, 0);
+
+    // Hidden without verifier is refused.
+    fs.writeFileSync(path.join(proj, "output.txt"), "SECRET-CHECKPOINT-OK\n", "utf8");
+    const refused = runCli(["oracle", "add", "--project", proj, "--id", "O-hidden", "--kind", "file-contains", "--file", "output.txt", "--pattern", "SECRET-CHECKPOINT-OK", "--hidden"]);
+    assert.equal(refused.status, 1);
+
+    const keyDir = path.join(root, "verifier-keys");
+    assert.equal(runCli(["verifier", "init", "--project", proj, "--key-dir", keyDir]).status, 0);
+    assert.equal(runCli(["oracle", "add", "--project", proj, "--id", "O-hidden", "--kind", "file-contains", "--file", "output.txt", "--pattern", "SECRET-CHECKPOINT-OK", "--hidden"]).status, 0);
+    const registryText = fs.readFileSync(path.join(proj, "frontier", "oracles.json"), "utf8");
+    assert.equal(registryText.includes("SECRET-CHECKPOINT-OK"), false);
+    assert.equal(runCli(["oracle", "lock", "--project", proj, "--id", "O-hidden"]).status, 0);
+    const run = runCli(["verifier", "run", "--project", proj, "--id", "O-hidden"]);
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stdout.includes("SECRET"), false);
+
+    // Claims lint: unsupported claim flagged, then supported after receipt.
+    fs.writeFileSync(path.join(proj, "NOTES.md"), "The port is fully playable now.\n", "utf8");
+    const lint = runCli(["claims", "lint", "--project", proj, "--json"]);
+    assert.equal(lint.status, 1);
+    assert.equal(JSON.parse(lint.stdout).findings.length, 1);
+    fs.mkdirSync(path.join(proj, "receipts"), { recursive: true });
+    fs.writeFileSync(path.join(proj, "receipts", "gate-verify.json"), JSON.stringify({ gate: "verify", result: "PASSED", checks: [] }, null, 2) + "\n", "utf8");
+    assert.equal(runCli(["claims", "lint", "--project", proj]).status, 0);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
