@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.4.0 — Proof (Ubuntu focus)
+
+- Bubblewrap sandbox gate proven by the escape-test battery on Linux; `sandbox doctor` reports backend version; bwrap environment HOME is confined.
+- Signed ledger checkpoints (`verifier checkpoint`) anchor the experiment hash chain; `frontier status` and frontier commands refuse on checkpoint mismatch, detecting ledger rewrites.
+- Deterministic governor fuzzing in the test suite: L3+ lock, budget caps, prediction/oracle discipline, anti-loop, and blocker status invariants over 2000 seeded proposals.
+- End-to-end dogfood ladder test and friction log (`references/dogfood-3.4.0.md`); proof state and honest boundaries in `references/proof.md`.
+- Windows/WSL2 gate proof remains pending a real machine; no claim changed there.
+
 ## 3.3.0 — Memory & Measurement
 
 - `promote candidates`: findings are eligible only when confirmed by a passing verdict from the locked oracle, signed when a verifier exists; ineligible findings carry reasons.

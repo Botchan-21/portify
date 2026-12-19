@@ -9,6 +9,7 @@ import { detectBackend } from "../lib/sandbox-backend.mjs";
 import { gateStatus } from "../lib/sandbox-escape.mjs";
 import { searchMemory } from "../lib/memory.mjs";
 import { calibrateBudget } from "../lib/calibrate.mjs";
+import { verifyLedgerCheckpoint } from "../lib/verifier.mjs";
 import crypto from "node:crypto";
 
 /**
@@ -72,6 +73,12 @@ function requireState(projectDir) {
     console.error(`Frontier ledger integrity failure:\n  - ${chainErrors.join("\n  - ")}`);
     process.exit(1);
   }
+  const checkpoint = verifyLedgerCheckpoint(projectDir, state.entries);
+  if (!checkpoint.ok) {
+    console.error(`Frontier ledger checkpoint failure:\n  - ${checkpoint.reason}`);
+    process.exit(1);
+  }
+  state.checkpoint = checkpoint;
   return withEffectiveGate(state, projectDir);
 }
 
@@ -251,6 +258,7 @@ export function cmdFrontier(args) {
       refuted: state.entries.filter((e) => e.result === "refuted").length,
       inconclusive: state.entries.filter((e) => e.result === "inconclusive").length,
       budget: report,
+      ledger_checkpoint: state.checkpoint || null,
       next: nextStep(state),
     };
     if (args.json) {

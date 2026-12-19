@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * portify CLI (v3.3.0)
+ * portify CLI (v3.4.0)
  * Deterministic, schema-validated gated game porting pipeline:
  *   init | doctor | runtime | validate | verify | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | re | report | paths | frontier | oracle | sandbox | verifier
  *
@@ -85,6 +85,7 @@ Usage:
   portify verifier        <init|status|rotate> --project <dir> [--key-dir <dir-outside-workspace>]
   portify verifier        run --project <dir> --id O-<name>   (signed oracle verdict)
   portify verifier        <sign-receipt|verify-receipt> --project <dir> --receipt receipts/<gate>.json
+  portify verifier        checkpoint --project <dir>
 `);
 }
 

@@ -25,7 +25,9 @@ import {
   signVerdict,
   signReceipt,
   verifyReceipt,
+  signLedgerCheckpoint,
 } from "../lib/verifier.mjs";
+import { loadFrontierState } from "../lib/frontier-ledger.mjs";
 import { lintClaims } from "../lib/claims.mjs";
 import { promotionCandidates, applyPromotion } from "../lib/promote.mjs";
 import { addMemoryEntry, loadMemoryEntries, searchMemory, retractMemoryEntry, memoryDir } from "../lib/memory.mjs";
@@ -174,6 +176,7 @@ export function cmdSandbox(args) {
     const policy = loadSandboxPolicy(projectDir);
     const report = {
       backend: info.backend,
+      backend_version: info.version || null,
       distro: info.distro || null,
       capabilities: info.capabilities || null,
       reason: info.reason || null,
@@ -343,7 +346,15 @@ export function cmdVerifier(args) {
     return;
   }
 
-  console.error(`Unknown verifier subcommand '${sub}'. Valid subcommands: init, status, run, rotate, sign-receipt, verify-receipt`);
+  if (sub === "checkpoint") {
+    const state = loadFrontierState(projectDir);
+    const result = signLedgerCheckpoint(projectDir, state.entries || []);
+    if (!result.ok) fail(result.errors);
+    console.log(`Ledger checkpoint signed at seq ${result.checkpoint.seq} (hash ${String(result.checkpoint.last_hash).slice(0, 16)}...).`);
+    return;
+  }
+
+  console.error(`Unknown verifier subcommand '${sub}'. Valid subcommands: init, status, run, rotate, sign-receipt, verify-receipt, checkpoint`);
   process.exit(2);
 }
 

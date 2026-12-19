@@ -1737,3 +1737,115 @@ test("v3.3.0 phase 5: calibrate refuses small ledgers and suggests from data", (
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("v3.4.0 phase 2: dogfood ladder from doctor to promoted memory", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-dogfood-"));
+  const env = { ...process.env, PORTIFY_MEMORY_DIR: path.join(root, "memory") };
+  const run = (argv) => spawnSync(process.execPath, [CLI, ...argv], { encoding: "utf8", env });
+  try {
+    const proj = path.join(root, "ports", "dogfoodgame");
+    assert.equal(runCli(["init", "--dir", proj, "--id", "dogfoodgame", "--from", "windows-x64", "--to", "android-arm64", "--path", "engine-rebuild", "--mode", "decoupled-shell"]).status, 0);
+    const profilePath = path.join(proj, "port-profile.json");
+    const profile = JSON.parse(fs.readFileSync(profilePath, "utf8"));
+    profile.game.code_origin = "binary_only";
+    fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2) + "\n", "utf8");
+    runCli(["doctor", "--project", proj]);
+    assert.equal(runCli(["frontier", "init", "--project", proj]).status, 0);
+    assert.equal(run(["verifier", "init", "--project", proj, "--key-dir", path.join(root, "keys")]).status, 0);
+    fs.writeFileSync(path.join(proj, "ref.txt"), "PASS\n", "utf8");
+    assert.equal(runCli(["oracle", "add", "--project", proj, "--id", "O-ref", "--kind", "file-contains", "--file", "ref.txt", "--pattern", "PASS", "--files", "ref.txt"]).status, 0);
+    assert.equal(runCli(["oracle", "lock", "--project", proj, "--id", "O-ref"]).status, 0);
+    assert.equal(runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L1", "--hypothesis", "ref matches", "--flips", "A-01", "--predicted", "PASS", "--oracle", "O-ref"]).status, 0);
+    assert.equal(run(["verifier", "run", "--project", proj, "--id", "O-ref"]).status, 0);
+    assert.equal(runCli(["frontier", "log", "--project", proj, "--resolve", "1", "--result", "confirmed", "--observed", "PASS signed"]).status, 0);
+    assert.equal(run(["verifier", "checkpoint", "--project", proj]).status, 0);
+    const status = JSON.parse(run(["frontier", "status", "--project", proj, "--json"]).stdout);
+    assert.equal(status.ledger_checkpoint.ok, true);
+    assert.equal(status.ledger_checkpoint.anchored, true);
+
+    assert.equal(runCli(["sandbox", "policy", "--project", proj]).status, 0);
+    const doctor = JSON.parse(runCli(["sandbox", "doctor", "--project", proj, "--json"]).stdout);
+    const escape = runCli(["sandbox", "escape-test", "--project", proj, "--json"]);
+    if (doctor.backend !== "none" && escape.status === 0) {
+      // Gate proven on this machine: L3 sandbox run must work.
+      const l3 = runCli(["sandbox", "run", "--project", proj, "--level", "L3", "--argv", '["node","-e","console.log(42)"]']);
+      assert.equal(l3.status, 0, l3.stderr);
+    } else {
+      // Honest refusal path: L3 stays locked.
+      const l3 = runCli(["sandbox", "run", "--project", proj, "--level", "L3", "--argv", '["node","-e","console.log(42)"]']);
+      assert.equal(l3.status, 1);
+    }
+
+    const candidates = JSON.parse(run(["promote", "candidates", "--project", proj, "--json"]).stdout);
+    assert.equal(candidates.candidates.length, 1);
+    assert.equal(run(["promote", "apply", "--project", proj, "--experiment", "1", "--to", "memory", "--approved-by", "owner"]).status, 0);
+    const search = JSON.parse(run(["memory", "search", "--query", "ref matches", "--json"]).stdout);
+    assert.equal(search.length, 1);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v3.4.0 phase 3: signed ledger checkpoint detects rewrite", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-checkpoint-"));
+  try {
+    const proj = path.join(root, "ports", "checkpointgame");
+    assert.equal(runCli(["init", "--dir", proj, "--id", "checkpointgame", "--from", "windows-x64", "--to", "android-arm64", "--path", "engine-rebuild", "--mode", "decoupled-shell"]).status, 0);
+    const profilePath = path.join(proj, "port-profile.json");
+    const profile = JSON.parse(fs.readFileSync(profilePath, "utf8"));
+    profile.game.code_origin = "binary_only";
+    fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2) + "\n", "utf8");
+    runCli(["doctor", "--project", proj]);
+    assert.equal(runCli(["frontier", "init", "--project", proj]).status, 0);
+    assert.equal(runCli(["verifier", "init", "--project", proj, "--key-dir", path.join(root, "keys")]).status, 0);
+    assert.equal(runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L1", "--hypothesis", "h", "--flips", "A-01", "--predicted", "p", "--oracle", "O-x"]).status, 0);
+    assert.equal(runCli(["verifier", "checkpoint", "--project", proj]).status, 0);
+    assert.equal(runCli(["frontier", "status", "--project", proj, "--json"]).status, 0);
+    const ledgerPath = path.join(proj, "frontier", "experiments.jsonl");
+    const tampered = fs.readFileSync(ledgerPath, "utf8").replace('"hypothesis":"h"', '"hypothesis":"rewritten"');
+    fs.writeFileSync(ledgerPath, tampered, "utf8");
+    assert.equal(runCli(["frontier", "status", "--project", proj, "--json"]).status, 1);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v3.4.0 phase 4: governor invariants hold under deterministic fuzzing", async () => {
+  const { governExperiment, defaultBudget } = await import("../lib/frontier-ledger.mjs");
+  let seed = 0x3400;
+  const rand = () => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed / 2147483648;
+  };
+  const pick = (arr) => arr[Math.floor(rand() * arr.length)];
+  const blockers = [{ id: "B-001", status: "FRONTIER" }, { id: "B-002", status: "BLOCKED_PROVEN", proof: { type: "legal" } }];
+  for (let i = 0; i < 2000; i++) {
+    const gatePassed = rand() < 0.5;
+    const budget = { ...defaultBudget(), sandbox_gate_passed: gatePassed };
+    const entries = [];
+    const resolvedCount = Math.floor(rand() * 6);
+    for (let s = 0; s < resolvedCount; s++) {
+      entries.push({ seq: s * 2 + 1, blocker: "B-001", hypothesis: `h${s % 2}`, flips: `A-0${s % 2}`, level: "L1", oracle: "O-x", result: "planned" });
+      entries.push({ seq: s * 2 + 2, blocker: "B-001", hypothesis: `h${s % 2}`, flips: `A-0${s % 2}`, level: "L1", oracle: "O-x", result: pick(["confirmed", "refuted", "inconclusive"]), resolves: s * 2 + 1 });
+    }
+    const proposal = {
+      blocker: pick(["B-001", "B-002", "B-999"]),
+      level: pick(["L0", "L1", "L2", "L3", "L4", "L5", "L9"]),
+      hypothesis: rand() < 0.85 ? pick(["h0", "h1", "new idea"]) : null,
+      flips: rand() < 0.85 ? pick(["A-00", "A-01", "A-99"]) : null,
+      predicted_outcome: rand() < 0.85 ? "oracle passes" : null,
+      oracle: rand() < 0.85 ? "O-x" : null,
+      new_fact: rand() < 0.3 ? "observed something" : null,
+      branch: rand() < 0.2 ? `branch-${Math.floor(rand() * 6)}` : null,
+      cost: { minutes: Math.floor(rand() * 300), steps: Math.floor(rand() * 200) },
+    };
+    const verdict = governExperiment({ blockers, budget, entries }, proposal);
+    if (verdict.ok) {
+      assert.ok(gatePassed || ["L0", "L1", "L2"].includes(proposal.level), `L3+ accepted without gate at iter ${i}`);
+      assert.ok(proposal.hypothesis && proposal.flips && proposal.predicted_outcome && proposal.oracle, `incomplete proposal accepted at iter ${i}`);
+      assert.equal(proposal.blocker, "B-001", `non-frontier blocker accepted at iter ${i}`);
+      const limit = budget.levels[proposal.level];
+      if (limit?.minutes != null) assert.ok(proposal.cost.minutes <= limit.minutes, `budget exceeded at iter ${i}`);
+    }
+  }
+});
