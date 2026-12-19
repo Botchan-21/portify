@@ -1408,7 +1408,7 @@ test("v3.2.0 phase 1: sandbox doctor reports backend honestly and run refuses ab
     const report = JSON.parse(doctor.stdout);
     assert.equal(report.policy_present, true);
     assert.equal(report.sandbox_gate_passed, false);
-    assert.ok(["wsl2", "linux-userns", "none"].includes(report.backend));
+    assert.ok(["wsl2", "linux-bwrap", "linux-userns", "none"].includes(report.backend));
     // L3 is refused on every platform until the escape-test gate passes.
     const l3 = runCli(["sandbox", "run", "--project", proj, "--level", "L3", "--argv", '["node","-e","process.exit(0)"]']);
     assert.equal(l3.status, 1);
