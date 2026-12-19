@@ -29,6 +29,7 @@ import {
 import { lintClaims } from "../lib/claims.mjs";
 import { promotionCandidates, applyPromotion } from "../lib/promote.mjs";
 import { addMemoryEntry, loadMemoryEntries, searchMemory, retractMemoryEntry, memoryDir } from "../lib/memory.mjs";
+import { runBench } from "../lib/bench.mjs";
 
 function fail(errors) {
   console.error(`Oracle error:\n  - ${errors.join("\n  - ")}`);
@@ -468,4 +469,23 @@ export function cmdMemory(args) {
   }
   console.error(`Unknown memory subcommand '${sub}'. Valid subcommands: add, list, search, retract`);
   process.exit(2);
+}
+
+export function cmdBench(args) {
+  const sub = args._[1] || "run";
+  if (sub !== "run") {
+    console.error(`Unknown bench subcommand '${sub}'. Valid subcommands: run`);
+    process.exit(2);
+  }
+  const report = runBench();
+  if (args.json) {
+    console.log(JSON.stringify(report, null, 2));
+  } else {
+    console.log(`\n=== portify Frontier Bench: ${report.score}/${report.total} (${report.percent}%) ===`);
+    for (const result of report.results) {
+      console.log(`  ${result.passed ? "[PASS]" : "[FAIL]"} ${result.id} — ${result.description}${result.error ? ` (${result.error})` : ""}`);
+    }
+    console.log("");
+  }
+  process.exitCode = report.score === report.total ? 0 : 1;
 }

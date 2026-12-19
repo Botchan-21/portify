@@ -36,7 +36,7 @@ import { cmdExportControls } from "../commands/export-controls.mjs";
 import { cmdRecipe } from "../commands/recipe.mjs";
 import { cmdPaths } from "../commands/paths.mjs";
 import { cmdFrontier } from "../commands/frontier.mjs";
-import { cmdOracle, cmdSandbox, cmdVerifier, cmdClaims, cmdPromote, cmdMemory } from "../commands/oracle.mjs";
+import { cmdOracle, cmdSandbox, cmdVerifier, cmdClaims, cmdPromote, cmdMemory, cmdBench } from "../commands/oracle.mjs";
 
 export { overall, parseArgs } from "../commands/_shared.mjs";
 export { inspectExitInfo } from "../lib/adb.mjs";
@@ -78,6 +78,7 @@ Usage:
   portify memory          <list|search> [--query "..."] [--path-family <family>] [--json]
   portify memory          add --path-family <family> --flips <assumption> --resolution "..." --project <id> --experiment <n> --approved-by <name>
   portify memory          retract --id <entry> --reason "..."
+  portify bench           run [--json]
   portify sandbox         <policy|audit|doctor|escape-test> --project <dir> [--json]
   portify sandbox         run --project <dir> --level L0|L1|L2 --argv '["node","experiment.mjs"]'   (L3+ locked until the sandbox gate passes)
   portify verifier        <init|status|rotate> --project <dir> [--key-dir <dir-outside-workspace>]
@@ -147,6 +148,9 @@ if (isMain) {
       break;
     case "memory":
       cmdMemory(args);
+      break;
+    case "bench":
+      cmdBench(args);
       break;
     case "export-controls":
       cmdExportControls(args);

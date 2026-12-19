@@ -1693,3 +1693,13 @@ test("v3.3.0 phase 3: promote apply requires approval, rejects ineligible and du
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("v3.3.0 phase 4: Frontier Bench scores full on guardrail scenarios", () => {
+  const bench = runCli(["bench", "run", "--json"]);
+  assert.equal(bench.status, 0, bench.stderr);
+  const report = JSON.parse(bench.stdout);
+  assert.ok(report.total >= 12);
+  assert.equal(report.score, report.total);
+  assert.equal(report.percent, 100);
+  assert.ok(report.results.every((r) => r.passed));
+});

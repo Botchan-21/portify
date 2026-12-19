@@ -169,3 +169,11 @@ portify promote apply --project <dir> --experiment <n> --to memory|pattern --app
 ```
 
 Promotion is never automatic. `--approved-by` is mandatory and recorded in provenance; ineligible experiments (refuted, planned, unsigned under a verifier) are rejected with the reason; duplicates are detected by promotion hash. `--to memory` writes a T3 entry; `--to pattern` writes a T2 proposal to `patterns/promoted.json` in the project for review through the normal PR flow — never a silent commit.
+
+### Frontier Bench (3.3.0 phase 4)
+
+```bash
+portify bench run [--json]
+```
+
+Synthetic, deterministic scenarios scoring refusal and integrity behavior: governor L3 lock/unlock, prediction and oracle discipline, anti-loop rules, budget caps, verdict signature tampering, gate expiry on policy change, claims lint, promotion approval, and memory provenance. No game assets, no network, no randomness; the bench measures whether the guardrails refuse what they must refuse, not whether a real port succeeds. Most scenarios expect rejection, so a governor loosened to pass its own bench scores worse, not better.
