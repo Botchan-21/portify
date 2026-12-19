@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.5.0 — Memory Health
+
+- Memory conflict detection: same assumption + path family with a different resolution is rejected until a human supersedes or retracts the old entry; entries carry creation context.
+- `memory health`: active/superseded/retracted counts, active conflicts, staleness by age; unhealthy exits non-zero.
+- Frame-diff oracle (raw RGBA, locked reference/tolerance/max diff ratio) and trace-diff oracle (normalized event lines, first-divergence detail), both hash-lockable and hideable as checkpoints.
+- `portify migrate`: artifact schema inspection and migration with recorded provenance; newer-than-CLI schemas are refused untouched.
+
 ## 3.4.0 — Proof (Ubuntu focus)
 
 - Bubblewrap sandbox gate proven by the escape-test battery on Linux; `sandbox doctor` reports backend version; bwrap environment HOME is confined.
