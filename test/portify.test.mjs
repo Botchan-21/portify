@@ -1586,3 +1586,37 @@ test("v3.2.0 phase 5: hidden checkpoint definition stays outside workspace; clai
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("v3.3.0 phase 1: promote candidates only from confirmed signed findings", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-promote-cli-"));
+  try {
+    const proj = path.join(root, "ports", "promotegame");
+    assert.equal(runCli(["init", "--dir", proj, "--id", "promotegame", "--from", "windows-x64", "--to", "android-arm64", "--path", "engine-rebuild", "--mode", "decoupled-shell"]).status, 0);
+    const profilePath = path.join(proj, "port-profile.json");
+    const profile = JSON.parse(fs.readFileSync(profilePath, "utf8"));
+    profile.game.code_origin = "binary_only";
+    fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2) + "\n", "utf8");
+    runCli(["doctor", "--project", proj]);
+    assert.equal(runCli(["frontier", "init", "--project", proj]).status, 0);
+    const keyDir = path.join(root, "verifier-keys");
+    assert.equal(runCli(["verifier", "init", "--project", proj, "--key-dir", keyDir]).status, 0);
+    fs.writeFileSync(path.join(proj, "ref.txt"), "PASS\n", "utf8");
+    assert.equal(runCli(["oracle", "add", "--project", proj, "--id", "O-ref", "--kind", "file-contains", "--file", "ref.txt", "--pattern", "PASS", "--files", "ref.txt"]).status, 0);
+    assert.equal(runCli(["oracle", "lock", "--project", proj, "--id", "O-ref"]).status, 0);
+    assert.equal(runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L1", "--hypothesis", "ref matches", "--flips", "A-01", "--predicted", "PASS", "--oracle", "O-ref"]).status, 0);
+    assert.equal(runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L1", "--hypothesis", "wrong idea", "--flips", "A-02", "--predicted", "FAIL", "--oracle", "O-ref"]).status, 0);
+    assert.equal(runCli(["verifier", "run", "--project", proj, "--id", "O-ref"]).status, 0);
+    assert.equal(runCli(["frontier", "log", "--project", proj, "--resolve", "1", "--result", "confirmed", "--observed", "PASS by signed O-ref"]).status, 0);
+    assert.equal(runCli(["frontier", "log", "--project", proj, "--resolve", "2", "--result", "refuted", "--observed", "not FAIL"]).status, 0);
+
+    const report = JSON.parse(runCli(["promote", "candidates", "--project", proj, "--json"]).stdout);
+    assert.equal(report.candidates.length, 1);
+    assert.equal(report.candidates[0].experiment_seq, 1);
+    assert.equal(report.candidates[0].signed, true);
+    assert.ok(report.candidates[0].promotion_hash);
+    assert.equal(report.ineligible.length, 1);
+    assert.match(report.ineligible[0].reason, /only confirmed/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

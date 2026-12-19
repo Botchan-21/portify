@@ -20,6 +20,7 @@ import { detectBackend, buildSandboxCommand } from "../lib/sandbox-backend.mjs";
 import { runEscapeTest, gateStatus, policyHash } from "../lib/sandbox-escape.mjs";
 import { initVerifier, loadVerifier, signVerdict, verifyVerdictSignature } from "../lib/verifier.mjs";
 import { lintClaims } from "../lib/claims.mjs";
+import { promotionCandidates } from "../lib/promote.mjs";
 
 /**
  * Sabotage Selftest Suite (`portify selftest`, v1.0.0 — 16 deterministic sabotage gates):
@@ -662,6 +663,25 @@ export function cmdSelftest() {
     });
   } finally {
     fs.rmSync(tmpClaimsDir, { recursive: true, force: true });
+  }
+
+  // 37. Sabotage: a confirmed experiment without a passing locked-oracle
+  // verdict MUST NOT become a promotion candidate
+  const tmpPromoteDir = fs.mkdtempSync(path.join(os.tmpdir(), "portify-promote-"));
+  try {
+    fs.mkdirSync(path.join(tmpPromoteDir, "frontier"), { recursive: true });
+    const planned = { seq: 1, timestamp: "2026-01-01T00:00:00.000Z", blocker: "B-001", hypothesis: "h", flips: "A-01", level: "L1", predicted_outcome: "p", oracle: "O-x", result: "planned" };
+    const resolution = { seq: 2, timestamp: "2026-01-01T01:00:00.000Z", blocker: "B-001", hypothesis: "h", flips: "A-01", level: "L1", oracle: "O-x", result: "confirmed", resolves: 1, observed: "looks fine" };
+    fs.writeFileSync(path.join(tmpPromoteDir, "frontier", "experiments.jsonl"), JSON.stringify(planned) + "\n" + JSON.stringify(resolution) + "\n", "utf8");
+    fs.writeFileSync(path.join(tmpPromoteDir, "frontier", "oracles.json"), JSON.stringify({ schema_version: "1.0", oracles: [{ id: "O-x", kind: "file-contains", locked: true, lock_hash: "abc" }] }, null, 2) + "\n", "utf8");
+    const assessed = promotionCandidates(tmpPromoteDir);
+    results.push({
+      id: "sabotage.promote-candidate-eligibility",
+      pass: assessed.candidates.length === 0 && assessed.ineligible.length === 1,
+      detail: "confirmed without passing verdict is ineligible for promotion",
+    });
+  } finally {
+    fs.rmSync(tmpPromoteDir, { recursive: true, force: true });
   }
 
   const allPassed = results.every((r) => r.pass);

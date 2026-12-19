@@ -146,3 +146,11 @@ Shipped in 3.1.0: path registry, doctor v2, frontier ledger/governor/dossier, or
 Shipped in 3.2.0: sandbox isolation backends (WSL2 dedicated distro, Linux bubblewrap/userns, macOS gate unavailable) with refusal instead of host fallback, the escape-test gate with per-machine evidence and policy-hash expiry, L3+ unlocking only under valid evidence, the forged-tool hash registry, the separate Ed25519 verifier with signed verdicts/receipts and key rotation, hidden checkpoint oracles, and claims lint. Backend playbook: `references/sandbox-backends.md`.
 
 Deliberately not in 3.2.0: cross-port memory promotion, the three-tier memory, and Frontier Bench (3.3.0). On machines where the gate has not passed, frontier work stays at L0–L2.
+
+### Promotion candidates (3.3.0 phase 1)
+
+```bash
+portify promote candidates --project <dir> [--json]
+```
+
+Cross-port memory is only as trustworthy as what enters it. A finding becomes a promotion candidate only when its experiment was confirmed by a passing verdict from the locked oracle — signed when a verifier exists. Refuted, inconclusive, unsigned-under-verifier, and verdict-less confirmations are listed as ineligible with the reason. Each candidate carries the flipped assumption, hypothesis, level, path family, oracle lock hash, signer fingerprint when present, and full provenance. This phase is read-only; writing memory requires explicit human approval in a later phase.

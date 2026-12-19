@@ -36,7 +36,7 @@ import { cmdExportControls } from "../commands/export-controls.mjs";
 import { cmdRecipe } from "../commands/recipe.mjs";
 import { cmdPaths } from "../commands/paths.mjs";
 import { cmdFrontier } from "../commands/frontier.mjs";
-import { cmdOracle, cmdSandbox, cmdVerifier, cmdClaims } from "../commands/oracle.mjs";
+import { cmdOracle, cmdSandbox, cmdVerifier, cmdClaims, cmdPromote } from "../commands/oracle.mjs";
 
 export { overall, parseArgs } from "../commands/_shared.mjs";
 export { inspectExitInfo } from "../lib/adb.mjs";
@@ -73,6 +73,7 @@ Usage:
   portify frontier        log --project <dir> --resolve <seq> --result confirmed|refuted|inconclusive --observed "..." [--lesson "..."]
   portify oracle          <add|lock|run|list> --project <dir> --id O-<name> [--kind command|file-contains|receipt-check] [--argv '["node","check.mjs"]'] [--file <path>] [--pattern <regex>] [--receipt <path>] [--check-id <id>] [--files a,b] [--hidden]
   portify claims          lint --project <dir> [--json]
+  portify promote         candidates --project <dir> [--json]
   portify sandbox         <policy|audit|doctor|escape-test> --project <dir> [--json]
   portify sandbox         run --project <dir> --level L0|L1|L2 --argv '["node","experiment.mjs"]'   (L3+ locked until the sandbox gate passes)
   portify verifier        <init|status|rotate> --project <dir> [--key-dir <dir-outside-workspace>]
@@ -136,6 +137,9 @@ if (isMain) {
       break;
     case "claims":
       cmdClaims(args);
+      break;
+    case "promote":
+      cmdPromote(args);
       break;
     case "export-controls":
       cmdExportControls(args);
