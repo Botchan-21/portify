@@ -28,6 +28,7 @@ import {
 } from "../lib/verifier.mjs";
 import { lintClaims } from "../lib/claims.mjs";
 import { promotionCandidates } from "../lib/promote.mjs";
+import { addMemoryEntry, loadMemoryEntries, searchMemory, retractMemoryEntry, memoryDir } from "../lib/memory.mjs";
 
 function fail(errors) {
   console.error(`Oracle error:\n  - ${errors.join("\n  - ")}`);
@@ -393,4 +394,66 @@ export function cmdPromote(args) {
     }
   }
   console.log("");
+}
+
+export function cmdMemory(args) {
+  const sub = args._[1] || "list";
+  if (sub === "add") {
+    const result = addMemoryEntry({
+      tier: args.tier || "T3",
+      path_family: args["path-family"] || null,
+      blocker: args.blocker || null,
+      blocker_class: args["blocker-class"] || null,
+      level: args.level || null,
+      assumption_flipped: args.flips || null,
+      hypothesis: args.hypothesis || null,
+      resolution: args.resolution || null,
+      provenance: {
+        project: args.project || null,
+        experiment_seq: args.experiment !== undefined ? Number(args.experiment) : null,
+        approved_by: args["approved-by"] || null,
+      },
+    });
+    if (!result.ok) fail(result.errors);
+    console.log(`Memory entry ${result.entry.id} stored (${result.entry.tier}, ${memoryDir()}).`);
+    return;
+  }
+  if (sub === "list") {
+    const entries = loadMemoryEntries();
+    if (args.json) {
+      console.log(JSON.stringify(entries, null, 2));
+      return;
+    }
+    console.log(`\n=== portify memory (${entries.length}) ===`);
+    for (const entry of entries) {
+      console.log(`  ${entry.id} [${entry.status}] ${entry.path_family} flips ${entry.assumption_flipped}: ${entry.resolution}`);
+    }
+    console.log("");
+    return;
+  }
+  if (sub === "search") {
+    const results = searchMemory({
+      query: args.query || "",
+      pathFamily: args["path-family"] || null,
+      blockerClass: args["blocker-class"] || null,
+    });
+    if (args.json) {
+      console.log(JSON.stringify(results, null, 2));
+      return;
+    }
+    console.log(`\n=== portify memory search (${results.length}) ===`);
+    for (const entry of results) {
+      console.log(`  ${entry.id} score=${entry.score} ${entry.path_family} flips ${entry.assumption_flipped}: ${entry.resolution} (from ${entry.provenance.project} #${entry.provenance.experiment_seq}, approved by ${entry.provenance.approved_by})`);
+    }
+    console.log("");
+    return;
+  }
+  if (sub === "retract") {
+    const result = retractMemoryEntry(args.id, { reason: args.reason || null });
+    if (!result.ok) fail(result.errors);
+    console.log(`Memory entry ${result.entry.id} retracted: ${result.entry.retraction_reason}`);
+    return;
+  }
+  console.error(`Unknown memory subcommand '${sub}'. Valid subcommands: add, list, search, retract`);
+  process.exit(2);
 }

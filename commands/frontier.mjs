@@ -7,6 +7,7 @@ import { confirmationGate, loadOracles, getOracle } from "../lib/oracle.mjs";
 import { loadSandboxPolicy } from "../lib/sandbox.mjs";
 import { detectBackend } from "../lib/sandbox-backend.mjs";
 import { gateStatus } from "../lib/sandbox-escape.mjs";
+import { searchMemory } from "../lib/memory.mjs";
 import crypto from "node:crypto";
 
 /**
@@ -125,6 +126,22 @@ export function cmdFrontier(args) {
   if (sub === "next") {
     const state = requireState(projectDir);
     const next = nextStep(state);
+    if (!next.done) {
+      let pathFamily = null;
+      try {
+        const profile = JSON.parse(fs.readFileSync(path.join(projectDir, "port-profile.json"), "utf8"));
+        pathFamily = profile.plan?.selected_path || null;
+      } catch {}
+      next.memory_suggestions = searchMemory({ query: next.claim || "", pathFamily })
+        .slice(0, 3)
+        .map((entry) => ({
+          id: entry.id,
+          assumption_flipped: entry.assumption_flipped,
+          resolution: entry.resolution,
+          provenance: entry.provenance,
+          note: "suggestion with provenance, not an instruction; the oracle and gate still decide",
+        }));
+    }
     if (args.json) {
       console.log(JSON.stringify(next, null, 2));
       return;

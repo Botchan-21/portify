@@ -21,6 +21,7 @@ import { runEscapeTest, gateStatus, policyHash } from "../lib/sandbox-escape.mjs
 import { initVerifier, loadVerifier, signVerdict, verifyVerdictSignature } from "../lib/verifier.mjs";
 import { lintClaims } from "../lib/claims.mjs";
 import { promotionCandidates } from "../lib/promote.mjs";
+import { addMemoryEntry, searchMemory, validateMemoryEntry } from "../lib/memory.mjs";
 
 /**
  * Sabotage Selftest Suite (`portify selftest`, v1.0.0 — 16 deterministic sabotage gates):
@@ -684,6 +685,35 @@ export function cmdSelftest() {
     });
   } finally {
     fs.rmSync(tmpPromoteDir, { recursive: true, force: true });
+  }
+
+  // 38. Sabotage: memory entries without provenance/approval MUST be rejected
+  const tmpMemoryDir = fs.mkdtempSync(path.join(os.tmpdir(), "portify-memory-"));
+  try {
+    const noApproval = addMemoryEntry({
+      path_family: "compat-layer",
+      assumption_flipped: "A-01",
+      resolution: "shim the missing service",
+      provenance: { project: "game-a", experiment_seq: 3 },
+    }, { dir: tmpMemoryDir });
+    const approved = addMemoryEntry({
+      path_family: "compat-layer",
+      assumption_flipped: "A-01",
+      resolution: "shim the missing service",
+      provenance: { project: "game-a", experiment_seq: 3, approved_by: "owner" },
+    }, { dir: tmpMemoryDir });
+    const found = searchMemory({ query: "shim service", dir: tmpMemoryDir });
+    results.push({
+      id: "sabotage.memory-provenance",
+      pass:
+        !noApproval.ok &&
+        approved.ok &&
+        found.length === 1 &&
+        validateMemoryEntry({ tier: "T3" }).length > 0,
+      detail: "unapproved entry rejected; approved entry stored and searchable",
+    });
+  } finally {
+    fs.rmSync(tmpMemoryDir, { recursive: true, force: true });
   }
 
   const allPassed = results.every((r) => r.pass);

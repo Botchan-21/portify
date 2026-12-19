@@ -1620,3 +1620,39 @@ test("v3.3.0 phase 1: promote candidates only from confirmed signed findings", (
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("v3.3.0 phase 2: memory store, search, retract, frontier next suggestions", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-memory-cli-"));
+  const memoryDir = path.join(root, "memory");
+  const env = { ...process.env, PORTIFY_MEMORY_DIR: memoryDir };
+  const runMem = (argv) => spawnSync(process.execPath, [CLI, ...argv], { encoding: "utf8", env });
+  try {
+    const refused = runMem(["memory", "add", "--path-family", "engine-rebuild", "--flips", "A-01", "--resolution", "rebuild the renderer shell", "--project", "game-a", "--experiment", "1"]);
+    assert.equal(refused.status, 1);
+    const added = runMem(["memory", "add", "--path-family", "engine-rebuild", "--flips", "A-01", "--resolution", "rebuild the renderer shell", "--project", "game-a", "--experiment", "1", "--approved-by", "owner"]);
+    assert.equal(added.status, 0, added.stderr);
+    const duplicate = runMem(["memory", "add", "--path-family", "engine-rebuild", "--flips", "A-01", "--resolution", "rebuild the renderer shell", "--project", "game-a", "--experiment", "1", "--approved-by", "owner"]);
+    assert.equal(duplicate.status, 1);
+
+    const search = JSON.parse(runMem(["memory", "search", "--query", "renderer shell", "--json"]).stdout);
+    assert.equal(search.length, 1);
+    const id = search[0].id;
+
+    const proj = path.join(root, "ports", "memorygame");
+    assert.equal(runCli(["init", "--dir", proj, "--id", "memorygame", "--from", "windows-x64", "--to", "android-arm64", "--path", "engine-rebuild", "--mode", "decoupled-shell"]).status, 0);
+    const profilePath = path.join(proj, "port-profile.json");
+    const profile = JSON.parse(fs.readFileSync(profilePath, "utf8"));
+    profile.game.code_origin = "binary_only";
+    fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2) + "\n", "utf8");
+    runCli(["doctor", "--project", proj]);
+    assert.equal(runCli(["frontier", "init", "--project", proj]).status, 0);
+    const next = JSON.parse(spawnSync(process.execPath, [CLI, "frontier", "next", "--project", proj, "--json"], { encoding: "utf8", env }).stdout);
+    assert.ok(Array.isArray(next.memory_suggestions));
+
+    assert.equal(runMem(["memory", "retract", "--id", id, "--reason", "superseded by newer finding"]).status, 0);
+    assert.equal(JSON.parse(runMem(["memory", "search", "--query", "renderer", "--json"]).stdout).length, 0);
+    assert.equal(JSON.parse(runMem(["memory", "list", "--json"]).stdout)[0].status, "retracted");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

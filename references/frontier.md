@@ -154,3 +154,10 @@ portify promote candidates --project <dir> [--json]
 ```
 
 Cross-port memory is only as trustworthy as what enters it. A finding becomes a promotion candidate only when its experiment was confirmed by a passing verdict from the locked oracle — signed when a verifier exists. Refuted, inconclusive, unsigned-under-verifier, and verdict-less confirmations are listed as ineligible with the reason. Each candidate carries the flipped assumption, hypothesis, level, path family, oracle lock hash, signer fingerprint when present, and full provenance. This phase is read-only; writing memory requires explicit human approval in a later phase.
+
+### Three-tier memory (3.3.0 phase 2)
+
+- **T1** project frontier ledger (episodic, per port), **T2** promoted patterns in the repo, **T3** personal cross-port memory at `~/.portify/memory/` (override `PORTIFY_MEMORY_DIR`), outside any workspace so a project agent cannot write it silently.
+- Entries require full provenance including `approved_by`; secret-looking material is rejected. Schema: `schemas/memory-entry.schema.json`.
+- `portify memory add|list|search|retract`: deterministic keyword search with path-family/blocker-class filters. Retraction keeps the entry with status and reason; history stays auditable.
+- `frontier next` attaches up to three relevant memory suggestions with provenance. Suggestions never override an oracle, a gate, or the governor.
