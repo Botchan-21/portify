@@ -16,6 +16,7 @@ import {
   loadSandboxPolicy,
   auditSandbox,
 } from "../lib/sandbox.mjs";
+import { detectBackend, runInSandbox } from "../lib/sandbox-backend.mjs";
 
 function fail(errors) {
   console.error(`Oracle error:\n  - ${errors.join("\n  - ")}`);
@@ -147,6 +148,67 @@ export function cmdSandbox(args) {
     return;
   }
 
-  console.error(`Unknown sandbox subcommand '${sub}'. Valid subcommands: policy, audit`);
+  if (sub === "doctor") {
+    const info = detectBackend();
+    const policy = loadSandboxPolicy(projectDir);
+    const report = {
+      backend: info.backend,
+      distro: info.distro || null,
+      capabilities: info.capabilities || null,
+      reason: info.reason || null,
+      policy_present: Boolean(policy),
+      sandbox_gate_passed: Boolean(policy?.sandbox_gate_passed),
+      gate_note: policy?.sandbox_gate_passed
+        ? "sandbox gate passed on this machine"
+        : "sandbox gate NOT passed: escape test has not proven this backend yet; L3+ stays locked",
+    };
+    if (args.json) {
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      console.log(`\n=== portify sandbox doctor ===`);
+      console.log(`Backend: ${report.backend}${report.distro ? ` (distro ${report.distro})` : ""}`);
+      if (report.reason) console.log(`Reason : ${report.reason}`);
+      if (report.capabilities) console.log(`Caps   : ${Object.entries(report.capabilities).map(([k, v]) => `${k}=${v}`).join(", ")}`);
+      console.log(`Policy : ${report.policy_present ? "present" : "missing (run portify sandbox policy)"}`);
+      console.log(report.gate_note);
+      console.log("");
+    }
+    process.exitCode = info.backend === "none" ? 1 : 0;
+    return;
+  }
+
+  if (sub === "run") {
+    const policy = loadSandboxPolicy(projectDir);
+    if (!policy) {
+      console.error("No sandbox policy. Run `portify sandbox policy --project <dir>` first.");
+      process.exit(2);
+    }
+    let argv = null;
+    try {
+      argv = JSON.parse(args.argv || "null");
+    } catch {
+      argv = null;
+    }
+    if (!Array.isArray(argv) || argv.length === 0) {
+      console.error("sandbox run requires --argv '[\"node\",\"experiment.mjs\"]'");
+      process.exit(2);
+    }
+    const result = runInSandbox({
+      backendInfo: detectBackend(),
+      policy,
+      argv,
+      projectDir,
+      level: args.level || "L2",
+    });
+    if (!result.ok) {
+      console.error(`Sandbox run refused:\n  - ${result.errors.join("\n  - ")}`);
+      process.exit(1);
+    }
+    console.log(`[sandbox ${result.backend}] applied: ${result.applied.join("; ")}`);
+    process.exitCode = result.status;
+    return;
+  }
+
+  console.error(`Unknown sandbox subcommand '${sub}'. Valid subcommands: policy, audit, doctor, run`);
   process.exit(2);
 }

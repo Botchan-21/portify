@@ -74,7 +74,21 @@ portify sandbox audit  --project <dir>
 
 The policy is versioned with the project: egress and DNS denied (including package-proxy paths), oracle directory mounted `none` for experiments, resource limits, `kill_and_log` on violation, and separate research/experiment phases. The audit scans the workspace for secret material and checks the policy shape.
 
-The audit does **not** claim isolation exists. `sandbox_gate_passed` stays false until a real backend (microVM, user-namespace + seccomp, or WSL2) proves egress denial and workspace confinement with escape tests. Until then L3+ remains locked.
+The audit does **not** claim isolation exists. `sandbox_gate_passed` stays false until a real backend proves egress denial and workspace confinement with escape tests. Until then L3+ remains locked.
+
+### Backends (3.2.0 phase 1)
+
+```bash
+portify sandbox doctor --project <dir> [--json]
+portify sandbox run --project <dir> --level L2 --argv '["node","experiment.mjs"]'
+```
+
+- Windows: a dedicated WSL2 distro (default name `portify`, override `PORTIFY_WSL_DISTRO`). Reusing a daily-driver distro is refused by detection guidance: experiments must not share filesystem, credentials, or network with daily work.
+- Linux: `unshare --net --map-root-user` (user + network namespace).
+- macOS: no backend in 3.2.0; the gate is unavailable and L3+ stays locked, stated plainly instead of simulated.
+- Inside the backend the experiment runs under a fresh network namespace (egress and DNS dead by construction), ulimit resource caps from the policy, and a secret-scrubbed environment.
+- Backend `none` refuses to run. There is no silent fallback to the host, and a backend that fails to start is a refusal, not a downgrade.
+- Phase 1 proves command construction and refusal paths. Whether this machine's backend actually denies escapes is proven by the phase 2 escape test; the gate stays unpassed until then.
 
 ## Release state (v3.1.0)
 

@@ -71,7 +71,8 @@ Usage:
   portify frontier        log --project <dir> --blocker B-001 --level L0|L1|L2 --hypothesis "..." --flips <assumption> --predicted "..." --oracle <check> [--new-fact "..."] [--minutes N] [--steps N]
   portify frontier        log --project <dir> --resolve <seq> --result confirmed|refuted|inconclusive --observed "..." [--lesson "..."]
   portify oracle          <add|lock|run|list> --project <dir> --id O-<name> [--kind command|file-contains|receipt-check] [--argv '["node","check.mjs"]'] [--file <path>] [--pattern <regex>] [--receipt <path>] [--check-id <id>] [--files a,b]
-  portify sandbox         <policy|audit> --project <dir> [--json]
+  portify sandbox         <policy|audit|doctor> --project <dir> [--json]
+  portify sandbox         run --project <dir> --level L0|L1|L2 --argv '["node","experiment.mjs"]'   (L3+ locked until the sandbox gate passes)
 `);
 }
 

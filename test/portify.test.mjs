@@ -1397,3 +1397,26 @@ test("v3.1.0 phase 4: oracle lock/run, confirmed gate, and sandbox audit", () =>
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("v3.2.0 phase 1: sandbox doctor reports backend honestly and run refuses above the gate", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-sandbox-backend-"));
+  try {
+    const proj = path.join(root, "ports", "sandboxgame");
+    assert.equal(runCli(["init", "--dir", proj, "--id", "sandboxgame", "--from", "windows-x64", "--to", "android-arm64", "--path", "engine-rebuild", "--mode", "decoupled-shell"]).status, 0);
+    assert.equal(runCli(["sandbox", "policy", "--project", proj]).status, 0);
+    const doctor = runCli(["sandbox", "doctor", "--project", proj, "--json"]);
+    const report = JSON.parse(doctor.stdout);
+    assert.equal(report.policy_present, true);
+    assert.equal(report.sandbox_gate_passed, false);
+    assert.ok(["wsl2", "linux-userns", "none"].includes(report.backend));
+    // L3 is refused on every platform until the escape-test gate passes.
+    const l3 = runCli(["sandbox", "run", "--project", proj, "--level", "L3", "--argv", '["node","-e","process.exit(0)"]']);
+    assert.equal(l3.status, 1);
+    assert.match(l3.stderr, /locked|no isolation backend/);
+    // Missing argv is a usage error, never a host run.
+    const noArgv = runCli(["sandbox", "run", "--project", proj, "--level", "L2"]);
+    assert.equal(noArgv.status, 2);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

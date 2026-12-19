@@ -16,6 +16,7 @@ import { blockersFromChecks, validateBlockers, deriveFeasibility, rankPaths, nor
 import { defaultBudget, governExperiment, verifyLedger, entryHash } from "../lib/frontier-ledger.mjs";
 import { addOracle, lockOracle, runOracle, verifyOracleIntegrity, loadOracles, getOracle, confirmationGate } from "../lib/oracle.mjs";
 import { defaultSandboxPolicy, validateSandboxPolicy } from "../lib/sandbox.mjs";
+import { detectBackend, buildSandboxCommand } from "../lib/sandbox-backend.mjs";
 
 /**
  * Sabotage Selftest Suite (`portify selftest`, v1.0.0 — 16 deterministic sabotage gates):
@@ -531,6 +532,45 @@ export function cmdSelftest() {
     id: "control.version-sync",
     pass: pkgVersion === VERSION && staleHeaders.length === 0 && changelog.includes(`## ${VERSION}`),
     detail: `package=${pkgVersion} cli=${VERSION} stale headers=${staleHeaders.join(",") || "none"}`,
+  });
+
+  // 32. Sabotage: sandbox run without a backend or above the gate MUST refuse
+  const noBackend = buildSandboxCommand({
+    backendInfo: { backend: "none", reason: "no backend" },
+    policy: defaultSandboxPolicy(),
+    argv: ["node", "experiment.mjs"],
+    projectDir: "/tmp/project",
+    level: "L2",
+  });
+  const l3Locked = buildSandboxCommand({
+    backendInfo: { backend: "linux-userns" },
+    policy: defaultSandboxPolicy(),
+    argv: ["node", "experiment.mjs"],
+    projectDir: "/tmp/project",
+    level: "L3",
+  });
+  const l2Built = buildSandboxCommand({
+    backendInfo: { backend: "linux-userns" },
+    policy: defaultSandboxPolicy(),
+    argv: ["node", "experiment.mjs"],
+    projectDir: "/tmp/project",
+    level: "L2",
+  });
+  const macDetect = detectBackend({ platform: "darwin", env: {}, exec: () => { throw new Error("no"); } });
+  const winNoDistro = detectBackend({
+    platform: "win32",
+    env: {},
+    exec: () => "Ubuntu\r\n",
+  });
+  results.push({
+    id: "sabotage.sandbox-backend-refusal",
+    pass:
+      !noBackend.ok &&
+      !l3Locked.ok && l3Locked.errors.some((e) => e.includes("locked")) &&
+      l2Built.ok && l2Built.args.includes("--net") &&
+      macDetect.backend === "none" &&
+      winNoDistro.backend === "none",
+    detail: "no-backend and L3-without-gate refused; L2 command carries net namespace; macOS and missing-distro honestly none",
   });
 
   const allPassed = results.every((r) => r.pass);
