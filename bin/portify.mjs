@@ -2,7 +2,7 @@
 /**
  * portify CLI (v3.1.0)
  * Deterministic, schema-validated gated game porting pipeline:
- *   init | doctor | runtime | validate | verify | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | re | report | paths | frontier | oracle | sandbox
+ *   init | doctor | runtime | validate | verify | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | re | report | paths | frontier | oracle | sandbox | verifier
  *
  * Exit codes:
  *   0 = PASSED
@@ -36,7 +36,7 @@ import { cmdExportControls } from "../commands/export-controls.mjs";
 import { cmdRecipe } from "../commands/recipe.mjs";
 import { cmdPaths } from "../commands/paths.mjs";
 import { cmdFrontier } from "../commands/frontier.mjs";
-import { cmdOracle, cmdSandbox } from "../commands/oracle.mjs";
+import { cmdOracle, cmdSandbox, cmdVerifier } from "../commands/oracle.mjs";
 
 export { overall, parseArgs } from "../commands/_shared.mjs";
 export { inspectExitInfo } from "../lib/adb.mjs";
@@ -74,6 +74,9 @@ Usage:
   portify oracle          <add|lock|run|list> --project <dir> --id O-<name> [--kind command|file-contains|receipt-check] [--argv '["node","check.mjs"]'] [--file <path>] [--pattern <regex>] [--receipt <path>] [--check-id <id>] [--files a,b]
   portify sandbox         <policy|audit|doctor|escape-test> --project <dir> [--json]
   portify sandbox         run --project <dir> --level L0|L1|L2 --argv '["node","experiment.mjs"]'   (L3+ locked until the sandbox gate passes)
+  portify verifier        <init|status|rotate> --project <dir> [--key-dir <dir-outside-workspace>]
+  portify verifier        run --project <dir> --id O-<name>   (signed oracle verdict)
+  portify verifier        <sign-receipt|verify-receipt> --project <dir> --receipt receipts/<gate>.json
 `);
 }
 
@@ -126,6 +129,9 @@ if (isMain) {
       break;
     case "sandbox":
       cmdSandbox(args);
+      break;
+    case "verifier":
+      cmdVerifier(args);
       break;
     case "export-controls":
       cmdExportControls(args);

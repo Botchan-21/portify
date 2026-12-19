@@ -18,6 +18,7 @@ import { addOracle, lockOracle, runOracle, verifyOracleIntegrity, loadOracles, g
 import { defaultSandboxPolicy, validateSandboxPolicy } from "../lib/sandbox.mjs";
 import { detectBackend, buildSandboxCommand } from "../lib/sandbox-backend.mjs";
 import { runEscapeTest, gateStatus, policyHash } from "../lib/sandbox-escape.mjs";
+import { initVerifier, loadVerifier, signVerdict, verifyVerdictSignature } from "../lib/verifier.mjs";
 
 /**
  * Sabotage Selftest Suite (`portify selftest`, v1.0.0 — 16 deterministic sabotage gates):
@@ -618,6 +619,34 @@ export function cmdSelftest() {
     pass: l3WithGate.ok,
     detail: "L3 accepted only with passed gate; rejected without it (sabotage.frontier-l3-locked)",
   });
+
+  // 35. Sabotage: tampered or unsigned verdicts MUST fail signature checks;
+  // a verifier key inside the workspace MUST be refused
+  const tmpVerifierDir = fs.mkdtempSync(path.join(os.tmpdir(), "portify-verifier-"));
+  try {
+    const proj = path.join(tmpVerifierDir, "proj");
+    fs.mkdirSync(path.join(proj, "frontier"), { recursive: true });
+    const insideKey = initVerifier(proj, { keyDir: path.join(proj, "keys") });
+    const init = initVerifier(proj, { keyDir: path.join(tmpVerifierDir, "keys") });
+    const record = loadVerifier(proj);
+    const verdict = { timestamp: new Date().toISOString(), oracle: "O-x", lock_hash: "abc", result: "pass", detail: "ok" };
+    const signed = signVerdict(record, verdict);
+    const validCheck = verifyVerdictSignature(record, signed);
+    const tamperedCheck = verifyVerdictSignature(record, { ...signed, result: "fail" });
+    const unsignedCheck = verifyVerdictSignature(record, verdict);
+    results.push({
+      id: "sabotage.verifier-signature",
+      pass:
+        !insideKey.ok &&
+        init.ok &&
+        validCheck.ok &&
+        !tamperedCheck.ok &&
+        !unsignedCheck.ok,
+      detail: "key inside workspace refused; signed verdict verifies; tampered and unsigned rejected",
+    });
+  } finally {
+    fs.rmSync(tmpVerifierDir, { recursive: true, force: true });
+  }
 
   const allPassed = results.every((r) => r.pass);
   console.log(`\n=== portify selftest (Sabotage Suite v${VERSION}) ===`);

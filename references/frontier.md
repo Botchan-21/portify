@@ -63,7 +63,22 @@ portify oracle list --project <dir>
 - Locking hashes the oracle definition plus every file it depends on. Changing one byte afterwards fails integrity verification, and a locked oracle id can never be redefined through the CLI.
 - Verdicts append to `frontier/oracle-verdicts.jsonl` under the lock hash they were produced with.
 - `frontier log --resolve <seq> --result confirmed` is rejected unless a passing verdict from the experiment's locked oracle exists after the experiment was planned. Refuted and inconclusive resolutions do not need a verdict.
-- Honest boundary: hash-locking is tamper-evidence on one machine, not a signature against an agent with write access to the whole workspace. Verifier separation and signed receipts are a later phase.
+- Honest boundary: hash-locking is tamper-evidence on one machine, not a signature against an agent with write access to the whole workspace. Signed verdicts below close that gap for the verdict itself.
+
+### Separate verifier and signed verdicts (3.2.0 phase 4)
+
+```bash
+portify verifier init --project <dir> [--key-dir <dir-outside-workspace>]
+portify verifier run --project <dir> --id O-visual-quad
+portify verifier rotate --project <dir>
+portify verifier sign-receipt --project <dir> --receipt receipts/gate-verify.json
+portify verifier verify-receipt --project <dir> --receipt receipts/gate-verify.json
+```
+
+- The Ed25519 private key lives outside the port workspace (default `~/.portify/verifier/<project>/`, mode 0600); init refuses a key directory inside the workspace. The project stores only the public key and fingerprint in `frontier/verifier.json`.
+- `verifier run` executes the locked oracle and appends a verdict signed over its canonical payload. Once a verifier exists, `confirmed` requires a passing verdict with a valid signature — unsigned or tampered verdicts are rejected with the reason.
+- Rotation archives the old public key so old verdicts stay verifiable, and the rotation record is signed by the old key when available.
+- A signature proves the verdict came from the key holder, not that the oracle is correct. What it prevents is the agent inventing a verdict.
 
 ## Sandbox policy and audit
 

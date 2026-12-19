@@ -1499,3 +1499,50 @@ test("v3.2.0 phase 3: L3 unlocks only with valid gate evidence; forged tools are
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("v3.2.0 phase 4: verifier-signed verdicts gate confirmation; receipt signing", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-verifier-cli-"));
+  try {
+    const proj = path.join(root, "ports", "verifiergame");
+    assert.equal(runCli(["init", "--dir", proj, "--id", "verifiergame", "--from", "windows-x64", "--to", "android-arm64", "--path", "engine-rebuild", "--mode", "decoupled-shell"]).status, 0);
+    const profilePath = path.join(proj, "port-profile.json");
+    const profile = JSON.parse(fs.readFileSync(profilePath, "utf8"));
+    profile.game.code_origin = "binary_only";
+    fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2) + "\n", "utf8");
+    runCli(["doctor", "--project", proj]);
+    assert.equal(runCli(["frontier", "init", "--project", proj]).status, 0);
+
+    // Key inside the workspace is refused.
+    const inside = runCli(["verifier", "init", "--project", proj, "--key-dir", path.join(proj, "keys")]);
+    assert.equal(inside.status, 1);
+    const keyDir = path.join(root, "verifier-keys");
+    assert.equal(runCli(["verifier", "init", "--project", proj, "--key-dir", keyDir]).status, 0);
+
+    fs.writeFileSync(path.join(proj, "ref.txt"), "PASS\n", "utf8");
+    assert.equal(runCli(["oracle", "add", "--project", proj, "--id", "O-ref", "--kind", "file-contains", "--file", "ref.txt", "--pattern", "PASS", "--files", "ref.txt"]).status, 0);
+    assert.equal(runCli(["oracle", "lock", "--project", proj, "--id", "O-ref"]).status, 0);
+    assert.equal(runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L1", "--hypothesis", "ref matches", "--flips", "A-01", "--predicted", "PASS", "--oracle", "O-ref"]).status, 0);
+
+    // Unsigned verdict no longer confirms once a verifier exists.
+    assert.equal(runCli(["oracle", "run", "--project", proj, "--id", "O-ref"]).status, 0);
+    const unsigned = runCli(["frontier", "log", "--project", proj, "--resolve", "1", "--result", "confirmed", "--observed", "PASS"]);
+    assert.equal(unsigned.status, 1);
+    assert.match(unsigned.stderr, /signature/);
+
+    // Signed verdict confirms.
+    assert.equal(runCli(["verifier", "run", "--project", proj, "--id", "O-ref"]).status, 0);
+    const confirmed = runCli(["frontier", "log", "--project", proj, "--resolve", "1", "--result", "confirmed", "--observed", "PASS by signed O-ref"]);
+    assert.equal(confirmed.status, 0, confirmed.stderr);
+
+    // Receipt signing and tamper detection.
+    assert.equal(runCli(["verifier", "sign-receipt", "--project", proj, "--receipt", "receipts/gate-doctor.json"]).status, 0);
+    assert.equal(runCli(["verifier", "verify-receipt", "--project", proj, "--receipt", "receipts/gate-doctor.json"]).status, 0);
+    const receiptPath = path.join(proj, "receipts", "gate-doctor.json");
+    const receipt = JSON.parse(fs.readFileSync(receiptPath, "utf8"));
+    receipt.result = "PASSED";
+    fs.writeFileSync(receiptPath, JSON.stringify(receipt, null, 2) + "\n", "utf8");
+    assert.equal(runCli(["verifier", "verify-receipt", "--project", proj, "--receipt", "receipts/gate-doctor.json"]).status, 1);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
