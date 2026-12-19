@@ -608,6 +608,17 @@ export function cmdSelftest() {
     fs.rmSync(tmpGateDir, { recursive: true, force: true });
   }
 
+  // 34. Control: L3 governor unlock follows gate evidence state
+  const l3WithGate = governExperiment(
+    { ...frontierState, budget: { ...defaultBudget(), sandbox_gate_passed: true } },
+    { blocker: "B-001", hypothesis: "forge a lifter", flips: "A-01", level: "L3", predicted_outcome: "tool builds", oracle: "O-selftest" }
+  );
+  results.push({
+    id: "control.frontier-l3-unlock",
+    pass: l3WithGate.ok,
+    detail: "L3 accepted only with passed gate; rejected without it (sabotage.frontier-l3-locked)",
+  });
+
   const allPassed = results.every((r) => r.pass);
   console.log(`\n=== portify selftest (Sabotage Suite v${VERSION}) ===`);
   console.log(`Result: ${allPassed ? "PASSED" : "FAILED"} (${results.filter((r) => r.pass).length}/${results.length} caught)`);

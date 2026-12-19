@@ -100,6 +100,20 @@ The battery runs inside the sandbox: egress to a public IP, DNS lookup, reading 
 
 Evidence lands in `frontier/sandbox-gate.json` with the backend and the policy hash it was proven under. Changing the policy or the backend expires the gate until the test runs again. The policy's `sandbox_gate_passed` flag mirrors the evidence and is never set by hand. On Linux, `bwrap` (bubblewrap) is preferred when present because it provides real bind-mount confinement and masks the oracle directory; plain `unshare` network-namespace isolation does not confine the filesystem, and the escape test will say so.
 
+### Unlocking L3+ (3.2.0 phase 3)
+
+The governor, `frontier next`, and `sandbox run` all read the gate from evidence, not from a boolean: L3 (forge tool), L4 (reframe), and L5 (parallel branches) unlock only while escape-test evidence matches the current policy and backend on this machine. Expired evidence re-locks them automatically.
+
+Forged tools are registered before use:
+
+```bash
+portify frontier tool register --project <dir> --name lifter --file frontier/tools/lifter.mjs
+portify frontier tool list --project <dir>
+portify frontier log --project <dir> --blocker B-001 --level L3 --tools lifter ...
+```
+
+Registration records the tool's SHA-256. An experiment naming an unregistered tool, or a tool whose file changed since registration, is rejected: conclusions depending on a changed tool are invalid until it is re-registered and re-validated.
+
 ## Release state (v3.1.0)
 
 Shipped in 3.1.0: path registry, doctor v2, frontier ledger/governor/dossier, oracle hash-locking, sandbox policy/audit, and full playbooks for `compat-layer` and `oracle-guided-reimpl`.

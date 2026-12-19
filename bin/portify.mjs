@@ -68,7 +68,8 @@ Usage:
   portify report          --project <dir> [--out <dashboard.html>]
   portify paths           <list|rank> [--project <dir>] [--json]   (path families + modifiers from patterns/path-registry.json)
   portify frontier        <init|next|status|dossier> --project <dir> [--json] [--exhausted]
-  portify frontier        log --project <dir> --blocker B-001 --level L0|L1|L2 --hypothesis "..." --flips <assumption> --predicted "..." --oracle <check> [--new-fact "..."] [--minutes N] [--steps N]
+  portify frontier        log --project <dir> --blocker B-001 --level L0|L1|L2|L3|L4|L5 --hypothesis "..." --flips <assumption> --predicted "..." --oracle <check> [--new-fact "..."] [--tools a,b] [--minutes N] [--steps N]   (L3+ needs passed sandbox gate evidence)
+  portify frontier        tool <register|list> --project <dir> [--name <tool>] [--file <path>]
   portify frontier        log --project <dir> --resolve <seq> --result confirmed|refuted|inconclusive --observed "..." [--lesson "..."]
   portify oracle          <add|lock|run|list> --project <dir> --id O-<name> [--kind command|file-contains|receipt-check] [--argv '["node","check.mjs"]'] [--file <path>] [--pattern <regex>] [--receipt <path>] [--check-id <id>] [--files a,b]
   portify sandbox         <policy|audit|doctor|escape-test> --project <dir> [--json]

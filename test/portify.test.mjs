@@ -12,6 +12,7 @@ import { encodePng, decodePng, blockGridParity } from "../lib/visual.mjs";
 import { verifyLocalization, sha256Text, createLocalizationScaffold, measureEncodedBytes, extractTokens } from "../lib/localization.mjs";
 import { inspectElfFile } from "../lib/archive-elf.mjs";
 import { parsePortifyTraceLog } from "../lib/adb.mjs";
+import { policyHash } from "../lib/sandbox-escape.mjs";
 import { analyzePivot } from "../lib/pivot.mjs";
 import { auditOfflineHtml } from "../scripts/replay-corpus.mjs";
 
@@ -1440,6 +1441,60 @@ test("v3.2.0 phase 2: escape-test writes gate evidence and doctor reflects it", 
     assert.equal(fs.existsSync(path.join(proj, "frontier", "sandbox-gate.json")), true);
     const doctor = JSON.parse(runCli(["sandbox", "doctor", "--project", proj, "--json"]).stdout);
     assert.equal(doctor.sandbox_gate_passed, evidence.passed);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v3.2.0 phase 3: L3 unlocks only with valid gate evidence; forged tools are hash-registered", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-l3-unlock-"));
+  try {
+    const proj = path.join(root, "ports", "l3game");
+    assert.equal(runCli(["init", "--dir", proj, "--id", "l3game", "--from", "windows-x64", "--to", "android-arm64", "--path", "engine-rebuild", "--mode", "decoupled-shell"]).status, 0);
+    const profilePath = path.join(proj, "port-profile.json");
+    const profile = JSON.parse(fs.readFileSync(profilePath, "utf8"));
+    profile.game.code_origin = "binary_only";
+    fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2) + "\n", "utf8");
+    runCli(["doctor", "--project", proj]);
+    assert.equal(runCli(["frontier", "init", "--project", proj]).status, 0);
+    assert.equal(runCli(["sandbox", "policy", "--project", proj]).status, 0);
+
+    const logL3 = () => runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L3", "--hypothesis", "forge lifter", "--flips", "A-01", "--predicted", "tool builds", "--oracle", "O-1"]);
+    // No evidence: locked.
+    assert.equal(logL3().status, 1);
+
+    const doctor = JSON.parse(runCli(["sandbox", "doctor", "--project", proj, "--json"]).stdout);
+    if (doctor.backend === "none") return; // gate cannot pass here; refusal above is the assertion
+    const policy = JSON.parse(fs.readFileSync(path.join(proj, "frontier", "sandbox-policy.json"), "utf8"));
+    fs.writeFileSync(
+      path.join(proj, "frontier", "sandbox-gate.json"),
+      JSON.stringify({
+        schema_version: "1.0",
+        backend: doctor.backend,
+        distro: doctor.distro,
+        policy_hash: policyHash(policy),
+        timestamp: new Date().toISOString(),
+        attempts: [{ id: "egress-ip", escaped: false, detail: "contained" }],
+        passed: true,
+      }, null, 2) + "\n",
+      "utf8"
+    );
+    // Valid evidence: unlocked.
+    const unlocked = logL3();
+    assert.equal(unlocked.status, 0, unlocked.stderr);
+
+    // Forged tool registry: unregistered and changed tools are rejected.
+    fs.mkdirSync(path.join(proj, "frontier", "tools"), { recursive: true });
+    fs.writeFileSync(path.join(proj, "frontier", "tools", "lifter.mjs"), "console.log('lift');\n", "utf8");
+    const unregistered = runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L3", "--hypothesis", "use lifter", "--flips", "A-02", "--predicted", "lifts", "--oracle", "O-1", "--tools", "lifter"]);
+    assert.equal(unregistered.status, 1);
+    assert.equal(runCli(["frontier", "tool", "register", "--project", proj, "--name", "lifter", "--file", "frontier/tools/lifter.mjs"]).status, 0);
+    const registered = runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L3", "--hypothesis", "use lifter", "--flips", "A-02", "--predicted", "lifts", "--oracle", "O-1", "--tools", "lifter"]);
+    assert.equal(registered.status, 0, registered.stderr);
+    fs.writeFileSync(path.join(proj, "frontier", "tools", "lifter.mjs"), "console.log('changed');\n", "utf8");
+    const changed = runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L3", "--hypothesis", "use lifter again", "--flips", "A-03", "--predicted", "lifts", "--oracle", "O-1", "--tools", "lifter"]);
+    assert.equal(changed.status, 1);
+    assert.match(changed.stderr, /changed since registration/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

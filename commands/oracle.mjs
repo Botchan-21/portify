@@ -194,8 +194,10 @@ export function cmdSandbox(args) {
       console.error("sandbox run requires --argv '[\"node\",\"experiment.mjs\"]'");
       process.exit(2);
     }
+    const backendInfo = detectBackend();
+    policy.sandbox_gate_passed = gateStatus({ projectDir, policy, backendInfo }).passed;
     const result = runInSandbox({
-      backendInfo: detectBackend(),
+      backendInfo,
       policy,
       argv,
       projectDir,
