@@ -673,6 +673,8 @@ export function cmdSelftest() {
     const planned = { seq: 1, timestamp: "2026-01-01T00:00:00.000Z", blocker: "B-001", hypothesis: "h", flips: "A-01", level: "L1", predicted_outcome: "p", oracle: "O-x", result: "planned" };
     const resolution = { seq: 2, timestamp: "2026-01-01T01:00:00.000Z", blocker: "B-001", hypothesis: "h", flips: "A-01", level: "L1", oracle: "O-x", result: "confirmed", resolves: 1, observed: "looks fine" };
     fs.writeFileSync(path.join(tmpPromoteDir, "frontier", "experiments.jsonl"), JSON.stringify(planned) + "\n" + JSON.stringify(resolution) + "\n", "utf8");
+    fs.writeFileSync(path.join(tmpPromoteDir, "frontier", "blockers.json"), "[]\n", "utf8");
+    fs.writeFileSync(path.join(tmpPromoteDir, "frontier", "budget.json"), JSON.stringify(defaultBudget(), null, 2) + "\n", "utf8");
     fs.writeFileSync(path.join(tmpPromoteDir, "frontier", "oracles.json"), JSON.stringify({ schema_version: "1.0", oracles: [{ id: "O-x", kind: "file-contains", locked: true, lock_hash: "abc" }] }, null, 2) + "\n", "utf8");
     const assessed = promotionCandidates(tmpPromoteDir);
     results.push({
