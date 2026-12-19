@@ -20,7 +20,7 @@ import { detectBackend, buildSandboxCommand } from "../lib/sandbox-backend.mjs";
 import { runEscapeTest, gateStatus, policyHash } from "../lib/sandbox-escape.mjs";
 import { initVerifier, loadVerifier, signVerdict, verifyVerdictSignature } from "../lib/verifier.mjs";
 import { lintClaims } from "../lib/claims.mjs";
-import { promotionCandidates } from "../lib/promote.mjs";
+import { promotionCandidates, applyPromotion } from "../lib/promote.mjs";
 import { addMemoryEntry, searchMemory, validateMemoryEntry } from "../lib/memory.mjs";
 
 /**
@@ -715,6 +715,14 @@ export function cmdSelftest() {
   } finally {
     fs.rmSync(tmpMemoryDir, { recursive: true, force: true });
   }
+
+  // 39. Sabotage: promotion without human approval MUST be refused
+  const noApprovalPromotion = applyPromotion(os.tmpdir(), { experimentSeq: 1, to: "memory" });
+  results.push({
+    id: "sabotage.promote-requires-approval",
+    pass: !noApprovalPromotion.ok && /approved-by/.test(noApprovalPromotion.errors[0]),
+    detail: "promotion without --approved-by is refused before anything is read or written",
+  });
 
   const allPassed = results.every((r) => r.pass);
   console.log(`\n=== portify selftest (Sabotage Suite v${VERSION}) ===`);

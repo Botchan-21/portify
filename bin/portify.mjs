@@ -74,6 +74,7 @@ Usage:
   portify oracle          <add|lock|run|list> --project <dir> --id O-<name> [--kind command|file-contains|receipt-check] [--argv '["node","check.mjs"]'] [--file <path>] [--pattern <regex>] [--receipt <path>] [--check-id <id>] [--files a,b] [--hidden]
   portify claims          lint --project <dir> [--json]
   portify promote         candidates --project <dir> [--json]
+  portify promote         apply --project <dir> --experiment <n> --to memory|pattern --approved-by <name>
   portify memory          <list|search> [--query "..."] [--path-family <family>] [--json]
   portify memory          add --path-family <family> --flips <assumption> --resolution "..." --project <id> --experiment <n> --approved-by <name>
   portify memory          retract --id <entry> --reason "..."

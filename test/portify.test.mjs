@@ -1656,3 +1656,40 @@ test("v3.3.0 phase 2: memory store, search, retract, frontier next suggestions",
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("v3.3.0 phase 3: promote apply requires approval, rejects ineligible and duplicates", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-promote-apply-"));
+  const env = { ...process.env, PORTIFY_MEMORY_DIR: path.join(root, "memory") };
+  const run = (argv) => spawnSync(process.execPath, [CLI, ...argv], { encoding: "utf8", env });
+  try {
+    const proj = path.join(root, "ports", "applygame");
+    assert.equal(runCli(["init", "--dir", proj, "--id", "applygame", "--from", "windows-x64", "--to", "android-arm64", "--path", "engine-rebuild", "--mode", "decoupled-shell"]).status, 0);
+    const profilePath = path.join(proj, "port-profile.json");
+    const profile = JSON.parse(fs.readFileSync(profilePath, "utf8"));
+    profile.game.code_origin = "binary_only";
+    fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2) + "\n", "utf8");
+    runCli(["doctor", "--project", proj]);
+    assert.equal(runCli(["frontier", "init", "--project", proj]).status, 0);
+    fs.writeFileSync(path.join(proj, "ref.txt"), "PASS\n", "utf8");
+    assert.equal(runCli(["oracle", "add", "--project", proj, "--id", "O-ref", "--kind", "file-contains", "--file", "ref.txt", "--pattern", "PASS", "--files", "ref.txt"]).status, 0);
+    assert.equal(runCli(["oracle", "lock", "--project", proj, "--id", "O-ref"]).status, 0);
+    assert.equal(runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L1", "--hypothesis", "ref matches", "--flips", "A-01", "--predicted", "PASS", "--oracle", "O-ref"]).status, 0);
+    assert.equal(runCli(["frontier", "log", "--project", proj, "--blocker", "B-001", "--level", "L1", "--hypothesis", "wrong", "--flips", "A-02", "--predicted", "FAIL", "--oracle", "O-ref"]).status, 0);
+    assert.equal(runCli(["oracle", "run", "--project", proj, "--id", "O-ref"]).status, 0);
+    assert.equal(runCli(["frontier", "log", "--project", proj, "--resolve", "1", "--result", "confirmed", "--observed", "PASS"]).status, 0);
+    assert.equal(runCli(["frontier", "log", "--project", proj, "--resolve", "2", "--result", "refuted", "--observed", "no"]).status, 0);
+
+    assert.equal(run(["promote", "apply", "--project", proj, "--experiment", "1", "--to", "memory"]).status, 1);
+    assert.equal(run(["promote", "apply", "--project", proj, "--experiment", "2", "--to", "memory", "--approved-by", "owner"]).status, 1);
+    const applied = run(["promote", "apply", "--project", proj, "--experiment", "1", "--to", "memory", "--approved-by", "owner"]);
+    assert.equal(applied.status, 0, applied.stderr);
+    assert.equal(run(["promote", "apply", "--project", proj, "--experiment", "1", "--to", "memory", "--approved-by", "owner"]).status, 1);
+    const pattern = run(["promote", "apply", "--project", proj, "--experiment", "1", "--to", "pattern", "--approved-by", "owner"]);
+    assert.equal(pattern.status, 0, pattern.stderr);
+    const promoted = JSON.parse(fs.readFileSync(path.join(proj, "patterns", "promoted.json"), "utf8"));
+    assert.equal(promoted.patterns.length, 1);
+    assert.equal(promoted.patterns[0].provenance.approved_by, "owner");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

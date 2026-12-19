@@ -161,3 +161,11 @@ Cross-port memory is only as trustworthy as what enters it. A finding becomes a 
 - Entries require full provenance including `approved_by`; secret-looking material is rejected. Schema: `schemas/memory-entry.schema.json`.
 - `portify memory add|list|search|retract`: deterministic keyword search with path-family/blocker-class filters. Retraction keeps the entry with status and reason; history stays auditable.
 - `frontier next` attaches up to three relevant memory suggestions with provenance. Suggestions never override an oracle, a gate, or the governor.
+
+### Promotion with human approval (3.3.0 phase 3)
+
+```bash
+portify promote apply --project <dir> --experiment <n> --to memory|pattern --approved-by <name>
+```
+
+Promotion is never automatic. `--approved-by` is mandatory and recorded in provenance; ineligible experiments (refuted, planned, unsigned under a verifier) are rejected with the reason; duplicates are detected by promotion hash. `--to memory` writes a T3 entry; `--to pattern` writes a T2 proposal to `patterns/promoted.json` in the project for review through the normal PR flow — never a silent commit.

@@ -27,7 +27,7 @@ import {
   verifyReceipt,
 } from "../lib/verifier.mjs";
 import { lintClaims } from "../lib/claims.mjs";
-import { promotionCandidates } from "../lib/promote.mjs";
+import { promotionCandidates, applyPromotion } from "../lib/promote.mjs";
 import { addMemoryEntry, loadMemoryEntries, searchMemory, retractMemoryEntry, memoryDir } from "../lib/memory.mjs";
 
 function fail(errors) {
@@ -372,8 +372,20 @@ export function cmdClaims(args) {
 export function cmdPromote(args) {
   const sub = args._[1] || "candidates";
   const projectDir = path.resolve(args.project || ".");
+  if (sub === "apply") {
+    const result = applyPromotion(projectDir, {
+      experimentSeq: args.experiment !== undefined ? Number(args.experiment) : null,
+      to: args.to || "memory",
+      approvedBy: args["approved-by"] || null,
+    });
+    if (!result.ok) fail(result.errors);
+    console.log(result.destination === "memory"
+      ? `Promoted experiment ${args.experiment} to cross-port memory (entry ${result.entry.id}, approved by ${args["approved-by"]}).`
+      : `Promoted experiment ${args.experiment} as pattern proposal in ${result.file} (approved by ${args["approved-by"]}); review it via the normal PR flow.`);
+    return;
+  }
   if (sub !== "candidates") {
-    console.error(`Unknown promote subcommand '${sub}'. Valid subcommands: candidates`);
+    console.error(`Unknown promote subcommand '${sub}'. Valid subcommands: candidates, apply`);
     process.exit(2);
   }
   const { candidates, ineligible } = promotionCandidates(projectDir);
