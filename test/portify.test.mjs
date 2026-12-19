@@ -1546,3 +1546,43 @@ test("v3.2.0 phase 4: verifier-signed verdicts gate confirmation; receipt signin
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("v3.2.0 phase 5: hidden checkpoint definition stays outside workspace; claims lint", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-hidden-"));
+  try {
+    const proj = path.join(root, "ports", "hiddengame");
+    assert.equal(runCli(["init", "--dir", proj, "--id", "hiddengame", "--from", "windows-x64", "--to", "android-arm64", "--path", "engine-rebuild", "--mode", "decoupled-shell"]).status, 0);
+    const profilePath = path.join(proj, "port-profile.json");
+    const profile = JSON.parse(fs.readFileSync(profilePath, "utf8"));
+    profile.game.code_origin = "binary_only";
+    fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2) + "\n", "utf8");
+    runCli(["doctor", "--project", proj]);
+    assert.equal(runCli(["frontier", "init", "--project", proj]).status, 0);
+
+    // Hidden without verifier is refused.
+    fs.writeFileSync(path.join(proj, "output.txt"), "SECRET-CHECKPOINT-OK\n", "utf8");
+    const refused = runCli(["oracle", "add", "--project", proj, "--id", "O-hidden", "--kind", "file-contains", "--file", "output.txt", "--pattern", "SECRET-CHECKPOINT-OK", "--hidden"]);
+    assert.equal(refused.status, 1);
+
+    const keyDir = path.join(root, "verifier-keys");
+    assert.equal(runCli(["verifier", "init", "--project", proj, "--key-dir", keyDir]).status, 0);
+    assert.equal(runCli(["oracle", "add", "--project", proj, "--id", "O-hidden", "--kind", "file-contains", "--file", "output.txt", "--pattern", "SECRET-CHECKPOINT-OK", "--hidden"]).status, 0);
+    const registryText = fs.readFileSync(path.join(proj, "frontier", "oracles.json"), "utf8");
+    assert.equal(registryText.includes("SECRET-CHECKPOINT-OK"), false);
+    assert.equal(runCli(["oracle", "lock", "--project", proj, "--id", "O-hidden"]).status, 0);
+    const run = runCli(["verifier", "run", "--project", proj, "--id", "O-hidden"]);
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stdout.includes("SECRET"), false);
+
+    // Claims lint: unsupported claim flagged, then supported after receipt.
+    fs.writeFileSync(path.join(proj, "NOTES.md"), "The port is fully playable now.\n", "utf8");
+    const lint = runCli(["claims", "lint", "--project", proj, "--json"]);
+    assert.equal(lint.status, 1);
+    assert.equal(JSON.parse(lint.stdout).findings.length, 1);
+    fs.mkdirSync(path.join(proj, "receipts"), { recursive: true });
+    fs.writeFileSync(path.join(proj, "receipts", "gate-verify.json"), JSON.stringify({ gate: "verify", result: "PASSED", checks: [] }, null, 2) + "\n", "utf8");
+    assert.equal(runCli(["claims", "lint", "--project", proj]).status, 0);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

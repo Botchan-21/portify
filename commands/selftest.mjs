@@ -19,6 +19,7 @@ import { defaultSandboxPolicy, validateSandboxPolicy } from "../lib/sandbox.mjs"
 import { detectBackend, buildSandboxCommand } from "../lib/sandbox-backend.mjs";
 import { runEscapeTest, gateStatus, policyHash } from "../lib/sandbox-escape.mjs";
 import { initVerifier, loadVerifier, signVerdict, verifyVerdictSignature } from "../lib/verifier.mjs";
+import { lintClaims } from "../lib/claims.mjs";
 
 /**
  * Sabotage Selftest Suite (`portify selftest`, v1.0.0 — 16 deterministic sabotage gates):
@@ -646,6 +647,21 @@ export function cmdSelftest() {
     });
   } finally {
     fs.rmSync(tmpVerifierDir, { recursive: true, force: true });
+  }
+
+  // 36. Sabotage: unsupported claims in project docs MUST be flagged;
+  // negated claims must not be
+  const tmpClaimsDir = fs.mkdtempSync(path.join(os.tmpdir(), "portify-claims-"));
+  try {
+    fs.writeFileSync(path.join(tmpClaimsDir, "NOTES.md"), "The port is fully playable and release-ready.\nIt is not playable on low-end devices yet.\n", "utf8");
+    const lint = lintClaims(tmpClaimsDir);
+    results.push({
+      id: "sabotage.claims-lint",
+      pass: lint.findings.length === 2 && lint.findings.every((f) => f.line === 1),
+      detail: "playable + release-ready flagged without receipts; negated claim ignored",
+    });
+  } finally {
+    fs.rmSync(tmpClaimsDir, { recursive: true, force: true });
   }
 
   const allPassed = results.every((r) => r.pass);

@@ -80,6 +80,16 @@ portify verifier verify-receipt --project <dir> --receipt receipts/gate-verify.j
 - Rotation archives the old public key so old verdicts stay verifiable, and the rotation record is signed by the old key when available.
 - A signature proves the verdict came from the key holder, not that the oracle is correct. What it prevents is the agent inventing a verdict.
 
+### Hidden checkpoints and claims lint (3.2.0 phase 5)
+
+```bash
+portify oracle add --project <dir> --id O-checkpoint-3 --kind file-contains --file output.txt --pattern "<secret>" --files ref.bin --hidden
+portify claims lint --project <dir> [--json]
+```
+
+- A `--hidden` oracle's definition and backing files are copied into the verifier's directory outside the workspace; the project registry records only the id and where the definition is held. The agent being judged cannot read the checkpoint it will be judged by, and verdict details do not leak the pattern. Hidden checkpoints require an initialized verifier and run through `verifier run` for signed verdicts.
+- `claims lint` scans the project's Markdown documents (root and `frontier/`) for strong claims — playable, 100% complete, all tests pass, no known issues, release-ready — and checks them against receipts. Playable/complete claims need `gate-verify` PASSED; release claims additionally need `human_signoff`. Unsupported claims are findings with file and line; negated or goal phrasing ("not playable yet", "until it is playable") is not flagged.
+
 ## Sandbox policy and audit
 
 ```bash

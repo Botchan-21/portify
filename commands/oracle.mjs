@@ -26,6 +26,7 @@ import {
   signReceipt,
   verifyReceipt,
 } from "../lib/verifier.mjs";
+import { lintClaims } from "../lib/claims.mjs";
 
 function fail(errors) {
   console.error(`Oracle error:\n  - ${errors.join("\n  - ")}`);
@@ -50,6 +51,12 @@ export function cmdOracle(args) {
       : args.files
         ? String(args.files).split(",").map((s) => s.trim()).filter(Boolean)
         : [];
+    let hiddenDir = null;
+    if (args.hidden) {
+      const verifier = loadVerifier(projectDir);
+      if (!verifier) fail(["hidden checkpoint oracles are held by the verifier; run `portify verifier init` first"]);
+      hiddenDir = path.dirname(verifier.key_ref);
+    }
     const result = addOracle(projectDir, {
       id: args.id,
       kind: args.kind,
@@ -63,9 +70,11 @@ export function cmdOracle(args) {
       expect_exit: args["expect-exit"] !== undefined ? Number(args["expect-exit"]) : 0,
       timeout_seconds: args.timeout ? Number(args.timeout) : 120,
       files,
-    });
+    }, { hiddenDir });
     if (!result.ok) fail(result.errors);
-    console.log(`Oracle ${result.oracle.id} registered (${result.oracle.kind}). Lock it before any experiment: portify oracle lock --project ${projectDir} --id ${result.oracle.id}`);
+    console.log(result.oracle.hidden
+      ? `Hidden checkpoint ${result.oracle.id} registered with the verifier (definition outside the workspace). Lock it: portify oracle lock --project ${projectDir} --id ${result.oracle.id}`
+      : `Oracle ${result.oracle.id} registered (${result.oracle.kind}). Lock it before any experiment: portify oracle lock --project ${projectDir} --id ${result.oracle.id}`);
     return;
   }
 
@@ -333,4 +342,27 @@ export function cmdVerifier(args) {
 
   console.error(`Unknown verifier subcommand '${sub}'. Valid subcommands: init, status, run, rotate, sign-receipt, verify-receipt`);
   process.exit(2);
+}
+
+export function cmdClaims(args) {
+  const sub = args._[1] || "lint";
+  const projectDir = path.resolve(args.project || ".");
+  if (sub !== "lint") {
+    console.error(`Unknown claims subcommand '${sub}'. Valid subcommands: lint`);
+    process.exit(2);
+  }
+  const { findings, support } = lintClaims(projectDir);
+  if (args.json) {
+    console.log(JSON.stringify({ findings, support }, null, 2));
+  } else if (findings.length === 0) {
+    console.log(`Claims lint clean. gate-verify=${support.verify_result || "no receipt"}, human_signoff=${support.human_signoff ? "present" : "absent"}.`);
+  } else {
+    console.log(`\n=== portify claims lint: ${findings.length} unsupported claim(s) ===`);
+    for (const finding of findings) {
+      console.log(`  ${finding.file}:${finding.line} [${finding.claim}] ${finding.text}`);
+      console.log(`    ${finding.reason}`);
+    }
+    console.log("");
+  }
+  process.exitCode = findings.length === 0 ? 0 : 1;
 }
