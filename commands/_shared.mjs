@@ -10,7 +10,7 @@ import { validateReceiptObject } from "../lib/schema.mjs";
 export const __filename = fileURLToPath(import.meta.url);
 export const __dirname = path.dirname(__filename);
 export const PORTIFY_ROOT = path.resolve(__dirname, "..");
-export const VERSION = "3.4.0";
+export const VERSION = "3.5.0";
 export const IS_WIN = process.platform === "win32";
 export const EXEC_MAX_BUFFER = 32 * 1024 * 1024;
 export const VALID_LANES = ["headless", "adb", "avd", "pc", "parity"];

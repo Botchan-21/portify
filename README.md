@@ -1,7 +1,9 @@
-# portify (v3.4.0)
+# portify (v3.5.0)
 
 **Gated, schema-validated AI Agent Skill and deterministic CLI pipeline for cross-platform game porting** — spanning Console → Android, Console → PC, PC → Android, and chained pivots (e.g., Console → PC → Android or Mobile → PC).
 
+> **New in v3.5.0 — Memory Health:** memory conflict detection with human supersede, staleness/health reporting, frame-diff and trace-diff oracles with locked tolerance/reference, and artifact schema migration that refuses newer schemas.
+>
 > **New in v3.4.0 — Proof (Ubuntu focus):** bubblewrap sandbox gate proven by the escape-test battery on Linux with backend version reporting, signed ledger checkpoints anchoring the experiment chain, deterministic governor fuzzing, and an end-to-end dogfood ladder. Windows/WSL2 gate proof remains pending a real machine; see `references/proof.md`.
 >
 > **New in v3.3.0 — Memory & Measurement:** promotion candidates from confirmed signed findings, three-tier cross-port memory with mandatory human approval and provenance, Frontier Bench guardrail scenarios, and budget calibration from real ledger data. See `references/memory.md` and `references/frontier-bench.md`.

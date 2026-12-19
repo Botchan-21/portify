@@ -1849,3 +1849,50 @@ test("v3.4.0 phase 4: governor invariants hold under deterministic fuzzing", asy
     }
   }
 });
+
+test("v3.5.0: memory conflict, health, frame/trace oracles, migration", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-350-"));
+  const env = { ...process.env, PORTIFY_MEMORY_DIR: path.join(root, "memory") };
+  const run = (argv) => spawnSync(process.execPath, [CLI, ...argv], { encoding: "utf8", env });
+  try {
+    const add = (resolution, extra = []) => run(["memory", "add", "--path-family", "compat-layer", "--flips", "A-01", "--resolution", resolution, "--project", "game-a", "--experiment", "1", "--approved-by", "owner", ...extra]);
+    assert.equal(add("shim the service").status, 0);
+    const conflict = add("replace the service");
+    assert.equal(conflict.status, 1);
+    assert.match(conflict.stderr, /memory conflict/);
+    const first = JSON.parse(run(["memory", "list", "--json"]).stdout)[0];
+    assert.equal(add("replace the service", ["--supersede", first.id]).status, 0);
+    const health = JSON.parse(run(["memory", "health", "--json"]).stdout);
+    assert.equal(health.healthy, true);
+    assert.equal(health.superseded, 1);
+    assert.equal(health.active, 1);
+
+    const proj = path.join(root, "ports", "oracle350");
+    assert.equal(runCli(["init", "--dir", proj, "--id", "oracle350", "--from", "windows-x64", "--to", "android-arm64", "--path", "engine-rebuild", "--mode", "decoupled-shell"]).status, 0);
+    const frame = Buffer.alloc(4 * 4 * 4, 100);
+    const frameNear = Buffer.alloc(4 * 4 * 4, 104);
+    fs.writeFileSync(path.join(proj, "frame.rgba"), frameNear);
+    fs.writeFileSync(path.join(proj, "frame-ref.rgba"), frame);
+    assert.equal(runCli(["oracle", "add", "--project", proj, "--id", "O-frame", "--kind", "frame-diff", "--file", "frame.rgba", "--reference", "frame-ref.rgba", "--width", "4", "--height", "4", "--files", "frame-ref.rgba"]).status, 0);
+    assert.equal(runCli(["oracle", "lock", "--project", proj, "--id", "O-frame"]).status, 0);
+    assert.equal(runCli(["oracle", "run", "--project", proj, "--id", "O-frame"]).status, 0);
+    fs.writeFileSync(path.join(proj, "trace.txt"), "open save\nplay audio\n");
+    fs.writeFileSync(path.join(proj, "trace-ref.txt"), "open save\nplay audio\n");
+    assert.equal(runCli(["oracle", "add", "--project", proj, "--id", "O-trace", "--kind", "trace-diff", "--file", "trace.txt", "--reference", "trace-ref.txt", "--files", "trace-ref.txt"]).status, 0);
+    assert.equal(runCli(["oracle", "lock", "--project", proj, "--id", "O-trace"]).status, 0);
+    assert.equal(runCli(["oracle", "run", "--project", proj, "--id", "O-trace"]).status, 0);
+
+    const planPath = path.join(proj, "port-plan.json");
+    const plan = JSON.parse(fs.readFileSync(planPath, "utf8"));
+    delete plan.schema_version;
+    fs.writeFileSync(planPath, JSON.stringify(plan, null, 2) + "\n", "utf8");
+    assert.equal(runCli(["migrate", "--project", proj]).status, 0);
+    assert.equal(JSON.parse(fs.readFileSync(planPath, "utf8")).schema_version, "1.0");
+    const newer = JSON.parse(fs.readFileSync(planPath, "utf8"));
+    newer.schema_version = "9.0";
+    fs.writeFileSync(planPath, JSON.stringify(newer, null, 2) + "\n", "utf8");
+    assert.equal(runCli(["migrate", "--project", proj]).status, 1);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

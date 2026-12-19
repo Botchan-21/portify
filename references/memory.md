@@ -42,6 +42,12 @@ There is no automatic promotion path, by design.
   governor. If memory and a locked oracle disagree, the oracle wins and
   the entry is a retraction candidate.
 
+## Conflicts and health (3.5.0)
+
+Adding an entry that flips the same assumption in the same path family with a different resolution is a conflict: it is rejected until a human supersedes the old entry (`memory add --supersede <id>`) or retracts it. The superseded entry stays in the store with its status and replacement recorded. Entries carry creation context (platform) alongside provenance.
+
+`portify memory health [--stale-days N]` reports active/superseded/retracted counts, active conflicts, and entries older than the staleness threshold. Unhealthy (active conflicts) exits non-zero.
+
 ## Retraction and staleness
 
 `memory retract --id <entry> --reason "..."` keeps the entry with status

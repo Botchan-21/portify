@@ -30,8 +30,9 @@ import {
 import { loadFrontierState } from "../lib/frontier-ledger.mjs";
 import { lintClaims } from "../lib/claims.mjs";
 import { promotionCandidates, applyPromotion } from "../lib/promote.mjs";
-import { addMemoryEntry, loadMemoryEntries, searchMemory, retractMemoryEntry, memoryDir } from "../lib/memory.mjs";
+import { addMemoryEntry, loadMemoryEntries, searchMemory, retractMemoryEntry, memoryDir, memoryHealth } from "../lib/memory.mjs";
 import { runBench } from "../lib/bench.mjs";
+import { inspectArtifacts, migrateArtifacts } from "../lib/migrate.mjs";
 
 function fail(errors) {
   console.error(`Oracle error:\n  - ${errors.join("\n  - ")}`);
@@ -51,7 +52,7 @@ export function cmdOracle(args) {
         fail(['--argv must be a JSON array, for example --argv \'["node","check.mjs"]\'']);
       }
     }
-    const files = args.file && args.kind !== "file-contains"
+    const files = args.file && !["file-contains", "frame-diff", "trace-diff"].includes(args.kind)
       ? String(args.file).split(",").map((s) => s.trim()).filter(Boolean)
       : args.files
         ? String(args.files).split(",").map((s) => s.trim()).filter(Boolean)
@@ -67,10 +68,15 @@ export function cmdOracle(args) {
       kind: args.kind,
       description: args.description || "",
       argv,
-      file: args.kind === "file-contains" ? args.file : null,
+      file: ["file-contains", "frame-diff", "trace-diff"].includes(args.kind) ? args.file : null,
       pattern: args.pattern || null,
       receipt: args.receipt || null,
       check_id: args["check-id"] || null,
+      reference: args.reference || null,
+      width: args.width ? Number(args.width) : null,
+      height: args.height ? Number(args.height) : null,
+      tolerance: args.tolerance !== undefined ? Number(args.tolerance) : 8,
+      max_diff_ratio: args["max-diff-ratio"] !== undefined ? Number(args["max-diff-ratio"]) : 0.01,
       expect_status: args["expect-status"] || "pass",
       expect_exit: args["expect-exit"] !== undefined ? Number(args["expect-exit"]) : 0,
       timeout_seconds: args.timeout ? Number(args.timeout) : 120,
@@ -437,7 +443,7 @@ export function cmdMemory(args) {
         experiment_seq: args.experiment !== undefined ? Number(args.experiment) : null,
         approved_by: args["approved-by"] || null,
       },
-    });
+    }, { supersede: args.supersede || null });
     if (!result.ok) fail(result.errors);
     console.log(`Memory entry ${result.entry.id} stored (${result.entry.tier}, ${memoryDir()}).`);
     return;
@@ -478,7 +484,25 @@ export function cmdMemory(args) {
     console.log(`Memory entry ${result.entry.id} retracted: ${result.entry.retraction_reason}`);
     return;
   }
-  console.error(`Unknown memory subcommand '${sub}'. Valid subcommands: add, list, search, retract`);
+  if (sub === "health") {
+    const report = memoryHealth({ staleDays: args["stale-days"] ? Number(args["stale-days"]) : 180 });
+    if (args.json) {
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      console.log(`\n=== portify memory health ===`);
+      console.log(`Entries ${report.total} (active ${report.active}, superseded ${report.superseded}, retracted ${report.retracted})`);
+      for (const conflict of report.conflicts) {
+        console.log(`  [CONFLICT] ${conflict.path_family} flips ${conflict.assumption_flipped}: ${conflict.entries.join(" vs ")}`);
+      }
+      for (const stale of report.stale) {
+        console.log(`  [STALE ${stale.age_days}d] ${stale.id} flips ${stale.assumption_flipped}: ${stale.resolution}`);
+      }
+      console.log(report.healthy ? "Healthy: no active conflicts.\n" : "Unhealthy: resolve conflicts by superseding or retracting.\n");
+    }
+    process.exitCode = report.healthy ? 0 : 1;
+    return;
+  }
+  console.error(`Unknown memory subcommand '${sub}'. Valid subcommands: add, list, search, retract, health`);
   process.exit(2);
 }
 
@@ -499,4 +523,23 @@ export function cmdBench(args) {
     console.log("");
   }
   process.exitCode = report.score === report.total ? 0 : 1;
+}
+
+export function cmdMigrate(args) {
+  const projectDir = path.resolve(args.project || ".");
+  if (args.check) {
+    const inspected = inspectArtifacts(projectDir);
+    if (args.json) console.log(JSON.stringify(inspected, null, 2));
+    else for (const a of inspected) console.log(`  ${a.file}: ${a.status} (schema ${a.schema_version || "none"})`);
+    process.exitCode = inspected.some((a) => a.status === "newer-than-cli" || a.status === "unreadable") ? 1 : 0;
+    return;
+  }
+  const result = migrateArtifacts(projectDir);
+  if (!result.ok) fail(result.errors);
+  if (args.json) {
+    console.log(JSON.stringify(result, null, 2));
+    return;
+  }
+  if (result.migrated.length === 0) console.log("All artifacts already at current schema.");
+  for (const m of result.migrated) console.log(`Migrated ${m.file}: ${m.from || "unversioned"} -> ${m.to}`);
 }
