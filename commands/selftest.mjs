@@ -17,6 +17,7 @@ import { defaultBudget, governExperiment, verifyLedger, entryHash } from "../lib
 import { addOracle, lockOracle, runOracle, verifyOracleIntegrity, loadOracles, getOracle, confirmationGate } from "../lib/oracle.mjs";
 import { defaultSandboxPolicy, validateSandboxPolicy } from "../lib/sandbox.mjs";
 import { detectBackend, buildSandboxCommand } from "../lib/sandbox-backend.mjs";
+import { runEscapeTest, gateStatus, policyHash } from "../lib/sandbox-escape.mjs";
 
 /**
  * Sabotage Selftest Suite (`portify selftest`, v1.0.0 — 16 deterministic sabotage gates):
@@ -572,6 +573,40 @@ export function cmdSelftest() {
       winNoDistro.backend === "none",
     detail: "no-backend and L3-without-gate refused; L2 command carries net namespace; macOS and missing-distro honestly none",
   });
+
+  // 33. Sabotage: one escaped attempt MUST fail the gate; stale evidence MUST expire
+  const tmpGateDir = fs.mkdtempSync(path.join(os.tmpdir(), "portify-gate-"));
+  try {
+    fs.mkdirSync(path.join(tmpGateDir, "frontier"), { recursive: true });
+    const policy = defaultSandboxPolicy();
+    const contained = runEscapeTest({
+      projectDir: tmpGateDir,
+      policy,
+      backendInfo: { backend: "linux-bwrap" },
+      runner: () => ({ ok: true, status: 0, stdout: "CONTAINED\n" }),
+    });
+    const gateOk = gateStatus({ projectDir: tmpGateDir, policy, backendInfo: { backend: "linux-bwrap" } });
+    const changedPolicy = { ...policy, limits: { ...policy.limits, memory_mb: 4096 } };
+    const gateStale = gateStatus({ projectDir: tmpGateDir, policy: changedPolicy, backendInfo: { backend: "linux-bwrap" } });
+    const escaped = runEscapeTest({
+      projectDir: tmpGateDir,
+      policy,
+      backendInfo: { backend: "linux-bwrap" },
+      runner: ({ id }) => ({ ok: true, status: 0, stdout: id === "egress-ip" ? "ESCAPED\n" : "CONTAINED\n" }),
+    });
+    const gateFailed = gateStatus({ projectDir: tmpGateDir, policy, backendInfo: { backend: "linux-bwrap" } });
+    results.push({
+      id: "sabotage.sandbox-escape-gate",
+      pass:
+        contained.ok && contained.evidence.passed && gateOk.passed &&
+        !gateStale.passed &&
+        escaped.ok && !escaped.evidence.passed && !gateFailed.passed &&
+        policyHash(policy) !== policyHash(changedPolicy),
+      detail: "all-contained passes; policy change expires gate; one escape fails it",
+    });
+  } finally {
+    fs.rmSync(tmpGateDir, { recursive: true, force: true });
+  }
 
   const allPassed = results.every((r) => r.pass);
   console.log(`\n=== portify selftest (Sabotage Suite v${VERSION}) ===`);

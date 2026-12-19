@@ -1420,3 +1420,27 @@ test("v3.2.0 phase 1: sandbox doctor reports backend honestly and run refuses ab
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("v3.2.0 phase 2: escape-test writes gate evidence and doctor reflects it", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-escape-"));
+  try {
+    const proj = path.join(root, "ports", "escapegame");
+    assert.equal(runCli(["init", "--dir", proj, "--id", "escapegame", "--from", "windows-x64", "--to", "android-arm64", "--path", "engine-rebuild", "--mode", "decoupled-shell"]).status, 0);
+    assert.equal(runCli(["sandbox", "policy", "--project", proj]).status, 0);
+    const escape = runCli(["sandbox", "escape-test", "--project", proj, "--json"]);
+    if (escape.status === 1 && /no isolation backend/.test(escape.stderr)) {
+      // Honest refusal on machines without a backend (e.g. macOS CI).
+      const doctor = JSON.parse(runCli(["sandbox", "doctor", "--project", proj, "--json"]).stdout);
+      assert.equal(doctor.sandbox_gate_passed, false);
+      return;
+    }
+    const evidence = JSON.parse(escape.stdout);
+    assert.ok(Array.isArray(evidence.attempts) && evidence.attempts.length >= 7);
+    assert.equal(evidence.passed, escape.status === 0);
+    assert.equal(fs.existsSync(path.join(proj, "frontier", "sandbox-gate.json")), true);
+    const doctor = JSON.parse(runCli(["sandbox", "doctor", "--project", proj, "--json"]).stdout);
+    assert.equal(doctor.sandbox_gate_passed, evidence.passed);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

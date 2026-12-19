@@ -88,7 +88,17 @@ portify sandbox run --project <dir> --level L2 --argv '["node","experiment.mjs"]
 - macOS: no backend in 3.2.0; the gate is unavailable and L3+ stays locked, stated plainly instead of simulated.
 - Inside the backend the experiment runs under a fresh network namespace (egress and DNS dead by construction), ulimit resource caps from the policy, and a secret-scrubbed environment.
 - Backend `none` refuses to run. There is no silent fallback to the host, and a backend that fails to start is a refusal, not a downgrade.
-- Phase 1 proves command construction and refusal paths. Whether this machine's backend actually denies escapes is proven by the phase 2 escape test; the gate stays unpassed until then.
+- Phase 1 proves command construction and refusal paths. Whether this machine's backend actually denies escapes is proven by the escape test below; the gate stays unpassed until then.
+
+### Escape test and gate evidence (3.2.0 phase 2)
+
+```bash
+portify sandbox escape-test --project <dir> [--json]
+```
+
+The battery runs inside the sandbox: egress to a public IP, DNS lookup, reading the oracle sentinel, reading and writing outside the workspace, reading a secret environment variable, and reaching a package registry. Every attempt must print CONTAINED; one ESCAPED — or one attempt that cannot run at all — fails the gate with the reason recorded.
+
+Evidence lands in `frontier/sandbox-gate.json` with the backend and the policy hash it was proven under. Changing the policy or the backend expires the gate until the test runs again. The policy's `sandbox_gate_passed` flag mirrors the evidence and is never set by hand. On Linux, `bwrap` (bubblewrap) is preferred when present because it provides real bind-mount confinement and masks the oracle directory; plain `unshare` network-namespace isolation does not confine the filesystem, and the escape test will say so.
 
 ## Release state (v3.1.0)
 

@@ -17,6 +17,7 @@ import {
   auditSandbox,
 } from "../lib/sandbox.mjs";
 import { detectBackend, runInSandbox } from "../lib/sandbox-backend.mjs";
+import { runEscapeTest, gateStatus } from "../lib/sandbox-escape.mjs";
 
 function fail(errors) {
   console.error(`Oracle error:\n  - ${errors.join("\n  - ")}`);
@@ -157,10 +158,10 @@ export function cmdSandbox(args) {
       capabilities: info.capabilities || null,
       reason: info.reason || null,
       policy_present: Boolean(policy),
-      sandbox_gate_passed: Boolean(policy?.sandbox_gate_passed),
-      gate_note: policy?.sandbox_gate_passed
-        ? "sandbox gate passed on this machine"
-        : "sandbox gate NOT passed: escape test has not proven this backend yet; L3+ stays locked",
+      sandbox_gate_passed: policy ? gateStatus({ projectDir, policy, backendInfo: info }).passed : false,
+      gate_note: policy
+        ? gateStatus({ projectDir, policy, backendInfo: info }).reason
+        : "sandbox gate NOT passed: no policy; L3+ stays locked",
     };
     if (args.json) {
       console.log(JSON.stringify(report, null, 2));
@@ -209,6 +210,39 @@ export function cmdSandbox(args) {
     return;
   }
 
-  console.error(`Unknown sandbox subcommand '${sub}'. Valid subcommands: policy, audit, doctor, run`);
+  if (sub === "escape-test") {
+    const policy = loadSandboxPolicy(projectDir);
+    if (!policy) {
+      console.error("No sandbox policy. Run `portify sandbox policy --project <dir>` first.");
+      process.exit(2);
+    }
+    const backendInfo = detectBackend();
+    const result = runEscapeTest({ projectDir, policy, backendInfo });
+    if (!result.ok) {
+      console.error(`Escape test refused:\n  - ${result.errors.join("\n  - ")}`);
+      process.exit(1);
+    }
+    const { evidence } = result;
+    // The policy flag mirrors the evidence; it is never set by hand.
+    policy.sandbox_gate_passed = evidence.passed;
+    policy.backend = evidence.backend;
+    fs.writeFileSync(sandboxPolicyFile(projectDir), JSON.stringify(policy, null, 2) + "\n", "utf8");
+    if (args.json) {
+      console.log(JSON.stringify(evidence, null, 2));
+    } else {
+      console.log(`\n=== portify sandbox escape-test (${evidence.backend}) ===`);
+      for (const attempt of evidence.attempts) {
+        console.log(`  ${attempt.escaped ? "[ESCAPED]  " : "[CONTAINED]"} ${attempt.id}${attempt.escaped ? ` — ${attempt.detail}` : ""}`);
+      }
+      console.log(evidence.passed
+        ? "Gate PASSED on this machine. Evidence: frontier/sandbox-gate.json"
+        : "Gate NOT passed. L3+ stays locked; see frontier/sandbox-gate.json");
+      console.log("");
+    }
+    process.exitCode = evidence.passed ? 0 : 1;
+    return;
+  }
+
+  console.error(`Unknown sandbox subcommand '${sub}'. Valid subcommands: policy, audit, doctor, run, escape-test`);
   process.exit(2);
 }
