@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "game_id": "demo-action-rpg",
   "updated_at": "2026-12-17T10:01:49.597Z",
   "repo_commit": "1dbc07f",
@@ -64,6 +64,14 @@
     "SOAK": {
       "status": "not_run",
       "reason": "Not yet executed",
+      "receipt": null,
+      "updated_at": null,
+      "repo_commit": null,
+      "apk_sha256": null
+    },
+    "PERF": {
+      "status": "not_run",
+      "reason": "Not yet executed (added by matrix schema 1.1)",
       "receipt": null,
       "updated_at": null,
       "repo_commit": null,

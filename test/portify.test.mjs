@@ -597,6 +597,12 @@ if (args === "devices") {
   process.stdout.write("No exit info\\n");
 } else if (args.includes("meminfo")) {
   process.stdout.write("TOTAL PSS: 150000\\n");
+} else if (args.includes("PortifyHealth")) {
+  // v3.6.0: Android verify always enforces health + PERF, so the mock port
+  // emits heartbeats with frame-time telemetry like an updated portify_pal.h.
+  for (let i = 0; i < 5; i++) {
+    process.stdout.write("PortifyHealth: run=r9 frame=" + (100 + i * 60) + " draws=40 present_err=0 audio_frames=" + (48000 * (i + 1)) + " audio_peak=0.3 xrun=0 video_frames=0 frame_p99_ms=30 frame_avg_ms=16.7 state=gameplay\\n");
+  }
 } else if (args.includes("PortifyTrace")) {
   process.stdout.write('12-16 12:00:01.000 5001 5001 I chromium: [INFO:CONSOLE(30)] "PortifyTrace: v=1 src=game run=r9 seq=1 op=push state=gameplay symbol=Scene_Map", source: https://appassets.portify.local/shim.js\\n');
 }
@@ -2179,4 +2185,86 @@ test("v3.6.0 phase 3: resolvePerfBudget precedence and performance schema", asyn
   assert.ok(validateAgainstJsonSchema(blankReason, schema).length > 0, "blank opt-out reason is rejected");
   const zeroBudget = { ...demoPlan, performance: { p99_ms_max: 0 } };
   assert.ok(validateAgainstJsonSchema(zeroBudget, schema).length > 0, "p99_ms_max must be positive");
+});
+
+// v3.6.0 phase 4: PERF gate wiring — verify lanes enforce health.perf,
+// matrix schema 1.1, legacy matrix migration.
+test("v3.6.0 phase 4: verify enforces PERF, warn is INCOMPLETE, migrate adds PERF not_run", async () => {
+  const { root, proj } = makeTempProject("perfgate");
+  try {
+    const planPath = path.join(proj, "port-plan.json");
+    const plan = JSON.parse(fs.readFileSync(planPath, "utf8"));
+    plan.performance = { target_tier: "tier-2gb-entry" };
+    fs.writeFileSync(planPath, JSON.stringify(plan, null, 2) + "\n", "utf8");
+
+    const healthLog = path.join(root, "health-333.log");
+    fs.writeFileSync(
+      healthLog,
+      [0, 1, 2, 3, 4]
+        .map(
+          (i) =>
+            `PortifyHealth: run=perf1 frame=${100 + i * 60} draws=40 present_err=0 audio_frames=${48000 * (i + 1)} audio_peak=0.3 xrun=0 frame_p99_ms=333 frame_avg_ms=333 state=gameplay`
+        )
+        .join("\n") + "\n",
+      "utf8"
+    );
+
+    // Enforce (default): 333 ms median vs tier-2gb 50 ms budget fails verify + PERF.
+    const rFail = runCli(["verify", "--project", proj, "--lane", "headless", "--require-perf", "--health-log", healthLog]);
+    assert.equal(rFail.status, 1, `3 FPS fixture must FAIL verify, got ${rFail.status}\n${rFail.stdout}`);
+    const receipt = JSON.parse(fs.readFileSync(path.join(proj, "receipts", "gate-verify-headless.json"), "utf8"));
+    assert.equal(receipt.result, "FAILED");
+    assert.ok(receipt.required_checks.includes("health.perf"), "health.perf is a required check");
+    const perfCheck = receipt.checks.find((c) => c.id === "health.perf");
+    assert.equal(perfCheck.status, "fail");
+    assert.match(perfCheck.message, /333/);
+    assert.match(perfCheck.message, /50/);
+    let matrix = JSON.parse(fs.readFileSync(path.join(proj, "verification-matrix.json"), "utf8"));
+    assert.equal(matrix.schema_version, "1.1");
+    assert.equal(matrix.gates.PERF.status, "fail");
+    assert.equal(matrix.gates.PERF.receipt, "gate-verify-headless.json");
+    assert.equal(matrix.gates.SOAK.status, "not_run", "perf never writes SOAK");
+    assert.equal(matrix.playable_ok, false);
+
+    // Warn mode: receipt INCOMPLETE (never PASSED), PERF gate not rewritten.
+    const rWarn = runCli([
+      "verify", "--project", proj, "--lane", "headless", "--require-perf", "--health-log", healthLog, "--perf-mode", "warn",
+    ]);
+    assert.equal(rWarn.status, 3, `warn mode must be INCOMPLETE, got ${rWarn.status}\n${rWarn.stdout}`);
+    const warnReceipt = JSON.parse(fs.readFileSync(path.join(proj, "receipts", "gate-verify-headless.json"), "utf8"));
+    assert.equal(warnReceipt.result, "INCOMPLETE");
+    assert.equal(warnReceipt.checks.find((c) => c.id === "health.perf").status, "warn");
+    matrix = JSON.parse(fs.readFileSync(path.join(proj, "verification-matrix.json"), "utf8"));
+    assert.equal(matrix.gates.PERF.status, "fail", "warn mode does not rewrite PERF");
+
+    // Invalid perf flags are refused, not silently enforced.
+    assert.equal(runCli(["verify", "--project", proj, "--lane", "headless", "--perf-mode", "off"]).status, 2);
+
+    // Legacy 1.0 matrix: migrate adds PERF not_run with provenance, playable_ok lapses.
+    const legacy = {
+      schema_version: "1.0",
+      game_id: "perfgate",
+      gates: Object.fromEntries(
+        ["BOOT", "VISUAL", "INPUT", "AUDIO", "VIDEO", "LIFECYCLE", "PARITY", "SOAK"].map((g) => [
+          g,
+          { status: "pass", reason: "ok", repo_commit: "abc1234" },
+        ])
+      ),
+      human_signoff: { approved: true, reviewer: "QA", repo_commit: "abc1234" },
+      playable_ok: true,
+    };
+    fs.writeFileSync(path.join(proj, "verification-matrix.json"), JSON.stringify(legacy, null, 2) + "\n", "utf8");
+    const { migrateArtifacts, inspectArtifacts } = await import("../lib/migrate.mjs");
+    assert.equal(inspectArtifacts(proj).find((a) => a.file === "verification-matrix.json").status, "older");
+    const migrated = migrateArtifacts(proj);
+    assert.equal(migrated.ok, true, JSON.stringify(migrated.errors));
+    matrix = JSON.parse(fs.readFileSync(path.join(proj, "verification-matrix.json"), "utf8"));
+    assert.equal(matrix.schema_version, "1.1");
+    assert.equal(matrix.migrated_from, "1.0");
+    assert.equal(matrix.gates.PERF.status, "not_run", "migration never invents a PERF pass");
+    assert.equal(matrix.playable_ok, false, "pre-PERF playable_ok lapses");
+    assert.equal(inspectArtifacts(proj).find((a) => a.file === "verification-matrix.json").status, "current");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

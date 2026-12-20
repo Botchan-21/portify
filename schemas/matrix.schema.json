@@ -1,40 +1,108 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://portify.dev/schemas/matrix.schema.json",
-  "title": "Portify 8-Gate Verification Matrix",
-  "description": "Independent verification gates bound to commit & APK digests. PLAYABLE_OK requires every applicable gate to pass, remain non-stale, AND have explicit human_signoff.",
+  "title": "Portify 9-Gate Verification Matrix",
+  "description": "Independent verification gates bound to commit & APK digests, including the PERF frame-time gate (schema 1.1, v3.6.0). PLAYABLE_OK requires every applicable gate to pass, remain non-stale, AND have explicit human_signoff. Legacy 1.0 matrices without PERF are read as PERF not_run and lose playable_ok until PERF passes or is not_applicable with a reason.",
   "type": "object",
-  "required": ["schema_version", "game_id", "gates", "human_signoff", "playable_ok"],
+  "required": [
+    "schema_version",
+    "game_id",
+    "gates",
+    "human_signoff",
+    "playable_ok"
+  ],
   "properties": {
-    "schema_version": { "type": "string", "const": "1.0" },
-    "game_id": { "type": "string", "minLength": 1 },
-    "updated_at": { "type": "string", "format": "date-time" },
-    "repo_commit": { "type": "string" },
-    "apk_sha256": { "type": ["string", "null"] },
+    "schema_version": {
+      "type": "string",
+      "const": "1.1"
+    },
+    "game_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "repo_commit": {
+      "type": "string"
+    },
+    "apk_sha256": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "gates": {
       "type": "object",
-      "required": ["BOOT", "VISUAL", "INPUT", "AUDIO", "VIDEO", "LIFECYCLE", "PARITY", "SOAK"],
+      "required": [
+        "BOOT",
+        "VISUAL",
+        "INPUT",
+        "AUDIO",
+        "VIDEO",
+        "LIFECYCLE",
+        "PARITY",
+        "SOAK",
+        "PERF"
+      ],
       "properties": {
-        "BOOT": { "$ref": "#/$defs/gateEntry" },
-        "VISUAL": { "$ref": "#/$defs/gateEntry" },
-        "INPUT": { "$ref": "#/$defs/gateEntry" },
-        "AUDIO": { "$ref": "#/$defs/gateEntry" },
-        "VIDEO": { "$ref": "#/$defs/gateEntry" },
-        "LIFECYCLE": { "$ref": "#/$defs/gateEntry" },
-        "PARITY": { "$ref": "#/$defs/gateEntry" },
-        "SOAK": { "$ref": "#/$defs/gateEntry" }
+        "BOOT": {
+          "$ref": "#/$defs/gateEntry"
+        },
+        "VISUAL": {
+          "$ref": "#/$defs/gateEntry"
+        },
+        "INPUT": {
+          "$ref": "#/$defs/gateEntry"
+        },
+        "AUDIO": {
+          "$ref": "#/$defs/gateEntry"
+        },
+        "VIDEO": {
+          "$ref": "#/$defs/gateEntry"
+        },
+        "LIFECYCLE": {
+          "$ref": "#/$defs/gateEntry"
+        },
+        "PARITY": {
+          "$ref": "#/$defs/gateEntry"
+        },
+        "SOAK": {
+          "$ref": "#/$defs/gateEntry"
+        },
+        "PERF": {
+          "$ref": "#/$defs/gateEntry"
+        }
       }
     },
     "human_signoff": {
       "type": "object",
-      "required": ["approved"],
+      "required": [
+        "approved"
+      ],
       "properties": {
-        "approved": { "type": "boolean" },
-        "reviewer": { "type": "string" },
-        "date": { "type": "string" },
-        "notes": { "type": "string" },
-        "repo_commit": { "type": "string" },
-        "apk_sha256": { "type": ["string", "null"] }
+        "approved": {
+          "type": "boolean"
+        },
+        "reviewer": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "string"
+        },
+        "repo_commit": {
+          "type": "string"
+        },
+        "apk_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
       }
     },
     "playable_ok": {
@@ -45,14 +113,45 @@
   "$defs": {
     "gateEntry": {
       "type": "object",
-      "required": ["status"],
+      "required": [
+        "status"
+      ],
       "properties": {
-        "status": { "enum": ["pass", "fail", "not_run", "not_applicable"] },
-        "reason": { "type": "string" },
-        "receipt": { "type": ["string", "null"] },
-        "updated_at": { "type": ["string", "null"] },
-        "repo_commit": { "type": ["string", "null"] },
-        "apk_sha256": { "type": ["string", "null"] }
+        "status": {
+          "enum": [
+            "pass",
+            "fail",
+            "not_run",
+            "not_applicable"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "receipt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "updated_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "repo_commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "apk_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
       }
     }
   }

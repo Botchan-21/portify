@@ -8,6 +8,7 @@ import { listZipEntries, extractZipEntries, inspectElfFile, inspectNativeBinary,
 import { sleepMs, selectAdbSerial, findPackageProcesses, inspectExitInfo, inspectCrashBuffer, runAdbLifecycleTorture, execAdbSync } from "../lib/adb.mjs";
 import { decodePng, frameStats, classifyFrame, blockGridParity } from "../lib/visual.mjs";
 import { updateMatrix, parseHealthLog, evaluateHealthSamples, parseStubDebt } from "../lib/matrix.mjs";
+import { resolvePerfBudget } from "../lib/perf.mjs";
 import { walkFiles, detectCommercialBinaryMagic } from "../lib/probes.mjs";
 import { auditLinuxArm64PortMasterShell, detectSteamEmulatorArtifacts } from "../lib/tooling.mjs";
 import {
@@ -15,6 +16,34 @@ import {
   COMMERCIAL_ASSET_REGEX, GENERIC_BINARY_EXT_REGEX, CLEAN_SHELL_IGNORED_DIRS,
   overall, exitCodeForResult, sha256File, getGitInfo, resolveTool, writeReceipt, printSummary,
 } from "./_shared.mjs";
+
+/**
+ * Shared PortifyHealth + PERF evaluation for verify lanes (v3.6.0).
+ * Android lanes always enforce PERF; the PC lane only when the plan declares
+ * performance or --require-perf is passed (SoC budgets do not apply to PC by
+ * default). An opt-out reason keeps health.perf out of `required`.
+ */
+function evaluateHealthLane({ samples, args, plan, checks, required, matrixUpdates, receiptName, perfRequired }) {
+  required.push("health.heartbeat");
+  const expectsAudio = !args["no-audio"];
+  const expectsVideo = Boolean(args["expects-video"]);
+  if (expectsAudio) required.push("health.audio");
+  if (expectsVideo) required.push("health.video");
+  const perfBudget =
+    perfRequired || args["require-perf"] || plan?.performance
+      ? resolvePerfBudget(PORTIFY_ROOT, plan, { p99MsMax: args["perf-p99-ms"], mode: args["perf-mode"] })
+      : null;
+  if (perfBudget && !(perfBudget.notApplicableReason || "").trim()) required.push("health.perf");
+  const hEval = evaluateHealthSamples(samples, {
+    expectsAudio,
+    expectsVideo,
+    ...(perfBudget ? { perfBudget } : {}),
+  });
+  checks.push(...hEval.checks);
+  Object.assign(matrixUpdates, hEval.gateUpdates);
+  if (matrixUpdates.PERF) matrixUpdates.PERF.receipt = receiptName;
+  return hEval;
+}
 
 function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, apkSha, gitCommit }) {
   const isAvd = lane === "avd";
@@ -218,17 +247,19 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
       receipt: `gate-verify-${lane}.json`,
     };
 
+    // v3.6.0 enforce: health + PERF are always evaluated on Android lanes;
+    // a missing heartbeat is a failure, not a silent skip.
     const samples = parseHealthLog(healthRaw);
-    if (samples.length > 0 || args["health-log"] || args["require-health"]) {
-      required.push("health.heartbeat");
-      const expectsAudio = !args["no-audio"];
-      const expectsVideo = Boolean(args["expects-video"]);
-      if (expectsAudio) required.push("health.audio");
-      if (expectsVideo) required.push("health.video");
-      const hEval = evaluateHealthSamples(samples, { expectsAudio, expectsVideo });
-      checks.push(...hEval.checks);
-      Object.assign(matrixUpdates, hEval.gateUpdates);
-    }
+    evaluateHealthLane({
+      samples,
+      args,
+      plan,
+      checks,
+      required,
+      matrixUpdates,
+      receiptName: `gate-verify-${lane}.json`,
+      perfRequired: true,
+    });
 
     const stubDebt = parseStubDebt(healthRaw);
     if (stubDebt.total_stub_calls > 0 || stubDebt.total_fallback_calls > 0) {
@@ -367,15 +398,17 @@ function runPcLane({ args, projectDir, plan, checks, required, gitCommit }) {
   }
 
   const samples = parseHealthLog(combinedLog);
-  if (samples.length > 0 || args["health-log"] || args["require-health"]) {
-    required.push("health.heartbeat");
-    const expectsAudio = !args["no-audio"];
-    const expectsVideo = Boolean(args["expects-video"]);
-    if (expectsAudio) required.push("health.audio");
-    if (expectsVideo) required.push("health.video");
-    const hEval = evaluateHealthSamples(samples, { expectsAudio, expectsVideo });
-    checks.push(...hEval.checks);
-    Object.assign(matrixUpdates, hEval.gateUpdates);
+  if (samples.length > 0 || args["health-log"] || args["require-health"] || args["require-perf"] || plan?.performance) {
+    evaluateHealthLane({
+      samples,
+      args,
+      plan,
+      checks,
+      required,
+      matrixUpdates,
+      receiptName: "gate-verify-pc.json",
+      perfRequired: false,
+    });
   }
 
   if (args.shot && fs.existsSync(path.resolve(args.shot))) {
@@ -404,6 +437,15 @@ export function cmdVerify(args) {
   const lane = args.lane || "headless";
   if (!VALID_LANES.includes(lane)) {
     console.error(`Unknown verification lane '${lane}'. Valid lanes: ${VALID_LANES.join(", ")}`);
+    process.exit(2);
+  }
+
+  if (args["perf-mode"] !== undefined && !["enforce", "warn"].includes(args["perf-mode"])) {
+    console.error(`Invalid --perf-mode '${args["perf-mode"]}'. Valid modes: enforce, warn (there is no off; declare performance.not_applicable_reason in port-plan.json to opt out).`);
+    process.exit(2);
+  }
+  if (args["perf-p99-ms"] !== undefined && !(Number(args["perf-p99-ms"]) > 0)) {
+    console.error(`Invalid --perf-p99-ms '${args["perf-p99-ms"]}': expected a positive number of milliseconds.`);
     process.exit(2);
   }
 
@@ -917,6 +959,27 @@ export function cmdVerify(args) {
       } catch (err) {
         checks.push({ id: "verify.parity-block-ssim", status: "fail", message: `Parity comparison failed: ${err.message}` });
       }
+    }
+  }
+
+  if (lane === "headless" && args["require-perf"]) {
+    let healthRaw = "";
+    if (args["health-log"] && fs.existsSync(path.resolve(args["health-log"]))) {
+      healthRaw = fs.readFileSync(path.resolve(args["health-log"]), "utf8");
+    }
+    const matrixUpdates = {};
+    evaluateHealthLane({
+      samples: parseHealthLog(healthRaw),
+      args,
+      plan,
+      checks,
+      required,
+      matrixUpdates,
+      receiptName: "gate-verify-headless.json",
+      perfRequired: true,
+    });
+    if (Object.keys(matrixUpdates).length > 0) {
+      updateMatrix(projectDir, plan?.game_id || "unknown", matrixUpdates, { repoCommit: gitInfo.commit, apkSha256: apkSha });
     }
   }
 
