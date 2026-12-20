@@ -2290,9 +2290,9 @@ test("v3.6.0 phase 5: smooth claims need a PASSED verify receipt; 3.6.0 docs in 
 
   const repoRoot = path.resolve(__dirname, "..");
   const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"));
-  assert.equal(pkg.version, "3.6.0");
+  assert.equal(pkg.version, "3.7.0");
   for (const rel of ["README.md", "SPEC.md", "docs/TUTORIAL.md", "bin/portify.mjs"]) {
-    assert.ok(fs.readFileSync(path.join(repoRoot, rel), "utf8").includes("v3.6.0"), `${rel} header is v3.6.0`);
+    assert.ok(fs.readFileSync(path.join(repoRoot, rel), "utf8").includes("v3.7.0"), `${rel} header is v3.7.0`);
   }
   const changelog = fs.readFileSync(path.join(repoRoot, "CHANGELOG.md"), "utf8");
   assert.match(changelog, /## 3\.6\.0/);
@@ -2304,4 +2304,155 @@ test("v3.6.0 phase 5: smooth claims need a PASSED verify receipt; 3.6.0 docs in 
   const skill = fs.readFileSync(path.join(repoRoot, "SKILL.md"), "utf8");
   assert.match(skill, /9-Gate Verification Matrix/);
   assert.match(skill, /references\/performance\.md/);
+});
+
+// v3.7.0 Input Honesty: encrypted PlayStation PKG detection (bare, in ZIP
+// stored/deflated, with/without license), misnamed-.pkg sabotage, and the
+// no-source doctor cap. Fixtures are synthetic headers only — no game data.
+function crc32(buf) {
+  let table = crc32.table;
+  if (!table) {
+    table = crc32.table = [];
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      table[n] = c >>> 0;
+    }
+  }
+  let c = 0xffffffff;
+  for (const b of buf) c = table[(c ^ b) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function makeZip(entries) {
+  const chunks = [];
+  const central = [];
+  let offset = 0;
+  for (const e of entries) {
+    const name = Buffer.from(e.name, "utf8");
+    const method = e.method ?? 8;
+    const comp = method === 8 ? zlib.deflateRawSync(e.data, { level: e.level ?? 6 }) : e.data;
+    const crc = crc32(e.data);
+    const lh = Buffer.alloc(30);
+    lh.writeUInt32LE(0x04034b50, 0);
+    lh.writeUInt16LE(20, 4);
+    lh.writeUInt16LE(method, 8);
+    lh.writeUInt32LE(crc, 14);
+    lh.writeUInt32LE(comp.length, 18);
+    lh.writeUInt32LE(e.data.length, 22);
+    lh.writeUInt16LE(name.length, 26);
+    chunks.push(lh, name, comp);
+    const ch = Buffer.alloc(46);
+    ch.writeUInt32LE(0x02014b50, 0);
+    ch.writeUInt16LE(20, 4);
+    ch.writeUInt16LE(20, 6);
+    ch.writeUInt16LE(method, 10);
+    ch.writeUInt32LE(crc, 16);
+    ch.writeUInt32LE(comp.length, 20);
+    ch.writeUInt32LE(e.data.length, 24);
+    ch.writeUInt16LE(name.length, 28);
+    ch.writeUInt32LE(offset, 42);
+    central.push(ch, name);
+    offset += 30 + name.length + comp.length;
+  }
+  const cd = Buffer.concat(central);
+  const eo = Buffer.alloc(22);
+  eo.writeUInt32LE(0x06054b50, 0);
+  eo.writeUInt16LE(entries.length, 8);
+  eo.writeUInt16LE(entries.length, 10);
+  eo.writeUInt32LE(cd.length, 12);
+  eo.writeUInt32LE(offset, 16);
+  return Buffer.concat([...chunks, cd, eo]);
+}
+function syntheticVitaPkg() {
+  const pkg = Buffer.alloc(4096);
+  pkg[0] = 0x7f;
+  pkg.write("PKG", 1, "ascii");
+  pkg.write("JP0507-PCSG00406_00-NDFFXXXXXXXXXXXX", 0x30, "ascii");
+  return pkg;
+}
+
+test("v3.7.0: encrypted Vita PKG (bare and in ZIP) is BLOCKED_PROVEN missing_input", async () => {
+  const { detectPsPkg } = await import("../lib/probes.mjs");
+  const detected = detectPsPkg(syntheticVitaPkg().subarray(0, 0x100));
+  assert.equal(detected.platform, "ps-vita");
+  assert.equal(detected.titleId, "PCSG00406");
+  assert.equal(detectPsPkg(Buffer.from("not a pkg")), null);
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-pkg-"));
+  try {
+    const project = path.join(root, "proj");
+    let res = runCli(["init", "--dir", project, "--id", "pkg-test", "--from", "ps-vita", "--to", "windows-x64", "--path", "embedded-emulator"]);
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    const pkg = syntheticVitaPkg();
+    const cases = {
+      "game.pkg": pkg,
+      "deflated.zip": makeZip([{ name: "obfuscated.pkg", data: pkg, method: 8, level: 0 }]),
+      "stored.zip": makeZip([{ name: "game.pkg", data: pkg, method: 0 }]),
+    };
+    for (const [name, bytes] of Object.entries(cases)) {
+      const src = path.join(root, name);
+      fs.writeFileSync(src, bytes);
+      res = runCli(["doctor", "--project", project, "--source", src]);
+      assert.equal(res.status, 1, `${name} doctor must fail\n${res.stdout}`);
+      assert.match(res.stdout, /BLOCKED_PROVEN/);
+      assert.match(res.stdout, /PCSG00406/, `${name} content ID is reported`);
+      const receipt = JSON.parse(fs.readFileSync(path.join(project, "receipts", "gate-doctor.json"), "utf8"));
+      assert.equal(receipt.feasibility, "blocked_proven");
+      const blocker = receipt.blockers.find((b) => b.signature === "encrypted-pkg-no-license");
+      assert.ok(blocker, `${name} blocker present`);
+      assert.equal(blocker.status, "BLOCKED_PROVEN");
+      assert.equal(blocker.proof.type, "missing_input");
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v3.7.0: PKG with license is CONDITIONAL; misnamed .pkg is not blocked", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-pkg-lic-"));
+  try {
+    const project = path.join(root, "proj");
+    let res = runCli(["init", "--dir", project, "--id", "pkg-lic", "--from", "ps-vita", "--to", "windows-x64", "--path", "embedded-emulator"]);
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    const pkg = syntheticVitaPkg();
+    const withLicense = path.join(root, "with-license.zip");
+    fs.writeFileSync(
+      withLicense,
+      makeZip([
+        { name: "game.pkg", data: pkg, method: 8 },
+        { name: "sce_sys/package/work.bin", data: Buffer.alloc(512, 1), method: 8 },
+      ])
+    );
+    res = runCli(["doctor", "--project", project, "--source", withLicense]);
+    assert.equal(res.status, 0, res.stdout);
+    assert.match(res.stdout, /CONDITIONAL/);
+    assert.match(res.stdout, /doctor\.ps-pkg-license/);
+    assert.doesNotMatch(res.stdout, /BLOCKED_PROVEN/);
+
+    const fake = path.join(root, "fake.zip");
+    fs.writeFileSync(fake, makeZip([{ name: "game.pkg", data: Buffer.from("plain text, not a pkg"), method: 8 }]));
+    res = runCli(["doctor", "--project", project, "--source", fake]);
+    assert.equal(res.status, 0, res.stdout);
+    assert.match(res.stdout, /doctor\.ps-pkg-invalid/);
+    assert.doesNotMatch(res.stdout, /BLOCKED_PROVEN/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v3.7.0: doctor without --source is capped at CONDITIONAL, never FEASIBLE", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-nosrc-"));
+  try {
+    const project = path.join(root, "proj");
+    let res = runCli(["init", "--dir", project, "--id", "nosrc", "--from", "ps-vita", "--to", "windows-x64", "--path", "embedded-emulator"]);
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    res = runCli(["doctor", "--project", project]);
+    assert.match(res.stdout, /doctor\.no-source/);
+    assert.match(res.stdout, /Feasibility : CONDITIONAL/);
+    assert.doesNotMatch(res.stdout, /Feasibility : FEASIBLE/);
+    const receipt = JSON.parse(fs.readFileSync(path.join(project, "receipts", "gate-doctor.json"), "utf8"));
+    assert.equal(receipt.feasibility, "conditional");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

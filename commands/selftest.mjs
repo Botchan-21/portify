@@ -7,7 +7,7 @@ import { parsePortifyTraceLog } from "../lib/adb.mjs";
 import { decodePng, encodePng, frameStats, frameDiffRatio, classifyFrame, blockGridParity } from "../lib/visual.mjs";
 import { MATRIX_GATES, createDefaultMatrix, recomputePlayableOk, annotateMatrixStaleness, parseHealthLog, evaluateHealthSamples, parseStubDebt } from "../lib/matrix.mjs";
 import { measureEncodedBytes } from "../lib/localization.mjs";
-import { inspectGameMakerArchive } from "../lib/probes.mjs";
+import { inspectGameMakerArchive, detectPsPkg, isPsLicenseName } from "../lib/probes.mjs";
 import { auditShaderDir } from "../lib/tooling.mjs";
 import { normalizeCrlfBuffer } from "../templates/cooker/cook-manifest.mjs";
 import { VERSION, PORTIFY_ROOT } from "./_shared.mjs";
@@ -861,6 +861,30 @@ export function cmdSelftest() {
     detail:
       perfCheck(fewSamplesEval)?.message ||
       "health.perf check missing; legacy matrix without PERF must not be playable_ok",
+  });
+
+  // 47. Sabotage: encrypted PS Vita PKG without license -> BLOCKED_PROVEN
+  // (missing_input); a misnamed .pkg header must not be claimed as a PKG
+  const pkgHead = Buffer.alloc(0x100);
+  pkgHead[0] = 0x7f;
+  pkgHead.write("PKG", 1, "ascii");
+  pkgHead.write("JP0507-PCSG00406_00-NDFFXXXXXXXXXXXX", 0x30, "ascii");
+  const pkgDetected = detectPsPkg(pkgHead);
+  const pkgBlockers = blockersFromChecks([
+    { id: "doctor.ps-pkg-encrypted", status: "fail", message: "Encrypted PS Vita PKG, no license supplied" },
+  ]);
+  results.push({
+    id: "sabotage.ps-pkg-encrypted-no-license",
+    pass:
+      pkgDetected?.platform === "ps-vita" &&
+      pkgDetected?.titleId === "PCSG00406" &&
+      detectPsPkg(Buffer.from("plain text")) === null &&
+      isPsLicenseName("sce_sys/package/work.bin") === true &&
+      isPsLicenseName("game.pkg") === false &&
+      pkgBlockers[0]?.status === "BLOCKED_PROVEN" &&
+      pkgBlockers[0]?.proof?.type === "missing_input" &&
+      deriveFeasibility(pkgBlockers) === "blocked_proven",
+    detail: `PKG title=${pkgDetected?.titleId}; blocker=${pkgBlockers[0]?.signature}/${pkgBlockers[0]?.proof?.type}`,
   });
 
   const allPassed = results.every((r) => r.pass);
