@@ -2290,9 +2290,9 @@ test("v3.6.0 phase 5: smooth claims need a PASSED verify receipt; 3.6.0 docs in 
 
   const repoRoot = path.resolve(__dirname, "..");
   const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"));
-  assert.equal(pkg.version, "3.7.0");
+  assert.equal(pkg.version, "3.7.1");
   for (const rel of ["README.md", "SPEC.md", "docs/TUTORIAL.md", "bin/portify.mjs"]) {
-    assert.ok(fs.readFileSync(path.join(repoRoot, rel), "utf8").includes("v3.7.0"), `${rel} header is v3.7.0`);
+    assert.ok(fs.readFileSync(path.join(repoRoot, rel), "utf8").includes("v3.7.1"), `${rel} header is v3.7.1`);
   }
   const changelog = fs.readFileSync(path.join(repoRoot, "CHANGELOG.md"), "utf8");
   assert.match(changelog, /## 3\.6\.0/);
@@ -2455,4 +2455,44 @@ test("v3.7.0: doctor without --source is capped at CONDITIONAL, never FEASIBLE",
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+// v3.7.1: Windows .bat/.cmd tool shims (the SDK's apksigner.bat above all)
+// must run through the shell. Direct execFileSync spawn of a .bat throws
+// since Node 18.20 (CVE-2024-27980), which verify reported as a false
+// "APK signature verification failed" on correctly signed APKs.
+test("v3.7.1: execToolSync runs .bat/.cmd shims on Windows, binaries elsewhere", async () => {
+  const { execToolSync } = await import("../lib/exec-tool.mjs");
+  const { execAdbSync } = await import("../lib/adb.mjs");
+  assert.equal(execAdbSync, execToolSync, "execAdbSync stays an alias of the generic helper");
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-exec-tool-"));
+  try {
+    let toolBin;
+    if (process.platform === "win32") {
+      toolBin = path.join(root, "apksigner.bat");
+      fs.writeFileSync(toolBin, "@echo off\r\necho SHIM-OK %*\r\n", "utf8");
+    } else {
+      toolBin = path.join(root, "apksigner");
+      fs.writeFileSync(toolBin, '#!/bin/sh\necho "SHIM-OK $@"\n', "utf8");
+      fs.chmodSync(toolBin, 0o755);
+    }
+    const apkPath = path.join(root, "path with space", "app.apk");
+    const out = execToolSync(toolBin, ["verify", "--verbose", apkPath], { stdio: "pipe" }).toString();
+    assert.match(out, /SHIM-OK verify --verbose/);
+    assert.ok(out.includes("app.apk"), `apk path reaches the shim: ${out}`);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+
+  // Wiring: every resolveTool() result in verify/tooling goes through the
+  // shim-safe helper, never a bare execFileSync that throws on .bat.
+  const repoRoot = path.resolve(__dirname, "..");
+  for (const rel of ["commands/verify.mjs", "lib/tooling.mjs"]) {
+    const src = fs.readFileSync(path.join(repoRoot, rel), "utf8");
+    assert.doesNotMatch(src, /execFileSync\((objdumpBin|zipalignBin|apksignerBin|aapt2Bin|glslangBin)/, `${rel} spawns no resolved tool directly`);
+    assert.match(src, /execToolSync\(/, `${rel} uses execToolSync`);
+  }
+  const verifySrc = fs.readFileSync(path.join(repoRoot, "commands/verify.mjs"), "utf8");
+  assert.match(verifySrc, /execToolSync\(apksignerBin, \["verify", "--verbose", apkPath\]/);
 });
