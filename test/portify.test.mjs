@@ -2102,3 +2102,81 @@ test("v3.6.0 phase 2: portify_pal.h emits frame_p99_ms telemetry", async (t) => 
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+// v3.6.0 phase 3: perf_budget per SoC tier, performance block in the
+// port-plan schema, and resolvePerfBudget precedence cli > plan > tier >
+// default-tier.
+test("v3.6.0 phase 3: resolvePerfBudget precedence and performance schema", async () => {
+  const repoRoot = path.resolve(__dirname, "..");
+  const { resolvePerfBudget } = await import("../lib/perf.mjs");
+  const { loadSocTiers } = await import("../lib/runtime.mjs");
+  const { loadSchema, validateAgainstJsonSchema } = await import("../lib/schema.mjs");
+
+  const { tiers } = loadSocTiers(repoRoot);
+  assert.equal(tiers.length, 4);
+  for (const tier of tiers) {
+    assert.ok(tier.perf_budget, `${tier.id} declares perf_budget`);
+    assert.ok(tier.perf_budget.p99_ms_max > 0 && tier.perf_budget.min_samples >= 1);
+    assert.equal(tier.perf_budget.provisional, true, `${tier.id} budget is marked provisional`);
+  }
+
+  // default-tier: no plan performance at all -> tier-4gb-mid budget, enforce.
+  const fallback = resolvePerfBudget(repoRoot, {});
+  assert.equal(fallback.source, "default-tier");
+  assert.equal(fallback.tierId, "tier-4gb-mid");
+  assert.equal(fallback.tierDeclared, false);
+  assert.equal(fallback.p99MsMax, 50);
+  assert.equal(fallback.mode, "enforce");
+
+  // tier: declared target tier supplies the budget.
+  const tiered = resolvePerfBudget(repoRoot, { performance: { target_tier: "tier-2gb-entry" } });
+  assert.equal(tiered.source, "tier");
+  assert.equal(tiered.tierDeclared, true);
+  assert.equal(tiered.p99MsMax, 50);
+  const flagship = resolvePerfBudget(repoRoot, { performance: { target_tier: "tier-8gb-flagship" } });
+  assert.equal(flagship.p99MsMax, 25);
+  assert.equal(flagship.targetFps, 60);
+
+  // plan: explicit p99 wins over tier; declared target_fps derives 1.5 intervals.
+  const planned = resolvePerfBudget(repoRoot, {
+    performance: { target_tier: "tier-8gb-flagship", p99_ms_max: 40, min_samples: 8, mode: "warn" },
+  });
+  assert.equal(planned.source, "plan");
+  assert.equal(planned.p99MsMax, 40);
+  assert.equal(planned.minSamples, 8);
+  assert.equal(planned.mode, "warn");
+  const derived = resolvePerfBudget(repoRoot, { performance: { target_tier: "tier-8gb-flagship", target_fps: 30 } });
+  assert.equal(derived.source, "plan");
+  assert.equal(derived.p99MsMax, 50, "a 30 FPS title is not failed by the flagship 60 FPS budget");
+
+  // cli: overrides plan and tier.
+  const cli = resolvePerfBudget(
+    repoRoot,
+    { performance: { target_tier: "tier-2gb-entry", p99_ms_max: 40 } },
+    { p99MsMax: 33, mode: "warn" }
+  );
+  assert.equal(cli.source, "cli");
+  assert.equal(cli.p99MsMax, 33);
+  assert.equal(cli.mode, "warn");
+
+  // opt-out reason is carried through; unknown tier falls back honestly.
+  const opted = resolvePerfBudget(repoRoot, { performance: { not_applicable_reason: "Turn-based title" } });
+  assert.equal(opted.notApplicableReason, "Turn-based title");
+  const unknown = resolvePerfBudget(repoRoot, { performance: { target_tier: "tier-99gb" } });
+  assert.equal(unknown.source, "default-tier");
+  assert.equal(unknown.tierDeclared, false);
+
+  // Schema: performance block validates, mode off and blank reason refused,
+  // legacy plan without performance stays valid.
+  const schema = loadSchema(repoRoot, "port-plan.schema.json");
+  const demoPlan = JSON.parse(fs.readFileSync(path.join(repoRoot, "examples", "demo-port", "port-plan.json"), "utf8"));
+  assert.deepEqual(validateAgainstJsonSchema(demoPlan, schema), [], "legacy plan without performance remains valid");
+  const withPerf = { ...demoPlan, performance: { target_tier: "tier-2gb-entry", target_fps: 30, mode: "enforce" } };
+  assert.deepEqual(validateAgainstJsonSchema(withPerf, schema), []);
+  const offMode = { ...demoPlan, performance: { mode: "off" } };
+  assert.ok(validateAgainstJsonSchema(offMode, schema).length > 0, "mode off is not provided");
+  const blankReason = { ...demoPlan, performance: { not_applicable_reason: "   " } };
+  assert.ok(validateAgainstJsonSchema(blankReason, schema).length > 0, "blank opt-out reason is rejected");
+  const zeroBudget = { ...demoPlan, performance: { p99_ms_max: 0 } };
+  assert.ok(validateAgainstJsonSchema(zeroBudget, schema).length > 0, "p99_ms_max must be positive");
+});
