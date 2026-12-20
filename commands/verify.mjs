@@ -2,7 +2,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
+import { execToolSync } from "../lib/exec-tool.mjs";
 import { readJsonSafe, validateProjectContracts } from "../lib/schema.mjs";
 import { listZipEntries, extractZipEntries, inspectElfFile, inspectNativeBinary, auditElfDependencyClosure } from "../lib/archive-elf.mjs";
 import { sleepMs, selectAdbSerial, findPackageProcesses, inspectExitInfo, inspectCrashBuffer, runAdbLifecycleTorture, execAdbSync } from "../lib/adb.mjs";
@@ -702,7 +703,7 @@ export function cmdVerify(args) {
           // Optional secondary check with NDK llvm-objdump when installed on host
           if (objdumpBin && elf.aligned16Kb) {
             try {
-              const out = execFileSync(objdumpBin, ["-p", so], { stdio: ["ignore", "pipe", "pipe"], maxBuffer: EXEC_MAX_BUFFER }).toString();
+              const out = execToolSync(objdumpBin, ["-p", so], { stdio: ["ignore", "pipe", "pipe"], maxBuffer: EXEC_MAX_BUFFER }).toString();
               const loads = out.split(/\r?\n/).filter((l) => l.includes("LOAD"));
               if (loads.length === 0 || loads.some((l) => !/2\*\*(14|15|16)\b/.test(l))) {
                 unaligned.push(`${base} (llvm-objdump <2**14)`);
@@ -792,7 +793,7 @@ export function cmdVerify(args) {
         });
       } else if (zipalignBin) {
         try {
-          execFileSync(zipalignBin, ["-v", "-c", "-P", "16", "4", apkPath], { stdio: "pipe", maxBuffer: EXEC_MAX_BUFFER });
+          execToolSync(zipalignBin, ["-v", "-c", "-P", "16", "4", apkPath], { stdio: "pipe", maxBuffer: EXEC_MAX_BUFFER });
           checks.push({
             id: "verify.16kb-apk",
             status: badZipOffsets.length ? "fail" : "pass",
@@ -831,11 +832,13 @@ export function cmdVerify(args) {
         }
       }
 
-      // APK Signature check when apksigner is available
+      // APK Signature check when apksigner is available. On Windows the SDK
+      // ships apksigner as apksigner.bat; execToolSync routes .bat/.cmd shims
+      // through the shell (direct spawn throws since Node 18.20).
       const apksignerBin = resolveTool("apksigner");
       if (apksignerBin) {
         try {
-          execFileSync(apksignerBin, ["verify", "--verbose", apkPath], { stdio: "pipe", maxBuffer: EXEC_MAX_BUFFER });
+          execToolSync(apksignerBin, ["verify", "--verbose", apkPath], { stdio: "pipe", maxBuffer: EXEC_MAX_BUFFER });
           checks.push({ id: "verify.apk-signature", status: "pass", message: `APK v2/v3 signature verified (${path.basename(apksignerBin)})` });
         } catch {
           checks.push({
@@ -853,7 +856,7 @@ export function cmdVerify(args) {
       } else {
         required.push("verify.apk-binary-branding");
         try {
-          const badging = execFileSync(aapt2Bin, ["dump", "badging", apkPath], {
+          const badging = execToolSync(aapt2Bin, ["dump", "badging", apkPath], {
             stdio: ["ignore", "pipe", "pipe"],
             maxBuffer: EXEC_MAX_BUFFER,
           }).toString();

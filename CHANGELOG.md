@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.7.1 — Windows tool-shim fix (apksigner.bat)
+
+- `portify verify` on Windows no longer reports a false "APK signature verification failed" when the Android SDK provides apksigner only as `apksigner.bat` (the normal SDK layout; `resolveTool` returns the `.bat` when no `apksigner.exe` exists). Since Node 18.20 (CVE-2024-27980), `execFileSync` throws when spawning a `.cmd`/`.bat` without a shell, and verify caught that throw as a signature failure.
+- The adb shim workaround is generalized into `lib/exec-tool.mjs` (`execToolSync`): Windows `.cmd`/`.bat` shims run through the shell with quoted arguments, real `.exe` and POSIX binaries run directly. `execAdbSync` remains as its alias. All resolved-tool call sites use it: apksigner, zipalign, aapt2, and llvm-objdump in `verify`, glslangValidator in `shader-audit`, and adb as before.
+- Found on a real Windows machine whose local 2.2.0-era apksigner fix had never been upstreamed; the fix was ported forward when that clone was updated to 3.7.0. Patch release: no verdicts, schemas, or gates change.
 ## 3.7.0 — Input Honesty (doctor gets stricter)
 
 - **Stricter verdicts:** inputs that passed doctor in 3.6.0 can now fail. That is intentional and why this is a minor release, not a patch.
