@@ -2008,3 +2008,97 @@ test("v3.6.0 phase 1: legacy 1.0 matrix without PERF is not playable_ok", async 
   };
   assert.equal(recomputePlayableOk(legacy), false, "pre-PERF playable_ok lapses until PERF passes or is not_applicable with a reason");
 });
+
+// v3.6.0 phase 2: portify_pal.h frame-time telemetry. The header must emit
+// frame_p99_ms/frame_avg_ms once >=30 frames are recorded via
+// portify_record_frame(), omit them below that, and keep the
+// portify_report_health() signature unchanged.
+test("v3.6.0 phase 2: portify_pal.h emits frame_p99_ms telemetry", async (t) => {
+  const repoRoot = path.resolve(__dirname, "..");
+  const headerPath = path.join(repoRoot, "templates", "sdk", "portify_pal.h");
+  const header = fs.readFileSync(headerPath, "utf8");
+  assert.match(header, /portify_record_frame/, "header provides portify_record_frame(ctx)");
+  assert.match(header, /frame_p99_ms/, "heartbeat carries frame_p99_ms");
+  assert.match(header, /frame_avg_ms/, "heartbeat carries frame_avg_ms");
+  assert.match(header, /PORTIFY_FRAME_RING_MAX\s+240/, "ring buffer holds the last 240 frames");
+  assert.match(header, /PORTIFY_FRAME_MIN_SAMPLES\s+30/, "fields omitted below 30 recorded frames");
+  assert.match(header, /QueryPerformanceCounter/, "Windows uses a wall-clock monotonic counter, not CPU clock()");
+  assert.match(
+    header,
+    /portify_report_health\(\s*PortifyRuntimeContext \*ctx,\s*uint64_t frame,\s*uint32_t draws,\s*uint32_t present_err,\s*uint64_t audio_frames,\s*float audio_peak,\s*uint32_t xrun,\s*uint64_t video_frames\s*\)/,
+    "portify_report_health signature is unchanged for existing callers"
+  );
+
+  const { parseHealthLog } = await import("../lib/matrix.mjs");
+  const parsed = parseHealthLog(
+    "PortifyHealth: run=r1 frame=3600 draws=214 present_err=0 audio_frames=2880000 audio_peak=0.41 xrun=0 video_frames=0 frame_p99_ms=31.25 frame_avg_ms=16.70 state=gameplay"
+  );
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].frame_p99_ms, 31.25, "new heartbeat format parses to numeric frame_p99_ms");
+
+  const findCompiler = (names) =>
+    names.find((name) => {
+      const probe = spawnSync(name, ["--version"], { encoding: "utf8" });
+      return !probe.error && probe.status === 0;
+    });
+  const cc = findCompiler(["cc", "gcc", "clang"]);
+  const cxx = findCompiler(["c++", "g++", "clang++"]);
+  if (!cc && !cxx) {
+    t.skip("no C/C++ compiler on this machine; header syntax/runtime compile not exercised");
+    return;
+  }
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-pal-"));
+  try {
+    const src = path.join(root, "pal_smoke.c");
+    fs.writeFileSync(
+      src,
+      [
+        '#include "portify_pal.h"',
+        "static void busy_ms(double ms) {",
+        "    clock_t start = clock();",
+        "    volatile double sink = 0;",
+        "    while (((double)(clock() - start) * 1000.0 / (double)CLOCKS_PER_SEC) < ms) sink += 1.0;",
+        "    (void)sink;",
+        "}",
+        "int main(void) {",
+        "    PortifyRuntimeContext ctx;",
+        '    portify_init_context(&ctx, "gameplay");',
+        "    portify_report_health(&ctx, 1, 10, 0, 48000, 0.3f, 0, 0);",
+        "    for (int i = 0; i < 41; i++) { portify_record_frame(&ctx); busy_ms(2.0); }",
+        "    portify_report_health(&ctx, 42, 10, 0, 96000, 0.3f, 0, 0);",
+        "    return 0;",
+        "}",
+        "",
+      ].join("\n"),
+      "utf8"
+    );
+    const includeDir = path.join(repoRoot, "templates", "sdk");
+    if (cc) {
+      const syntax = spawnSync(cc, ["-std=c11", "-Wall", "-Wextra", "-fsyntax-only", "-I", includeDir, src], { encoding: "utf8" });
+      assert.equal(syntax.status, 0, `C11 syntax check failed: ${syntax.stderr}`);
+    }
+    if (cxx) {
+      const syntax = spawnSync(cxx, ["-std=c++17", "-Wall", "-Wextra", "-fsyntax-only", "-x", "c++", "-I", includeDir, src], { encoding: "utf8" });
+      assert.equal(syntax.status, 0, `C++17 syntax check failed: ${syntax.stderr}`);
+    }
+    if (cc) {
+      const exe = path.join(root, process.platform === "win32" ? "pal_smoke.exe" : "pal_smoke");
+      const build = spawnSync(cc, ["-std=c11", "-Wall", "-Wextra", "-I", includeDir, src, "-o", exe], { encoding: "utf8" });
+      assert.equal(build.status, 0, `C11 build failed: ${build.stderr}`);
+      const run = spawnSync(exe, [], { encoding: "utf8", timeout: 30000 });
+      assert.equal(run.status, 0, `smoke program failed: ${run.stderr}`);
+      const lines = String(run.stderr).split(/\r?\n/).filter((l) => l.includes("PortifyHealth"));
+      assert.equal(lines.length, 2, `expected two heartbeats, got: ${run.stderr}`);
+      assert.ok(!lines[0].includes("frame_p99_ms"), "below 30 recorded frames the field is omitted, not 0");
+      const samples = parseHealthLog(lines[1]);
+      assert.equal(samples.length, 1);
+      assert.ok(
+        Number.isFinite(samples[0].frame_p99_ms) && samples[0].frame_p99_ms > 0,
+        `recorded heartbeat carries a positive frame_p99_ms, got: ${lines[1]}`
+      );
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

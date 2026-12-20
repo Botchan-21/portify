@@ -4,7 +4,16 @@
  * Drop into native SDL3, static-recomp, and decomp-reimpl ports to emit canonical,
  * schema-compliant telemetry consumed directly by `portify verify`, `portify shader-audit`, and `portify trace --approve`:
  *   - PortifyTrace    : v=1 src=game run=<nonce> seq=<n> op=push|pop state=<name>
- *   - PortifyHealth   : run=<nonce> frame=<n> draws=<n> present_err=<n> audio_frames=<n> audio_peak=<f> xrun=<n> video_frames=<n> state=<name>
+ *   - PortifyHealth   : run=<nonce> frame=<n> draws=<n> present_err=<n> audio_frames=<n> audio_peak=<f> xrun=<n> video_frames=<n>
+ *                       [frame_p99_ms=<f> frame_avg_ms=<f>] state=<name>
+ *
+ * Frame-time telemetry (v3.6.0): call portify_record_frame(ctx) once per present on the
+ * render thread. It keeps a ring buffer of the last 240 frame durations. Once at least 30
+ * frame durations are recorded, portify_report_health() adds frame_p99_ms (the 99th
+ * percentile frame duration over those <=240 most recent frames, in milliseconds) and
+ * frame_avg_ms (their mean). Below 30 recorded frames both fields are OMITTED, never
+ * emitted as 0, so missing data stays honestly missing for the PERF gate. Ports that never
+ * call portify_record_frame() emit the legacy heartbeat without frame-time fields.
  *   - PortifyStub     : fn=<symbol> count=<n>
  *   - PortifyFallback : addr=0x<hex> count=<n>
  *   - PortifyShader   : hash=0x<hex> stage=<vert|frag|comp> ok=<0|1> ms=<f> err=<msg>
@@ -22,6 +31,16 @@
 #include <string.h>
 #include <time.h>
 
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 #if defined(__ANDROID__)
 #include <android/log.h>
 #define PORTIFY_RAW_LOG(tag, fmt, ...) __android_log_print(ANDROID_LOG_INFO, (tag), (fmt), ##__VA_ARGS__)
@@ -34,6 +53,8 @@ extern "C" {
 #endif
 
 #define PORTIFY_STATE_STACK_MAX 16
+#define PORTIFY_FRAME_RING_MAX 240
+#define PORTIFY_FRAME_MIN_SAMPLES 30
 
 typedef struct PortifyRuntimeContext {
     char run_id[24];
@@ -42,16 +63,88 @@ typedef struct PortifyRuntimeContext {
     const char *state_stack[PORTIFY_STATE_STACK_MAX];
     uint64_t last_frame_observed;
     uint64_t last_progress_epoch_ms;
+    /* Frame-time ring buffer (v3.6.0): durations in microseconds, oldest overwritten. */
+    uint32_t frame_ring_us[PORTIFY_FRAME_RING_MAX];
+    uint32_t frame_ring_head;  /* next slot to write */
+    uint32_t frame_ring_count; /* valid entries, saturates at PORTIFY_FRAME_RING_MAX */
+    uint64_t last_present_us;  /* 0 until the first portify_record_frame() call */
 } PortifyRuntimeContext;
 
-static inline uint64_t portify_monotonic_ms(void) {
-#if defined(CLOCK_MONOTONIC)
+/**
+ * Monotonic clock in microseconds. Windows uses QueryPerformanceCounter (wall-clock
+ * monotonic); POSIX/Android use CLOCK_MONOTONIC. The clock() fallback measures CPU time,
+ * not wall time, and is only a last resort on platforms with neither.
+ */
+static inline uint64_t portify_monotonic_us(void) {
+#if defined(_WIN32)
+    LARGE_INTEGER freq;
+    LARGE_INTEGER counter;
+    if (QueryPerformanceFrequency(&freq) && freq.QuadPart > 0 &&
+        QueryPerformanceCounter(&counter)) {
+        uint64_t ticks = (uint64_t)counter.QuadPart;
+        uint64_t hz = (uint64_t)freq.QuadPart;
+        return (ticks / hz) * 1000000ULL + ((ticks % hz) * 1000000ULL) / hz;
+    }
+#elif defined(CLOCK_MONOTONIC)
     struct timespec ts;
     if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0) {
-        return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)(ts.tv_nsec / 1000000ULL);
+        return (uint64_t)ts.tv_sec * 1000000ULL + (uint64_t)(ts.tv_nsec / 1000L);
     }
 #endif
-    return (uint64_t)((double)clock() * 1000.0 / (double)CLOCKS_PER_SEC);
+    return (uint64_t)((double)clock() * 1000000.0 / (double)CLOCKS_PER_SEC);
+}
+
+static inline uint64_t portify_monotonic_ms(void) {
+    return portify_monotonic_us() / 1000ULL;
+}
+
+/**
+ * Record one presented frame. Call once per present, on the render thread, after the
+ * swapchain present. The first call only arms the clock; every later call stores the
+ * duration since the previous present in the ring buffer.
+ */
+static inline void portify_record_frame(PortifyRuntimeContext *ctx) {
+    if (!ctx) return;
+    uint64_t now = portify_monotonic_us();
+    if (ctx->last_present_us != 0 && now > ctx->last_present_us) {
+        uint64_t dt_us = now - ctx->last_present_us;
+        if (dt_us > 0xffffffffULL) dt_us = 0xffffffffULL;
+        ctx->frame_ring_us[ctx->frame_ring_head] = (uint32_t)dt_us;
+        ctx->frame_ring_head = (ctx->frame_ring_head + 1U) % PORTIFY_FRAME_RING_MAX;
+        if (ctx->frame_ring_count < PORTIFY_FRAME_RING_MAX) ctx->frame_ring_count++;
+    }
+    ctx->last_present_us = now;
+}
+
+/**
+ * Compute frame p99/average in milliseconds over the ring buffer. Returns 1 and fills
+ * the outputs when at least PORTIFY_FRAME_MIN_SAMPLES durations are recorded, else 0.
+ */
+static inline int portify_frame_stats_ms(const PortifyRuntimeContext *ctx, double *p99_ms, double *avg_ms) {
+    if (!ctx || ctx->frame_ring_count < PORTIFY_FRAME_MIN_SAMPLES) return 0;
+    uint32_t sorted[PORTIFY_FRAME_RING_MAX];
+    uint32_t n = ctx->frame_ring_count;
+    uint64_t sum_us = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        sorted[i] = ctx->frame_ring_us[i];
+        sum_us += sorted[i];
+    }
+    /* Insertion sort: n <= 240 and this runs once per heartbeat, not per frame. */
+    for (uint32_t i = 1; i < n; i++) {
+        uint32_t v = sorted[i];
+        uint32_t j = i;
+        while (j > 0 && sorted[j - 1] > v) {
+            sorted[j] = sorted[j - 1];
+            j--;
+        }
+        sorted[j] = v;
+    }
+    uint32_t p99_index = (uint32_t)((99ULL * n + 99ULL) / 100ULL); /* ceil(0.99*n), 1-based */
+    if (p99_index == 0) p99_index = 1;
+    if (p99_index > n) p99_index = n;
+    if (p99_ms) *p99_ms = (double)sorted[p99_index - 1] / 1000.0;
+    if (avg_ms) *avg_ms = (double)sum_us / (double)n / 1000.0;
+    return 1;
 }
 
 static inline void portify_init_context(PortifyRuntimeContext *ctx, const char * fallback_state) {
@@ -121,19 +214,40 @@ static inline void portify_report_health(
         ctx->last_frame_observed = frame;
         ctx->last_progress_epoch_ms = portify_monotonic_ms();
     }
-    PORTIFY_RAW_LOG(
-        "PortifyHealth",
-        "run=%s frame=%llu draws=%u present_err=%u audio_frames=%llu audio_peak=%.4f xrun=%u video_frames=%llu state=%s",
-        ctx->run_id,
-        (unsigned long long)frame,
-        (unsigned int)draws,
-        (unsigned int)present_err,
-        (unsigned long long)audio_frames,
-        (double)audio_peak,
-        (unsigned int)xrun,
-        (unsigned long long)video_frames,
-        portify_current_state(ctx)
-    );
+    double frame_p99_ms = 0.0;
+    double frame_avg_ms = 0.0;
+    if (portify_frame_stats_ms(ctx, &frame_p99_ms, &frame_avg_ms)) {
+        PORTIFY_RAW_LOG(
+            "PortifyHealth",
+            "run=%s frame=%llu draws=%u present_err=%u audio_frames=%llu audio_peak=%.4f xrun=%u video_frames=%llu frame_p99_ms=%.2f frame_avg_ms=%.2f state=%s",
+            ctx->run_id,
+            (unsigned long long)frame,
+            (unsigned int)draws,
+            (unsigned int)present_err,
+            (unsigned long long)audio_frames,
+            (double)audio_peak,
+            (unsigned int)xrun,
+            (unsigned long long)video_frames,
+            frame_p99_ms,
+            frame_avg_ms,
+            portify_current_state(ctx)
+        );
+    } else {
+        /* Fewer than PORTIFY_FRAME_MIN_SAMPLES recorded frames: omit the fields. */
+        PORTIFY_RAW_LOG(
+            "PortifyHealth",
+            "run=%s frame=%llu draws=%u present_err=%u audio_frames=%llu audio_peak=%.4f xrun=%u video_frames=%llu state=%s",
+            ctx->run_id,
+            (unsigned long long)frame,
+            (unsigned int)draws,
+            (unsigned int)present_err,
+            (unsigned long long)audio_frames,
+            (double)audio_peak,
+            (unsigned int)xrun,
+            (unsigned long long)video_frames,
+            portify_current_state(ctx)
+        );
+    }
 }
 
 /**
