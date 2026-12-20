@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * portify CLI (v3.5.0)
+ * portify CLI (v3.6.0)
  * Deterministic, schema-validated gated game porting pipeline:
  *   init | doctor | runtime | validate | verify | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | re | report | paths | frontier | oracle | sandbox | verifier
  *

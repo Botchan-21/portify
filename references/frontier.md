@@ -139,7 +139,7 @@ portify frontier log --project <dir> --blocker B-001 --level L3 --tools lifter .
 
 Registration records the tool's SHA-256. An experiment naming an unregistered tool, or a tool whose file changed since registration, is rejected: conclusions depending on a changed tool are invalid until it is re-registered and re-validated.
 
-## Release state (v3.5.0)
+## Release state (v3.6.0)
 
 Shipped in 3.1.0: path registry, doctor v2, frontier ledger/governor/dossier, oracle hash-locking, sandbox policy/audit, and full playbooks for `compat-layer` and `oracle-guided-reimpl`.
 
@@ -150,6 +150,8 @@ Shipped in 3.3.0: promotion candidates, three-tier memory with human-approved pr
 Shipped in 3.4.0 (Ubuntu focus): bubblewrap gate proof with backend version reporting, signed ledger checkpoints (`verifier checkpoint`, verified by `frontier status` and the governor path), deterministic governor fuzzing, and the dogfood ladder with its friction log. Proof state and honest boundaries: `references/proof.md`.
 
 Shipped in 3.5.0: memory conflict detection with human supersede, `memory health` staleness reporting, frame-diff and trace-diff oracles, and artifact schema migration (`portify migrate`) that refuses newer schemas. Windows/WSL2 gate proof remains pending a real machine; on machines where the sandbox gate has not passed, frontier work stays at L0–L2.
+
+Shipped in 3.6.0: the PERF performance gate (ninth matrix gate, matrix schema 1.1), enforced by default — median `frame_p99_ms` across gameplay heartbeats against a provisional game x SoC-tier budget, missing telemetry fails closed, `portify_pal.h` frame-time ring buffer, and `portify migrate` 1.0->1.1 adding PERF `not_run`. Playbook: `references/performance.md`.
 
 ### Promotion candidates (3.3.0 phase 1)
 

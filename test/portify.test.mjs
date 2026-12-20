@@ -2268,3 +2268,40 @@ test("v3.6.0 phase 4: verify enforces PERF, warn is INCOMPLETE, migrate adds PER
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+// v3.6.0 phase 5: claims lint covers smoothness claims; docs/version sync.
+test("v3.6.0 phase 5: smooth claims need a PASSED verify receipt; 3.6.0 docs in sync", async () => {
+  const { lintClaims } = await import("../lib/claims.mjs");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-claims-perf-"));
+  try {
+    fs.writeFileSync(path.join(root, "NOTES.md"), "The port runs smooth at 60 fps now.\nIt is not smooth yet on Mali.\n", "utf8");
+    const flagged = lintClaims(root);
+    assert.ok(
+      flagged.findings.some((f) => f.claim === "smooth" && f.line === 1),
+      "unsupported smooth/60 fps claim is flagged"
+    );
+    assert.ok(!flagged.findings.some((f) => f.line === 2), "negated smoothness claim is ignored");
+    fs.mkdirSync(path.join(root, "receipts"), { recursive: true });
+    fs.writeFileSync(path.join(root, "receipts", "gate-verify.json"), JSON.stringify({ result: "PASSED" }) + "\n", "utf8");
+    assert.equal(lintClaims(root).findings.length, 0, "PASSED verify receipt supports the claim");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+
+  const repoRoot = path.resolve(__dirname, "..");
+  const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"));
+  assert.equal(pkg.version, "3.6.0");
+  for (const rel of ["README.md", "SPEC.md", "docs/TUTORIAL.md", "bin/portify.mjs"]) {
+    assert.ok(fs.readFileSync(path.join(repoRoot, rel), "utf8").includes("v3.6.0"), `${rel} header is v3.6.0`);
+  }
+  const changelog = fs.readFileSync(path.join(repoRoot, "CHANGELOG.md"), "utf8");
+  assert.match(changelog, /## 3\.6\.0/);
+  assert.match(changelog, /enforce/i);
+  const playbook = fs.readFileSync(path.join(repoRoot, "references", "performance.md"), "utf8");
+  assert.match(playbook, /frame_p99_ms/);
+  assert.match(playbook, /provisional/i, "budget numbers are marked provisional");
+  assert.match(playbook, /not.*written|never invented/i, "Mali quirk absence is stated, not invented");
+  const skill = fs.readFileSync(path.join(repoRoot, "SKILL.md"), "utf8");
+  assert.match(skill, /9-Gate Verification Matrix/);
+  assert.match(skill, /references\/performance\.md/);
+});

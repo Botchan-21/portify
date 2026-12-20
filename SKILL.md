@@ -95,13 +95,14 @@ Execute phases sequentially, loading only the relevant playbook from `references
 - **Fixed-Budget Lazy Streaming (Textures, SPSC Audio Ring, Video, Android 14+):** read `references/lazy-streaming.md`
 - **3-Pass Localization Engine (`portify loc`, VWF/FreeType, Pixel Metrics):** read `references/localization-3pass.md`
 - **PAL, VFS & Android Lifecycle:** read `references/lifecycle-pal-vfs.md`
+- **Frame-Time Performance Gate (PERF):** read `references/performance.md`
 - **Asset Cooker, Textures (ASTC/ETC2/KTX2) & Shaders (SPIR-V):** read `references/asset-shader-pipeline.md`
 - **PC SDK Stubbing (Godot C11, Unity `dnlib`, RGSS3 Ruby, Mono I/O):** read `references/stubbing-kit.md`
 - **Logic-to-Control Hooks & Simulator:** read `references/logic-to-control.md`
 - **Multi-Lane Testing & 8-Point Torture Suite:** read `references/testing-lanes.md`
 
 ### Stage 4 — Independent Verification (`portify verify`, `visual`, `diverge`, `matrix`, `trace`)
-Run deterministic verification lanes and update the 8-Gate Verification Matrix (`BOOT`, `VISUAL`, `INPUT`, `AUDIO`, `VIDEO`, `LIFECYCLE`, `PARITY`, `SOAK`):
+Run deterministic verification lanes and update the 9-Gate Verification Matrix (`BOOT`, `VISUAL`, `INPUT`, `AUDIO`, `VIDEO`, `LIFECYCLE`, `PARITY`, `SOAK`, `PERF`). PERF is enforced by default (v3.6.0): Android lanes always evaluate health + frame-time, missing `frame_p99_ms` telemetry fails, and `--perf-mode warn` only yields an INCOMPLETE receipt:
 ```bash
 node <portify-dir>/bin/portify.mjs verify --project <project-dir> --lane headless --shell-dir <shell-dir> --apk <path/to/app.apk>
 # When an Android device is attached (use --serial if multiple devices/emulators are connected):
@@ -114,7 +115,7 @@ node <portify-dir>/bin/portify.mjs verify --project <project-dir> --lane parity 
 node <portify-dir>/bin/portify.mjs diverge --project <project-dir> --ref-dir <ref_frames/> --port-dir <port_frames/>
 # Capture and verify structured src=game PortifyTrace transitions before flipping hook_verified: true:
 node <portify-dir>/bin/portify.mjs trace --project <project-dir> [--serial <device-id> | --log <trace.log>] [--approve]
-# Inspect the 8-Gate Matrix or record human playtest signoff:
+# Inspect the 9-Gate Matrix or record human playtest signoff:
 node <portify-dir>/bin/portify.mjs matrix --project <project-dir>
 # Match detected engine/ABI against version-pinned runtime registry:
 node <portify-dir>/bin/portify.mjs runtime match --project <project-dir> --source <game-dir>
