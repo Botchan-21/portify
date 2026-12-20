@@ -99,6 +99,18 @@
         "driver_selector": { "type": "string", "enum": ["none", "adrenotools-turnip"] }
       }
     },
+    "performance": {
+      "type": "object",
+      "description": "Frame-time performance budget for the PERF gate (v3.6.0, enforce by default). All fields optional: unset values fall back to the target tier perf_budget in patterns/soc-tiers.json, then to tier-4gb-mid. Opting out requires a written not_applicable_reason; there is no mode off.",
+      "properties": {
+        "target_tier": { "type": "string", "enum": ["tier-1gb-handheld", "tier-2gb-entry", "tier-4gb-mid", "tier-8gb-flagship"], "description": "SoC tier whose perf_budget applies when p99_ms_max is not declared." },
+        "target_fps": { "type": "number", "exclusiveMinimum": 0, "description": "The game's own frame-rate target; when p99_ms_max is unset the budget derives as 1.5 frame intervals." },
+        "p99_ms_max": { "type": "number", "exclusiveMinimum": 0, "description": "Maximum allowed median frame_p99_ms across gameplay heartbeats." },
+        "min_samples": { "type": "integer", "minimum": 1, "description": "Minimum gameplay heartbeats required before the PERF gate can pass." },
+        "mode": { "type": "string", "enum": ["enforce", "warn"], "description": "enforce (default) fails verification over budget or without telemetry; warn only downgrades to an INCOMPLETE receipt and never writes PERF pass." },
+        "not_applicable_reason": { "type": "string", "pattern": "\\S", "description": "Written reason the PERF gate does not apply to this title; blank reasons are rejected." }
+      }
+    },
     "source_identity": {
       "type": "object",
       "description": "Strict dump pinning (Title ID + Region + Revision + expected hashes + required branch/update) for zero-PC BYOR and iOS IPA verification.",

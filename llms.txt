@@ -1,5 +1,5 @@
 # portify — Gated Cross-Platform Game Porting CLI & Agent Skill
-> Zero-dependency Node.js ESM CLI, JSON schemas, modular porting playbooks, 8-gate verification matrix, sabotage selftest, and offline single-file HTML dashboard.
+> Zero-dependency Node.js ESM CLI, JSON schemas, modular porting playbooks, 9-gate verification matrix (incl. PERF frame-time gate), sabotage selftest, and offline single-file HTML dashboard.
 
 ## Core Docs
 - SKILL.md: Canonical AI Agent execution protocol & 6 non-negotiable invariants
@@ -18,6 +18,7 @@
 - references/logic-to-control.md: 4-stage verified hooks, PortifyTrace, pointer lift-loss isolation, dual-source gyro
 - references/stubbing-kit.md: PC-to-Android SDK stubbing (Godot, Unity, RPG Maker MV/MZ, RGSS3)
 - references/testing-lanes.md: Multi-lane testing & 8-point torture checklist
+- references/performance.md: PERF frame-time gate (enforce by default), frame_p99_ms telemetry, tier budgets, opt-out rules
 
 ## CLI Commands
 - portify init | doctor | runtime | validate | verify | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | report | paths

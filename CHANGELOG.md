@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.6.0 — Performance Gate (breaking: enforce by default)
+
+- **Breaking:** the new ninth matrix gate, PERF, is enforced by default. `portify verify` on Android lanes always evaluates PortifyHealth + frame-time; a port whose heartbeat lacks `frame_p99_ms` now **fails** verification. Update `templates/sdk/portify_pal.h` in existing ports and call `portify_record_frame(ctx)` once per present, or declare a written `performance.not_applicable_reason` in `port-plan.json`. `--perf-mode warn` exists for local diagnosis only and yields an INCOMPLETE receipt, never PASSED; there is no mode `off`.
+- PERF check (`health.perf`): median `frame_p99_ms` across gameplay heartbeats (boot/loading/splash excluded, worst sample named) against a game x SoC-tier budget. Precedence: `--perf-p99-ms` > `plan.performance` > tier `perf_budget` > `tier-4gb-mid` default (named as undeclared in the message). Tier budgets in `patterns/soc-tiers.json` are provisional until calibrated on real devices.
+- `portify_pal.h`: 240-frame ring buffer, `frame_p99_ms`/`frame_avg_ms` emitted once >=30 frames are recorded and omitted (never 0) below that; `portify_report_health()` signature unchanged; Windows frame timing uses QueryPerformanceCounter instead of CPU-time `clock()`.
+- Matrix schema 1.1 with PERF required. Legacy 1.0 matrices are read as PERF `not_run` and lose `playable_ok` until PERF passes or is `not_applicable` with a reason; `portify migrate` upgrades them with provenance recorded, never inventing a pass. SOAK stays manual and is never written by the perf check.
+- Claims lint: "smooth" / "lag-free" / "60 fps" claims now need a PASSED verify receipt, like "playable".
+- Not in this release: driver rollback implementation in shells (prose rule extended in `references/lifecycle-pal-vfs.md`), a Mali performance quirk entry (waiting on reporter device/log data; not invented), and calibrated budget numbers.
+
 ## 3.5.0 — Memory Health
 
 - Memory conflict detection: same assumption + path family with a different resolution is rejected until a human supersedes or retracts the old entry; entries carry creation context.

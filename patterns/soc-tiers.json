@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "description": "PortMaster & Android hardware SoC tier matrix for build-time RAM/VRAM budgeting and asset downscaling (v2.0.0).",
+  "description": "PortMaster & Android hardware SoC tier matrix for build-time RAM/VRAM budgeting, asset downscaling, and frame-time performance budgets (v3.6.0). perf_budget numbers are provisional until calibrated on real devices.",
   "tiers": [
     {
       "id": "tier-1gb-handheld",
@@ -9,8 +9,17 @@
       "texture_budget_mb": 128,
       "max_texture_dim": 1024,
       "uncompressed_audio_warn_mb": 32,
-      "recommended_resolutions": ["640x480", "480x320"],
-      "cooker_guidance": "Clamp sprite atlases <= 1024px, transcode all BCn/RGBA8 textures to ASTC 6x6/ETC2, convert WAV music > 2 MB to Vorbis/Opus."
+      "recommended_resolutions": [
+        "640x480",
+        "480x320"
+      ],
+      "cooker_guidance": "Clamp sprite atlases <= 1024px, transcode all BCn/RGBA8 textures to ASTC 6x6/ETC2, convert WAV music > 2 MB to Vorbis/Opus.",
+      "perf_budget": {
+        "target_fps": 30,
+        "p99_ms_max": 66,
+        "min_samples": 5,
+        "provisional": true
+      }
     },
     {
       "id": "tier-2gb-entry",
@@ -19,8 +28,18 @@
       "texture_budget_mb": 256,
       "max_texture_dim": 2048,
       "uncompressed_audio_warn_mb": 64,
-      "recommended_resolutions": ["640x480", "720x720", "1280x720"],
-      "cooker_guidance": "Clamp textures <= 2048px, avoid non-BC RGBA8 OOM by transcoding to ASTC/ETC2, enforce 256 MB LRU GPU cache."
+      "recommended_resolutions": [
+        "640x480",
+        "720x720",
+        "1280x720"
+      ],
+      "cooker_guidance": "Clamp textures <= 2048px, avoid non-BC RGBA8 OOM by transcoding to ASTC/ETC2, enforce 256 MB LRU GPU cache.",
+      "perf_budget": {
+        "target_fps": 30,
+        "p99_ms_max": 50,
+        "min_samples": 5,
+        "provisional": true
+      }
     },
     {
       "id": "tier-4gb-mid",
@@ -29,8 +48,17 @@
       "texture_budget_mb": 384,
       "max_texture_dim": 2048,
       "uncompressed_audio_warn_mb": 128,
-      "recommended_resolutions": ["1280x720", "1600x720"],
-      "cooker_guidance": "Enforce 384 MB fixed GPU texture budget, transcode BCn -> KTX2 UASTC/ASTC, pre-warm VkPipelineCache."
+      "recommended_resolutions": [
+        "1280x720",
+        "1600x720"
+      ],
+      "cooker_guidance": "Enforce 384 MB fixed GPU texture budget, transcode BCn -> KTX2 UASTC/ASTC, pre-warm VkPipelineCache.",
+      "perf_budget": {
+        "target_fps": 30,
+        "p99_ms_max": 50,
+        "min_samples": 5,
+        "provisional": true
+      }
     },
     {
       "id": "tier-8gb-flagship",
@@ -39,8 +67,17 @@
       "texture_budget_mb": 768,
       "max_texture_dim": 4096,
       "uncompressed_audio_warn_mb": 256,
-      "recommended_resolutions": ["1920x1080", "2400x1080"],
-      "cooker_guidance": "Full 4K textures supported with KTX2 UASTC; capable of heavy Vulkan static-recomp and Box64/FEX bridges."
+      "recommended_resolutions": [
+        "1920x1080",
+        "2400x1080"
+      ],
+      "cooker_guidance": "Full 4K textures supported with KTX2 UASTC; capable of heavy Vulkan static-recomp and Box64/FEX bridges.",
+      "perf_budget": {
+        "target_fps": 60,
+        "p99_ms_max": 25,
+        "min_samples": 5,
+        "provisional": true
+      }
     }
   ]
 }

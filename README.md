@@ -1,7 +1,9 @@
-# portify (v3.5.0)
+# portify (v3.6.0)
 
 **Gated, schema-validated AI Agent Skill and deterministic CLI pipeline for cross-platform game porting** — spanning Console → Android, Console → PC, PC → Android, and chained pivots (e.g., Console → PC → Android or Mobile → PC).
 
+> **New in v3.6.0 — Performance Gate (breaking, enforce by default):** the ninth matrix gate, PERF, checks median `frame_p99_ms` across gameplay heartbeats against a game x SoC-tier budget (`patterns/soc-tiers.json`, provisional numbers). `portify_pal.h` now emits frame-time telemetry via `portify_record_frame()`; ports on the old header fail verification until updated or a written `performance.not_applicable_reason` is declared. Legacy 1.0 matrices lose `playable_ok` until PERF passes (`portify migrate` adds PERF `not_run`). See `references/performance.md`.
+>
 > **New in v3.5.0 — Memory Health:** memory conflict detection with human supersede, staleness/health reporting, frame-diff and trace-diff oracles with locked tolerance/reference, and artifact schema migration that refuses newer schemas.
 >
 > **New in v3.4.0 — Proof (Ubuntu focus):** bubblewrap sandbox gate proven by the escape-test battery on Linux with backend version reporting, signed ledger checkpoints anchoring the experiment chain, deterministic governor fuzzing, and an end-to-end dogfood ladder. Windows/WSL2 gate proof remains pending a real machine; see `references/proof.md`.
@@ -75,7 +77,7 @@ portify/
 │   └── portify-mcp.mjs             # Zero-dependency stdlib MCP server for Zed Assistant
 ├── lib/
 │   ├── visual.mjs                  # Pure-Node PNG codec, Visual Sanity Classifier, 16x9 Block-Grid SSIM, First-Divergence Finder
-│   ├── matrix.mjs                  # 8-Gate Verification Matrix, PortifyHealth parser, Stub Debt Ledger, Failure Pattern matcher
+│   ├── matrix.mjs                  # 9-Gate Verification Matrix (incl. PERF), PortifyHealth parser, Stub Debt Ledger, Failure Pattern matcher
 │   ├── localization.mjs            # 3-Pass Localization deterministic validator (8 rules + pixel font metrics)
 │   ├── recipe.mjs                  # Source-aware recipegame.json generator for portify-pack web converter
 │   └── probes.mjs                  # Source-game probes: engine signatures, Unity/Godot/RGSS, APK/ABI ABI probes
@@ -84,13 +86,13 @@ portify/
 │   ├── failure-patterns.json       # Living Failure Pattern Library (Sol Trigger, Felvidek, DreadOut, Yosuga no Sora)
 │   ├── mobile-gpu-quirks.json      # Android 17, Adreno, Mali, Xclipse, FUSE, statx & largeHeap quirks database
 │   ├── runtime-registry.json       # PortMaster-inspired version-pinned engine runtime & shell matrix (v2.0.0)
-│   └── soc-tiers.json              # 1 GB–8 GB SoC RAM/VRAM budgeting tiers (RK3326..Snapdragon 8) (v2.0.0)
+│   └── soc-tiers.json              # 1 GB–8 GB SoC RAM/VRAM + provisional frame-time perf_budget tiers
 ├── schemas/
 │   ├── port-plan.schema.json       # Multi-path strategy, dual-output packaging, milestones, cooker, streaming
 │   ├── port-profile.schema.json    # Facts + evidence per layer, assumptions, pivot history
 │   ├── controls.schema.json        # Action-based state stack, dp safe-area, TAK/FSM inspired
 │   ├── checkpoints.schema.json     # Named visual & parity checkpoints with crop, masks, expects_motion
-│   ├── matrix.schema.json          # 8-Gate Verification Matrix (BOOT..SOAK) + human_signoff
+│   ├── matrix.schema.json          # 9-Gate Verification Matrix (BOOT..PERF, schema 1.1) + human_signoff
 │   ├── localization.schema.json    # 3-Pass localization entries, pixel box metrics, glossary, SHA-256 staleness
 │   ├── recipegame.schema.json      # Portable zero-asset conversion recipe for portify-pack browser PWA
 │   └── receipt.schema.json         # Cryptographic gate receipts
@@ -101,6 +103,7 @@ portify/
 │   ├── localization-3pass.md       # 3-Pass localization workflow, VWF/FreeType, pixel box metrics, git hygiene
 │   ├── asset-shader-pipeline.md    # Asset Cooker, ASTC/ETC2/KTX2, SPIR-V, audio/video
 │   ├── lifecycle-pal-vfs.md        # SDL3 PAL, surface state machine, atomic saves, VFS, thermal
+│   ├── performance.md              # PERF frame-time gate: telemetry, budgets, enforce modes, calibration
 │   ├── logic-to-control.md         # Static+runtime tracing, verified hooks, anti-sticky-input
 │   ├── stubbing-kit.md             # PC-to-Android SDK stubbing catalog (Godot, Unity, RGSS3, Mono)
 │   └── testing-lanes.md            # Headless, ADB, AVD, Parity, 8-point pre-release torture tests

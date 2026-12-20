@@ -724,6 +724,145 @@ export function cmdSelftest() {
     detail: "promotion without --approved-by is refused before anything is read or written",
   });
 
+  // 40-46. Performance gate (v3.6.0 phase 1: tests precede implementation).
+  // Designed API: evaluateHealthSamples(samples, { perfBudget: { p99MsMax, minSamples, mode, notApplicableReason } })
+  // emits a health.perf check and writes gateUpdates.PERF. Enforce is the default mode;
+  // warn is explicit-only and never writes PERF. SOAK is never touched by the perf check.
+  const perfBudget = { p99MsMax: 50, minSamples: 5 };
+  const perfLog = (p99s, states = []) =>
+    p99s
+      .map(
+        (p, i) =>
+          `PortifyHealth: run=perf1 frame=${100 + i * 60} draws=40 present_err=0 audio_frames=${48000 * (i + 1)} audio_peak=0.3 xrun=0` +
+          (p === null ? "" : ` frame_p99_ms=${p}`) +
+          ` state=${states[i] || "gameplay"}`
+      )
+      .join("\n");
+  const evalPerf = (log, budget = perfBudget) =>
+    evaluateHealthSamples(parseHealthLog(log), { expectsAudio: false, perfBudget: budget });
+  const perfCheck = (ev) => ev.checks.find((c) => c.id === "health.perf");
+
+  // 40. Sabotage: 3 FPS port (median frame_p99_ms=333 vs 50 ms budget, default enforce) -> MUST FAIL PERF, SOAK untouched
+  const slowEval = evalPerf(perfLog([333, 333, 333, 333, 333]));
+  results.push({
+    id: "sabotage.perf-333ms-over-budget",
+    pass:
+      perfCheck(slowEval)?.status === "fail" &&
+      slowEval.gateUpdates.PERF?.status === "fail" &&
+      /333/.test(perfCheck(slowEval)?.message || "") &&
+      /50/.test(perfCheck(slowEval)?.message || "") &&
+      slowEval.gateUpdates.SOAK === undefined,
+    detail: perfCheck(slowEval)?.message || "health.perf check missing (perf gate not implemented)",
+  });
+
+  // 41. Control: p99 inside budget -> MUST PASS PERF, SOAK untouched
+  const fastEval = evalPerf(perfLog([28, 30, 31, 29, 32]));
+  results.push({
+    id: "control.perf-within-budget",
+    pass:
+      perfCheck(fastEval)?.status === "pass" &&
+      fastEval.gateUpdates.PERF?.status === "pass" &&
+      fastEval.gateUpdates.SOAK === undefined,
+    detail: perfCheck(fastEval)?.message || "health.perf check missing (perf gate not implemented)",
+  });
+
+  // 42. Sabotage: legacy log without frame_p99_ms telemetry -> MUST FAIL in default enforce mode;
+  // explicit warn mode downgrades to warn and writes no PERF gate
+  const noTelemetryEval = evalPerf(perfLog([null, null, null, null, null]));
+  const warnEval = evalPerf(perfLog([333, 333, 333, 333, 333]), { ...perfBudget, mode: "warn" });
+  results.push({
+    id: "sabotage.perf-missing-telemetry-fails-closed",
+    pass:
+      perfCheck(noTelemetryEval)?.status === "fail" &&
+      noTelemetryEval.gateUpdates.PERF?.status === "fail" &&
+      perfCheck(warnEval)?.status === "warn" &&
+      warnEval.gateUpdates.PERF === undefined,
+    detail:
+      perfCheck(noTelemetryEval)?.message ||
+      "health.perf check missing (missing telemetry not gated)",
+  });
+
+  // 43. Sabotage: invalid frame_p99_ms values (non-numeric, zero) -> MUST FAIL as invalid, never silently pass
+  const nanEval = evalPerf(perfLog(["abc", "abc", "abc", "abc", "abc"]));
+  const zeroEval = evalPerf(perfLog([0, 0, 0, 0, 0]));
+  results.push({
+    id: "sabotage.perf-invalid-telemetry",
+    pass:
+      perfCheck(nanEval)?.status === "fail" &&
+      nanEval.gateUpdates.PERF?.status === "fail" &&
+      /invalid/i.test(perfCheck(nanEval)?.message || "") &&
+      perfCheck(zeroEval)?.status === "fail" &&
+      zeroEval.gateUpdates.PERF?.status === "fail" &&
+      /invalid/i.test(perfCheck(zeroEval)?.message || ""),
+    detail: perfCheck(nanEval)?.message || "health.perf check missing (invalid telemetry not gated)",
+  });
+
+  // 44. Control: one 400 ms outlier among five healthy heartbeats -> median passes, worst sample named;
+  // loading-state samples are excluded from the median entirely
+  const outlierEval = evalPerf(perfLog([30, 31, 29, 400, 30]));
+  const loadingEval = evalPerf(
+    perfLog([30, 31, 29, 30, 32, 900, 900, 900, 900, 900], [
+      "gameplay", "gameplay", "gameplay", "gameplay", "gameplay",
+      "loading", "loading", "loading", "loading", "loading",
+    ])
+  );
+  results.push({
+    id: "control.perf-median-outlier-and-loading-excluded",
+    pass:
+      perfCheck(outlierEval)?.status === "pass" &&
+      outlierEval.gateUpdates.PERF?.status === "pass" &&
+      /400/.test(perfCheck(outlierEval)?.message || "") &&
+      perfCheck(loadingEval)?.status === "pass" &&
+      loadingEval.gateUpdates.PERF?.status === "pass",
+    detail: perfCheck(outlierEval)?.message || "health.perf check missing (perf gate not implemented)",
+  });
+
+  // 45. Sabotage: opt-out without a written reason is refused (blank reason and mode "off" are not opt-outs);
+  // a written reason yields skip + PERF not_applicable quoting the reason
+  const blankOptOutEval = evalPerf(perfLog([null, null, null, null, null]), { ...perfBudget, notApplicableReason: "   " });
+  const offModeEval = evalPerf(perfLog([333, 333, 333, 333, 333]), { ...perfBudget, mode: "off" });
+  const optOutReason = "Turn-based title; frame pacing is not a playability factor";
+  const optOutEval = evalPerf(perfLog([null, null, null, null, null]), { ...perfBudget, notApplicableReason: optOutReason });
+  results.push({
+    id: "sabotage.perf-opt-out-requires-reason",
+    pass:
+      perfCheck(blankOptOutEval)?.status === "fail" &&
+      perfCheck(offModeEval)?.status === "fail" &&
+      offModeEval.gateUpdates.PERF?.status === "fail" &&
+      perfCheck(optOutEval)?.status === "skip" &&
+      optOutEval.gateUpdates.PERF?.status === "not_applicable" &&
+      (optOutEval.gateUpdates.PERF?.reason || "").includes(optOutReason),
+    detail: perfCheck(optOutEval)?.message || "health.perf check missing (opt-out not implemented)",
+  });
+
+  // 46. Sabotage: fewer heartbeats than minSamples -> MUST FAIL as insufficient in enforce mode;
+  // a legacy 1.0 matrix without PERF can no longer be playable_ok, and PERF is a matrix gate
+  const fewSamplesEval = evalPerf(perfLog([30, 31]));
+  const legacyMatrix = {
+    schema_version: "1.0",
+    game_id: "legacy-game",
+    gates: Object.fromEntries(
+      ["BOOT", "VISUAL", "INPUT", "AUDIO", "VIDEO", "LIFECYCLE", "PARITY", "SOAK"].map((g) => [
+        g,
+        { status: "pass", reason: "ok", repo_commit: "abc1234" },
+      ])
+    ),
+    human_signoff: { approved: true, reviewer: "QA", repo_commit: "abc1234" },
+    playable_ok: true,
+  };
+  results.push({
+    id: "sabotage.perf-insufficient-samples-and-legacy-matrix",
+    pass:
+      perfCheck(fewSamplesEval)?.status === "fail" &&
+      fewSamplesEval.gateUpdates.PERF?.status === "fail" &&
+      /insufficient/i.test(perfCheck(fewSamplesEval)?.message || "") &&
+      MATRIX_GATES.includes("PERF") &&
+      recomputePlayableOk(legacyMatrix) === false,
+    detail:
+      perfCheck(fewSamplesEval)?.message ||
+      "health.perf check missing; legacy matrix without PERF must not be playable_ok",
+  });
+
   const allPassed = results.every((r) => r.pass);
   console.log(`\n=== portify selftest (Sabotage Suite v${VERSION}) ===`);
   console.log(`Result: ${allPassed ? "PASSED" : "FAILED"} (${results.filter((r) => r.pass).length}/${results.length} caught)`);

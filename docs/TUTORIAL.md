@@ -1,4 +1,4 @@
-# portify Tutorial — End-to-End Guide (v3.5.0)
+# portify Tutorial — End-to-End Guide (v3.6.0)
 
 This tutorial walks you through setting up **`portify`** on Windows, Linux, or macOS, running the demo project, starting a new game port (using per-game folders like `ports/<game-id>` in multi-game workspaces), verifying 16 KB alignment & ADB telemetry, tracing verified control hooks, and pairing `portify` with an AI coding agent.
 
@@ -189,7 +189,7 @@ With `--approve`, `portify trace` marks exact-matching `src=game` states in `con
 
 ---
 
-## 5b. Visual Sanity, Parity, 8-Gate Matrix & 3-Pass Localization (`v0.5.0`–`v0.6.0`)
+## 5b. Visual Sanity, Parity, 9-Gate Matrix & 3-Pass Localization (`v0.5.0`–`v0.6.0`)
 
 ```bash
 # Run the Sabotage Selftest Suite to prove portify's own gates catch broken builds:
@@ -204,7 +204,7 @@ portify verify --project ./ports/my-game --lane parity --ref-shot ./ref/battle.p
 # Pinpoint the first divergent checkpoint across ordered frames:
 portify diverge --project ./ports/my-game --ref-dir ./ref_frames --port-dir ./port_frames
 
-# View the 8-Gate Verification Matrix or record explicit human playtest signoff:
+# View the 9-Gate Verification Matrix or record explicit human playtest signoff:
 portify matrix --project ./ports/my-game
 portify matrix --project ./ports/my-game --signoff --reviewer "Your Name" --notes "Completed Chapter 1 on physical phone"
 

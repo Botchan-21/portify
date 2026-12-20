@@ -1,4 +1,4 @@
-# portify Technical Specification (v3.5.0)
+# portify Technical Specification (v3.6.0)
 
 `portify` is designed as a **gated porting pipeline**: verify feasibility first, establish one Virtual File System (VFS) and one Platform Abstraction Layer (PAL), cook heavy assets on PC, and prove every engineering claim with deterministic tests and receipts.
 
@@ -167,7 +167,7 @@ PAUSED     -> RUNNING    : reset delta time (prevent physics spike), resume audi
 - [ ] Hot-plug and unplug Bluetooth gamepad and headset
 - [ ] Enable Android Developer Option *"Don't keep activities"*
 - [ ] Kill process via `adb shell am kill` and verify save integrity
-- [ ] Play 30 minutes continuously while logging FPS and thermal state
+- [ ] Play 30 minutes continuously while logging FPS and thermal state (SOAK evidence; the automated PERF gate proves sampled frame-time against the tier budget, not 30 minutes of thermal stability — see `references/performance.md`)
 - [ ] Test on at least one **Adreno**, one **Mali**, and one **16 KB page-size** device/emulator
 
 ---
@@ -223,7 +223,7 @@ Start with a small open-source game lacking an Android port. Every phase must pr
 
 1. **Phase 1 (`doctor`):** Feasibility report with `blockers[]` and `ranked_paths[]`. *Gate:* Builds cleanly on PC, or declares `frontier` (no known route, not proven impossible — load `references/frontier.md`) or `blocked_proven` (typed proof required: `legal`, `missing_input`, or `physical`). A bare `infeasible` is a legacy value and is never emitted.
 2. **Phase 2 (`PAL + VFS`):** Platform layer & VFS ready. *Gate:* Main menu boots on Android.
-3. **Phase 3 (`Renderer`):** Shaders & textures ported. *Gate:* One playable level renders accurately on both Adreno and Mali.
+3. **Phase 3 (`Renderer`):** Shaders & textures ported. *Gate:* One playable level renders accurately on both Adreno and Mali **and** meets its tier frame-time budget (PERF gate: median `frame_p99_ms` across gameplay heartbeats within budget, enforce by default since v3.6.0).
 4. **Phase 4 (`Lifecycle + Save`):** Surface state machine & atomic saves. *Gate:* All 8 torture tests pass.
 5. **Phase 5 (`Cooker + Importer`):** Deterministic asset pipeline. *Gate:* Repeated imports produce identical SHA-256 manifests.
 6. **Phase 6 (`Controls + Simulator`):** Verified state hooks & touch layout. *Gate:* Game is completable via touch controls.
