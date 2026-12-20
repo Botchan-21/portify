@@ -1896,3 +1896,115 @@ test("v3.5.0: memory conflict, health, frame/trace oracles, migration", () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+// v3.6.0 phase 1: performance gate scenarios. These tests precede the
+// implementation on purpose and are expected to FAIL against 3.5.0 code
+// (no health.perf check, no PERF gate) until phase 4 lands.
+// Designed API: evaluateHealthSamples(samples, { perfBudget }) where
+// perfBudget = { p99MsMax, minSamples, mode, notApplicableReason }.
+// Enforce is the default mode; warn is explicit-only and never writes PERF.
+async function perfHarness() {
+  const { parseHealthLog, evaluateHealthSamples, MATRIX_GATES, recomputePlayableOk } = await import("../lib/matrix.mjs");
+  const budget = { p99MsMax: 50, minSamples: 5 };
+  const log = (p99s, states = []) =>
+    p99s
+      .map(
+        (p, i) =>
+          `PortifyHealth: run=perf1 frame=${100 + i * 60} draws=40 present_err=0 audio_frames=${48000 * (i + 1)} audio_peak=0.3 xrun=0` +
+          (p === null ? "" : ` frame_p99_ms=${p}`) +
+          ` state=${states[i] || "gameplay"}`
+      )
+      .join("\n");
+  const evalPerf = (text, perfBudget = budget) =>
+    evaluateHealthSamples(parseHealthLog(text), { expectsAudio: false, perfBudget });
+  const check = (ev) => ev.checks.find((c) => c.id === "health.perf");
+  return { budget, log, evalPerf, check, MATRIX_GATES, recomputePlayableOk };
+}
+
+test("v3.6.0 phase 1: 3 FPS port fails PERF with numbers, SOAK untouched", async () => {
+  const { log, evalPerf, check } = await perfHarness();
+  const slow = evalPerf(log([333, 333, 333, 333, 333]));
+  assert.equal(check(slow)?.status, "fail", "median p99 333 ms vs 50 ms budget must fail health.perf");
+  assert.equal(slow.gateUpdates.PERF?.status, "fail");
+  assert.match(check(slow)?.message || "", /333/);
+  assert.match(check(slow)?.message || "", /50/);
+  assert.equal(slow.gateUpdates.SOAK, undefined, "perf check must never write SOAK");
+});
+
+test("v3.6.0 phase 1: missing or invalid frame_p99_ms fails closed by default", async () => {
+  const { budget, log, evalPerf, check } = await perfHarness();
+  const missing = evalPerf(log([null, null, null, null, null]));
+  assert.equal(check(missing)?.status, "fail", "legacy log without frame_p99_ms must fail in default enforce mode");
+  assert.equal(missing.gateUpdates.PERF?.status, "fail");
+
+  const warned = evalPerf(log([333, 333, 333, 333, 333]), { ...budget, mode: "warn" });
+  assert.equal(check(warned)?.status, "warn", "explicit warn mode downgrades the failure");
+  assert.equal(warned.gateUpdates.PERF, undefined, "warn mode must not write PERF");
+
+  for (const bad of ["abc", 0]) {
+    const ev = evalPerf(log([bad, bad, bad, bad, bad]));
+    assert.equal(check(ev)?.status, "fail", `frame_p99_ms=${bad} must fail, not silently pass`);
+    assert.equal(ev.gateUpdates.PERF?.status, "fail");
+    assert.match(check(ev)?.message || "", /invalid/i);
+  }
+
+  const few = evalPerf(log([30, 31]));
+  assert.equal(check(few)?.status, "fail", "fewer heartbeats than minSamples must fail in enforce mode");
+  assert.match(check(few)?.message || "", /insufficient/i);
+});
+
+test("v3.6.0 phase 1: within-budget median passes, outlier and loading do not fail it", async () => {
+  const { log, evalPerf, check } = await perfHarness();
+  const fast = evalPerf(log([28, 30, 31, 29, 32]));
+  assert.equal(check(fast)?.status, "pass");
+  assert.equal(fast.gateUpdates.PERF?.status, "pass");
+  assert.equal(fast.gateUpdates.SOAK, undefined);
+
+  const outlier = evalPerf(log([30, 31, 29, 400, 30]));
+  assert.equal(check(outlier)?.status, "pass", "one 400 ms outlier must not fail the median");
+  assert.equal(outlier.gateUpdates.PERF?.status, "pass");
+  assert.match(check(outlier)?.message || "", /400/, "worst sample is named in the message");
+
+  const loading = evalPerf(
+    log([30, 31, 29, 30, 32, 900, 900, 900, 900, 900], [
+      "gameplay", "gameplay", "gameplay", "gameplay", "gameplay",
+      "loading", "loading", "loading", "loading", "loading",
+    ])
+  );
+  assert.equal(check(loading)?.status, "pass", "loading-state samples are excluded from the median");
+  assert.equal(loading.gateUpdates.PERF?.status, "pass");
+});
+
+test("v3.6.0 phase 1: perf opt-out requires a written reason", async () => {
+  const { budget, log, evalPerf, check } = await perfHarness();
+  const blank = evalPerf(log([null, null, null, null, null]), { ...budget, notApplicableReason: "   " });
+  assert.equal(check(blank)?.status, "fail", "blank notApplicableReason is not an opt-out");
+
+  const off = evalPerf(log([333, 333, 333, 333, 333]), { ...budget, mode: "off" });
+  assert.equal(check(off)?.status, "fail", "mode off is not provided and must not opt out");
+  assert.equal(off.gateUpdates.PERF?.status, "fail");
+
+  const reason = "Turn-based title; frame pacing is not a playability factor";
+  const optedOut = evalPerf(log([null, null, null, null, null]), { ...budget, notApplicableReason: reason });
+  assert.equal(check(optedOut)?.status, "skip");
+  assert.equal(optedOut.gateUpdates.PERF?.status, "not_applicable");
+  assert.ok((optedOut.gateUpdates.PERF?.reason || "").includes(reason), "PERF reason quotes the opt-out reason");
+});
+
+test("v3.6.0 phase 1: legacy 1.0 matrix without PERF is not playable_ok", async () => {
+  const { MATRIX_GATES, recomputePlayableOk } = await perfHarness();
+  assert.ok(MATRIX_GATES.includes("PERF"), "PERF is the ninth matrix gate");
+  const legacy = {
+    schema_version: "1.0",
+    game_id: "legacy-game",
+    gates: Object.fromEntries(
+      ["BOOT", "VISUAL", "INPUT", "AUDIO", "VIDEO", "LIFECYCLE", "PARITY", "SOAK"].map((g) => [
+        g,
+        { status: "pass", reason: "ok", repo_commit: "abc1234" },
+      ])
+    ),
+    human_signoff: { approved: true, reviewer: "QA", repo_commit: "abc1234" },
+    playable_ok: true,
+  };
+  assert.equal(recomputePlayableOk(legacy), false, "pre-PERF playable_ok lapses until PERF passes or is not_applicable with a reason");
+});
