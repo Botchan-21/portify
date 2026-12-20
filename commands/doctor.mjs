@@ -71,6 +71,19 @@ export function cmdDoctor(args) {
   }
 
   let scanMeta = null;
+  if (!args.source) {
+    // Doctor without a source scans no game input at all. Reporting
+    // FEASIBLE on zero evidence is how an encrypted PKG once passed as
+    // CONDITIONAL/PASSED; cap the verdict at CONDITIONAL instead.
+    conditional = true;
+    checks.push({
+      id: "doctor.no-source",
+      status: "warn",
+      message:
+        "No --source supplied: doctor validated contracts only and scanned no game input, so feasibility is capped at CONDITIONAL. Run `portify doctor --project . --source <game-dir-or-image>` for a verdict on the actual input.",
+      repair_hint: "Re-run doctor with --source pointing at the game directory or console image.",
+    });
+  }
   if (args.source) {
     const resolvedSrc = path.resolve(args.source);
     if (plan) {

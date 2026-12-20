@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.7.0 — Input Honesty (doctor gets stricter)
+
+- **Stricter verdicts:** inputs that passed doctor in 3.6.0 can now fail. That is intentional and why this is a minor release, not a patch.
+- PlayStation PKG probe: doctor identifies encrypted PKG packages by magic (`7F 50 4B 47`) and content ID — bare `.pkg` files, PKGs inside ZIPs (stored or deflated entries, bounded partial inflate, no payload extraction), and `.pkg` files in source directories. PS Vita titles (`PCS[A-Z]#####`) are named as such; other PlayStation PKGs are not overclaimed.
+- An encrypted PKG with no license (`work.bin`/RIF/zRIF) and no decrypted dump is `BLOCKED_PROVEN` with proof `missing_input` (blocker signature `encrypted-pkg-no-license`, check `doctor.ps-pkg-encrypted`): the lawful key/dump from the user's own console is the missing input. With license material present the verdict is CONDITIONAL (`doctor.ps-pkg-license`); presence is checked, never validity, and nothing is decrypted.
+- A file merely named `.pkg` whose readable header lacks PKG magic is `doctor.ps-pkg-invalid` (CONDITIONAL), never blocked on its name alone.
+- `portify doctor` without `--source` now emits `doctor.no-source` and caps feasibility at CONDITIONAL. Contracts alone can no longer produce a FEASIBLE verdict on zero scanned game input.
+- Found by dogfooding a real PS Vita-to-Windows port attempt (PCSG00406) whose ZIP-wrapped encrypted PKG doctor previously reported as "unrecognized magic header" with a passing CONDITIONAL.
+- Not in this release: license validity checks, any decryption, dead-server/online-dependency detection, or PS4 PKG internals beyond not misclassifying them as Vita.
+
 ## 3.6.0 — Performance Gate (breaking: enforce by default)
 
 - **Breaking:** the new ninth matrix gate, PERF, is enforced by default. `portify verify` on Android lanes always evaluates PortifyHealth + frame-time; a port whose heartbeat lacks `frame_p99_ms` now **fails** verification. Update `templates/sdk/portify_pal.h` in existing ports and call `portify_record_frame(ctx)` once per present, or declare a written `performance.not_applicable_reason` in `port-plan.json`. `--perf-mode warn` exists for local diagnosis only and yields an INCOMPLETE receipt, never PASSED; there is no mode `off`.

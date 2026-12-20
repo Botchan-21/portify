@@ -1,7 +1,9 @@
-# portify (v3.6.0)
+# portify (v3.7.0)
 
 **Gated, schema-validated AI Agent Skill and deterministic CLI pipeline for cross-platform game porting** — spanning Console → Android, Console → PC, PC → Android, and chained pivots (e.g., Console → PC → Android or Mobile → PC).
 
+> **New in v3.7.0 — Input Honesty (doctor gets stricter):** doctor now identifies encrypted PlayStation PKG packages — bare, inside a ZIP (stored or deflated), or in a source directory — by magic and content ID, and an encrypted PKG without a license (`work.bin`/RIF/zRIF) or decrypted dump is `BLOCKED_PROVEN (missing_input)`, not a passing CONDITIONAL. A PKG with license material stays CONDITIONAL (presence checked, never validity). `doctor` without `--source` is capped at CONDITIONAL and can no longer report FEASIBLE on zero scanned input. Found by dogfooding a real PS Vita-to-Windows port attempt whose ZIP-wrapped PKG doctor called "unrecognized magic header".
+>
 > **New in v3.6.0 — Performance Gate (breaking, enforce by default):** the ninth matrix gate, PERF, checks median `frame_p99_ms` across gameplay heartbeats against a game x SoC-tier budget (`patterns/soc-tiers.json`, provisional numbers). `portify_pal.h` now emits frame-time telemetry via `portify_record_frame()`; ports on the old header fail verification until updated or a written `performance.not_applicable_reason` is declared. Legacy 1.0 matrices lose `playable_ok` until PERF passes (`portify migrate` adds PERF `not_run`). See `references/performance.md`.
 >
 > **New in v3.5.0 — Memory Health:** memory conflict detection with human supersede, staleness/health reporting, frame-diff and trace-diff oracles with locked tolerance/reference, and artifact schema migration that refuses newer schemas.
