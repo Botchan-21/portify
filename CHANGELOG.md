@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.8.0 — Bifrost device evidence (doctor/verify)
+
+- `portify doctor --bifrost-report <device-report.json>` and `portify verify --bifrost-report <device-report.json> [--expect-gpu <substring>]` consume a Bifrost device report (schema v1, `kind: "bifrost-device-report"`) as device evidence: GPU/vendor/device/driver, Vulkan API version, stock -> Bifrost extension delta, feature delta (for example `textureCompressionBC` false -> true), and per-feature capability classes mirroring the Bifrost 1.5.1 registry (native hardware support wins). Receipts embed the summary as `bifrost_report`; receipt schema stays `1.0` because the field is additive and optional.
+- Strict validator (`lib/bifrost-report.mjs`): unknown `schema_version`/`kind` refused rather than guessed, Bifrost-forbidden privacy fields (serials, Android ID, IP, location, installed apps, file paths) rejected, malformed ids/duplicate extensions/invalid micro-tests fail.
+- Honest semantics: a report describes a device, not a game. It never upgrades doctor feasibility (the no-source CONDITIONAL cap is unchanged), never lifts BLOCKED_PROVEN/FRONTIER, and substitutes for no gate — PERF enforcement, SOAK, and `playable_ok` rules are untouched. Doctor warns (CONDITIONAL) on synthetic reports, stub-class features the report claims Bifrost gained, missing BC, and unclean micro-tests; an invalid report fails doctor. Verify treats a supplied report as required evidence and refuses synthetic fixtures, stub-advertising reports, unclean micro-tests, and `--expect-gpu` mismatches.
+- Fixture is a real capture (Infinix X678B, Mali-G57 MC2, Bifrost 1.5.0 probe: 69 -> 74 extensions, BC false -> true, stubs not advertised); negative tests mutate it. Playbook: `references/bifrost-report.md`.
 ## 3.7.1 — Windows tool-shim fix (apksigner.bat)
 
 - `portify verify` on Windows no longer reports a false "APK signature verification failed" when the Android SDK provides apksigner only as `apksigner.bat` (the normal SDK layout; `resolveTool` returns the `.bat` when no `apksigner.exe` exists). Since Node 18.20 (CVE-2024-27980), `execFileSync` throws when spawning a `.cmd`/`.bat` without a shell, and verify caught that throw as a signature failure.

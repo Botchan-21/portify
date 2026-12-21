@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * portify CLI (v3.7.1)
+ * portify CLI (v3.8.0)
  * Deterministic, schema-validated gated game porting pipeline:
  *   init | doctor | runtime | validate | verify | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | re | report | paths | frontier | oracle | sandbox | verifier
  *
@@ -48,10 +48,10 @@ function printHelp() {
 
 Usage:
   portify init            --dir <ports/game-id> --id <game-id> [--from windows-x64] [--to android-arm64|android-armv7-legacy|windows-x64|linux-x64|linux-arm64|macos-arm64|web-wasm|ios-arm64] [--path static-recomp|decomp-reimpl|engine-runtime-swap|engine-rebuild|embedded-emulator|lazy-jit-hybrid|direct-isa-shim|hybrid-recomp-emu|compat-layer|managed-vm-relocation|oracle-guided-reimpl|guest-os-virtualization|remote-stream|pivot-delta] [--mode decoupled-shell|bundled-standalone] [--template rpgmv|godot4|godot3|mkxpz|gamemaker|fna|love2d|renpy|portmaster|recomp-byor] [--input-mode direct-touch|trackpad-cursor|hybrid|virtual-gamepad|gesture-only]
-  portify doctor          --project <dir> [--source <game-dir-or-console-image>] [--tier tier-1gb-handheld|tier-2gb-entry|tier-4gb-mid|tier-8gb-flagship]
+  portify doctor          --project <dir> [--source <game-dir-or-console-image>] [--bifrost-report <device-report.json>] [--tier tier-1gb-handheld|tier-2gb-entry|tier-4gb-mid|tier-8gb-flagship]
   portify runtime         <list|match> [--project <dir>] [--source <game-dir>] [--to <target>] [--engine <name>]
   portify validate        --project <dir>
-  portify verify          --project <dir> [--lane headless|adb|avd|pc|parity] [--shell-dir <dir>] [--so-dir <dir>] [--apk <file.apk>] [--bin <exe>] [--package <pkg>] [--serial <id>] [--launch] [--torture] [--wait <sec>] [--health-log <file>] [--shot <img.png>] [--ref-shot <ref.png>] [--port-shot <port.png>] [--auto-crop-bars] [--out-diff <diff.png>]
+  portify verify          --project <dir> [--lane headless|adb|avd|pc|parity] [--shell-dir <dir>] [--so-dir <dir>] [--apk <file.apk>] [--bin <exe>] [--package <pkg>] [--serial <id>] [--launch] [--torture] [--wait <sec>] [--health-log <file>] [--shot <img.png>] [--ref-shot <ref.png>] [--port-shot <port.png>] [--auto-crop-bars] [--out-diff <diff.png>] [--bifrost-report <device-report.json>] [--expect-gpu <gpu-name-substring>]
   portify shader-audit    --project <dir> [--dir <shader_dump_or_overrides>] [--no-glslang]
   portify cook            --project <dir> --source <game-assets-dir> [--out <cooked-dir>] [--profile tier-4gb-mid] [--dry-run]
   portify recipe          --project <dir> [--source <game-dir-or-image>] [--out <recipegame.json>] [--profile tier-4gb-mid] [--web-url <url>]

@@ -1,8 +1,10 @@
-# portify (v3.7.1)
+# portify (v3.8.0)
 
 **Gated, schema-validated AI Agent Skill and deterministic CLI pipeline for cross-platform game porting** — spanning Console → Android, Console → PC, PC → Android, and chained pivots (e.g., Console → PC → Android or Mobile → PC).
 
-> **New in v3.7.1 — Windows tool-shim fix:** `verify` no longer reports a false "APK signature verification failed" when the Android SDK provides apksigner only as `apksigner.bat`. Every resolved external tool (apksigner, zipalign, aapt2, llvm-objdump, glslangValidator, adb) now runs through `execToolSync`, which routes Windows `.cmd`/`.bat` shims through the shell — direct spawn of a `.bat` throws since Node 18.20 (CVE-2024-27980). Patch release; no verdicts change.
+> **New in v3.8.0 — Bifrost device evidence:** `doctor --bifrost-report <device-report.json>` and `verify --bifrost-report <device-report.json> [--expect-gpu <substring>]` consume a Bifrost schema-v1 device report as GPU/driver evidence (extension delta, BC delta, capability classes in the receipt). Strict validation refuses unknown schemas and privacy fields; synthetic, stub-advertising, or GPU-mismatched reports are refused as verify evidence. A report never upgrades a verdict and weakens no gate. Playbook: `references/bifrost-report.md`.
+>
+> **Previously in v3.7.1 — Windows tool-shim fix:** `verify` no longer reports a false "APK signature verification failed" when the Android SDK provides apksigner only as `apksigner.bat`. Every resolved external tool (apksigner, zipalign, aapt2, llvm-objdump, glslangValidator, adb) now runs through `execToolSync`, which routes Windows `.cmd`/`.bat` shims through the shell — direct spawn of a `.bat` throws since Node 18.20 (CVE-2024-27980). Patch release; no verdicts change.
 >
 > **New in v3.7.0 — Input Honesty (doctor gets stricter):** doctor now identifies encrypted PlayStation PKG packages — bare, inside a ZIP (stored or deflated), or in a source directory — by magic and content ID, and an encrypted PKG without a license (`work.bin`/RIF/zRIF) or decrypted dump is `BLOCKED_PROVEN (missing_input)`, not a passing CONDITIONAL. A PKG with license material stays CONDITIONAL (presence checked, never validity). `doctor` without `--source` is capped at CONDITIONAL and can no longer report FEASIBLE on zero scanned input. Found by dogfooding a real PS Vita-to-Windows port attempt whose ZIP-wrapped PKG doctor called "unrecognized magic header".
 >

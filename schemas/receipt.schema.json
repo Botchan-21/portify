@@ -67,6 +67,42 @@
     "disclaimer": { "type": "string" },
     "torture_results": { "type": "object" },
     "feasibility_scores": { "type": "object" },
+    "bifrost_report": {
+      "type": "object",
+      "description": "Additive in v3.8.0 (receipt schema stays 1.0): Bifrost device-report evidence summary from doctor/verify --bifrost-report. Device facts only; never proof a game runs.",
+      "required": ["kind", "schema_version", "gpu_name", "synthetic", "capabilities"],
+      "properties": {
+        "kind": { "type": "string", "const": "bifrost-device-report" },
+        "schema_version": { "type": "integer", "const": 1 },
+        "bifrost_version": { "type": "string" },
+        "synthetic": { "type": "boolean" },
+        "gpu_name": { "type": "string" },
+        "vendor_id": { "type": "string" },
+        "device_id": { "type": "string" },
+        "driver_version_raw": { "type": "string" },
+        "api_version": { "type": "string" },
+        "native_extension_count": { "type": "integer" },
+        "stock_extension_count": { "type": ["integer", "null"] },
+        "bifrost_extension_count": { "type": ["integer", "null"] },
+        "extension_delta": { "type": ["integer", "null"] },
+        "feature_delta": { "type": "object" },
+        "bc_available": { "type": "boolean" },
+        "stub_advertised": { "type": "array", "items": { "type": "string" } },
+        "micro_tests": { "type": "object" },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "class", "registry_class"],
+            "properties": {
+              "id": { "type": "string" },
+              "class": { "type": "string", "enum": ["native", "exact", "variant", "approx", "stub", "impossible"] },
+              "registry_class": { "type": "string", "enum": ["native", "exact", "variant", "approx", "stub", "impossible"] }
+            }
+          }
+        }
+      }
+    },
     "runtime_matches": { "type": "array" },
     "soc_tier_report": { "type": "array" },
     "shader_findings": { "type": "array" },

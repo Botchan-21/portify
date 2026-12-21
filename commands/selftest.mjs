@@ -22,6 +22,7 @@ import { initVerifier, loadVerifier, signVerdict, verifyVerdictSignature } from 
 import { lintClaims } from "../lib/claims.mjs";
 import { promotionCandidates, applyPromotion } from "../lib/promote.mjs";
 import { addMemoryEntry, searchMemory, validateMemoryEntry } from "../lib/memory.mjs";
+import { validateBifrostDeviceReport, summarizeBifrostReport } from "../lib/bifrost-report.mjs";
 
 /**
  * Sabotage Selftest Suite (`portify selftest`, v1.0.0 — 16 deterministic sabotage gates):
@@ -885,6 +886,41 @@ export function cmdSelftest() {
       pkgBlockers[0]?.proof?.type === "missing_input" &&
       deriveFeasibility(pkgBlockers) === "blocked_proven",
     detail: `PKG title=${pkgDetected?.titleId}; blocker=${pkgBlockers[0]?.signature}/${pkgBlockers[0]?.proof?.type}`,
+  });
+
+  // 48. Sabotage: Bifrost report with unknown schema/kind, privacy field,
+  // or stub advertising -> refused/flagged; honest report -> clean summary
+  const bifrostBase = {
+    schema_version: 1,
+    kind: "bifrost-device-report",
+    version: "1.5.1",
+    gpu_name: "Mali-G57 MC2",
+    vendor_id: "0x13b5",
+    device_id: "0x90930010",
+    driver_version_raw: "0x08001000",
+    api_version: "1.1.177",
+    native_extensions: ["VK_KHR_timeline_semaphore"],
+    native_features: { textureCompressionBC: false, fillModeNonSolid: false, logicOp: false },
+    formats: { bc7_optimal: "0xd401" },
+    micro_tests: [],
+    stock: { extension_count: 69, textureCompressionBC: false, fillModeNonSolid: false, logicOp: false },
+    bifrost: { extension_count: 74, textureCompressionBC: true, fillModeNonSolid: false, logicOp: false },
+  };
+  const bifrostSummary = summarizeBifrostReport(bifrostBase);
+  results.push({
+    id: "sabotage.bifrost-report-honesty",
+    pass:
+      validateBifrostDeviceReport(bifrostBase).length === 0 &&
+      validateBifrostDeviceReport({ ...bifrostBase, schema_version: 2 }).length > 0 &&
+      validateBifrostDeviceReport({ ...bifrostBase, kind: "nope" }).length > 0 &&
+      validateBifrostDeviceReport({ ...bifrostBase, device_serial: "X" }).length > 0 &&
+      bifrostSummary.extension_delta === 5 &&
+      bifrostSummary.stub_advertised.length === 0 &&
+      summarizeBifrostReport({
+        ...bifrostBase,
+        bifrost: { ...bifrostBase.bifrost, logicOp: true },
+      }).stub_advertised.includes("logic_op"),
+    detail: `delta=${bifrostSummary.extension_delta}, caps=${bifrostSummary.capabilities.length}, stub flagging works`,
   });
 
   const allPassed = results.every((r) => r.pass);

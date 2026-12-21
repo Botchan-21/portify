@@ -1,4 +1,4 @@
-# portify Technical Specification (v3.7.1)
+# portify Technical Specification (v3.8.0)
 
 `portify` is designed as a **gated porting pipeline**: verify feasibility first, establish one Virtual File System (VFS) and one Platform Abstraction Layer (PAL), cook heavy assets on PC, and prove every engineering claim with deterministic tests and receipts.
 

@@ -577,6 +577,6 @@
       "title": "Chained Port from Existing port-profile.json"
     }
   ],
-  "registry_version": "3.7.1",
+  "registry_version": "3.8.0",
   "schema_version": "1.0"
 }
