@@ -139,7 +139,7 @@ portify frontier log --project <dir> --blocker B-001 --level L3 --tools lifter .
 
 Registration records the tool's SHA-256. An experiment naming an unregistered tool, or a tool whose file changed since registration, is rejected: conclusions depending on a changed tool are invalid until it is re-registered and re-validated.
 
-## Release state (v3.7.1)
+## Release state (v3.8.0)
 
 Shipped in 3.1.0: path registry, doctor v2, frontier ledger/governor/dossier, oracle hash-locking, sandbox policy/audit, and full playbooks for `compat-layer` and `oracle-guided-reimpl`.
 
@@ -154,6 +154,8 @@ Shipped in 3.5.0: memory conflict detection with human supersede, `memory health
 Shipped in 3.7.0: Input Honesty — doctor identifies encrypted PlayStation PKG input (bare, ZIP-wrapped stored/deflated, or in a source directory) by magic and content ID; a PKG without license/dump is BLOCKED_PROVEN with proof `missing_input` (signature `encrypted-pkg-no-license`), a PKG with license material is CONDITIONAL, a misnamed `.pkg` is never blocked on its name alone, and doctor without `--source` is capped at CONDITIONAL. Doctor verdicts are stricter than 3.6.0 for these inputs; that is the point of the minor bump.
 
 Shipped in 3.6.0: the PERF performance gate (ninth matrix gate, matrix schema 1.1), enforced by default — median `frame_p99_ms` across gameplay heartbeats against a provisional game x SoC-tier budget, missing telemetry fails closed, `portify_pal.h` frame-time ring buffer, and `portify migrate` 1.0->1.1 adding PERF `not_run`. Playbook: `references/performance.md`.
+
+Shipped in 3.8.0: Bifrost device-report consumption in doctor/verify (`--bifrost-report`, `--expect-gpu`) with strict schema-v1 validation, capability classes in receipts, and synthetic/stub/GPU-mismatch evidence refusals; a report never upgrades a verdict and weakens no gate. Playbook: `references/bifrost-report.md`.
 
 Shipped in 3.7.1: Windows `.cmd`/`.bat` tool-shim fix — resolved external tools (apksigner above all, whose SDK form is `apksigner.bat`) run through `execToolSync` instead of a direct spawn that throws since Node 18.20, ending false APK-signature failures in `verify`. Patch release; no verdicts change.
 

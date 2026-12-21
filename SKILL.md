@@ -96,6 +96,7 @@ Execute phases sequentially, loading only the relevant playbook from `references
 - **3-Pass Localization Engine (`portify loc`, VWF/FreeType, Pixel Metrics):** read `references/localization-3pass.md`
 - **PAL, VFS & Android Lifecycle:** read `references/lifecycle-pal-vfs.md`
 - **Frame-Time Performance Gate (PERF):** read `references/performance.md`
+- **Bifrost Device Evidence (Mali/Vulkan):** read `references/bifrost-report.md`; `doctor/verify --bifrost-report <device-report.json>` consumes a Bifrost schema-v1 report as device evidence only — it never upgrades a verdict, and synthetic/stub-advertising/GPU-mismatched reports are refused in verify
 - **Asset Cooker, Textures (ASTC/ETC2/KTX2) & Shaders (SPIR-V):** read `references/asset-shader-pipeline.md`
 - **PC SDK Stubbing (Godot C11, Unity `dnlib`, RGSS3 Ruby, Mono I/O):** read `references/stubbing-kit.md`
 - **Logic-to-Control Hooks & Simulator:** read `references/logic-to-control.md`
