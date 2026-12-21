@@ -9,6 +9,8 @@ import { PORTIFY_ROOT, overall, exitCodeForResult, writeReceipt, tokenizeName, p
 import { loadPathRegistry } from "../lib/paths.mjs";
 import { blockersFromChecks, validateBlockers, deriveFeasibility, rankPaths } from "../lib/frontier.mjs";
 import { loadBifrostReport, describeBifrostSummary } from "../lib/bifrost-report.mjs";
+import { evidenceChecks, parseRequiredEvidence, attachEvidenceRefs } from "../lib/evidence-integration.mjs";
+import { inspectClassProfilesForSource } from "../lib/class-profiles.mjs";
 
 export function cmdDoctor(args) {
   const projectDir = path.resolve(args.project || ".");
@@ -428,6 +430,25 @@ export function cmdDoctor(args) {
       message: `Internal blocker model violation: ${blockerErrors.join("; ")}`,
     });
   }
+  const evidence = evidenceChecks(projectDir, {
+    requiredIds: parseRequiredEvidence(args),
+    artifactPath: args["evidence-artifact"] ? path.resolve(String(args["evidence-artifact"])) : null,
+    requireSigned: Boolean(args["require-signed"]),
+  });
+  checks.push(...evidence.checks);
+  if (evidence.conditional) conditional = true;
+  const classProfiles = args.source ? inspectClassProfilesForSource(path.resolve(String(args.source))) : [];
+  for (const profile of classProfiles) {
+    const needsConditional = profile.profile_id === "n64-static-recomp" ? !profile.ready_for_static_recomp
+      : profile.profile_id === "electron-asar" ? profile.native_addons.length > 0
+      : profile.native_boundaries.length > 0;
+    if (needsConditional) conditional = true;
+    checks.push({
+      id: `doctor.class-profile.${profile.profile_id}`,
+      status: needsConditional ? "warn" : "pass",
+      message: `${profile.profile_id} detected (${profile.maturity}); unknowns: ${profile.unknowns.join("; ")}`,
+    });
+  }
   const feasibility = deriveFeasibility(blockers, { conditional });
   const rankedPaths = rankPaths(loadPathRegistry(PORTIFY_ROOT), {
     sourcePlatform: plan?.source_platform || "",
@@ -438,6 +459,7 @@ export function cmdDoctor(args) {
     hasDrm: scanMeta?.hasDrm || false,
     hasEncryptedArchive: scanMeta?.hasEncryptedArchive || false,
   });
+  const rankedWithEvidence = attachEvidenceRefs(rankedPaths, evidence.summary);
   if (blockers.length > 0) {
     checks.push({
       id: "doctor.frontier-status",
@@ -462,7 +484,7 @@ export function cmdDoctor(args) {
     timestamp: new Date().toISOString(),
     feasibility,
     blockers,
-    ranked_paths: rankedPaths,
+    ranked_paths: rankedWithEvidence,
     requires_cooker: requiresCooker,
     cooker_reasons: cookerReasons,
     result,
@@ -470,6 +492,8 @@ export function cmdDoctor(args) {
     required_checks: required,
     feasibility_scores: feasibilityScores,
     ...(bifrostSummary ? { bifrost_report: bifrostSummary } : {}),
+    evidence_summary: evidence.summary,
+    ...(classProfiles.length ? { class_profiles: classProfiles } : {}),
     ...(runtimeMatches.length > 0 ? { runtime_matches: runtimeMatches } : {}),
     ...(socTierReport.length > 0 ? { soc_tier_report: socTierReport } : {}),
     matched_patterns: matchedPatterns.map((p) => ({

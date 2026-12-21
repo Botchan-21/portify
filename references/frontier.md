@@ -139,7 +139,7 @@ portify frontier log --project <dir> --blocker B-001 --level L3 --tools lifter .
 
 Registration records the tool's SHA-256. An experiment naming an unregistered tool, or a tool whose file changed since registration, is rejected: conclusions depending on a changed tool are invalid until it is re-registered and re-validated.
 
-## Release state (v3.8.0)
+## Release state (v3.9.0)
 
 Shipped in 3.1.0: path registry, doctor v2, frontier ledger/governor/dossier, oracle hash-locking, sandbox policy/audit, and full playbooks for `compat-layer` and `oracle-guided-reimpl`.
 

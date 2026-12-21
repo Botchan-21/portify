@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.9.0 — Auditable tools and evidence
+
+- **Evidence trust core:** canonical JSON, evidence-bundle/tool-run schemas, hash-bound import/list/show/verify, spot-checks, negative-claim completeness, stale/tamper detection, and Portify-computed T0/T1/T2 trust. Producer-supplied trust/signature/pass fields are rejected. T1 imported evidence keeps decisions conditional; T2 runner evidence satisfies only the specific prerequisite checked. No new matrix gate; PERF, SOAK, `playable_ok`, and human-signoff semantics are unchanged.
+- **Pinned tool registry/runner:** `patterns/tool-registry.json`, resolver, preflight, argv-only auditable runner with timeout/output caps, environment allowlist/redaction, executable/input/output hashing, and Windows `.bat`/`.cmd` shim refusal for unsafe arguments. Setup/update/uninstall, runtime capture, target execution, network effects, silent downloads, and `npx -y` T2 paths are forbidden.
+- **Optional REA adapter:** `rea-agents@7.2.0` pin with package integrity and catalog identity; M2 static allowlist, M1 import capped at T1, catalog drift downgrade. REA is user-installed and needs a narrower Node range than Portify core (Node 20+).
+- **Class profiles:** Electron/ASAR and .NET/CLR contract profiles plus N64Recomp descriptor/preflight in `patterns/class-profiles.json`. Unknowns are explicit; no BETA/STABLE claim without a real pilot. DS/3DS remain planned/experimental with mixed/unverified licensing recorded.
+- **Integration:** evidence-aware `doctor`/`verify`/`report`, structured claims requiring existing Evidence IDs, read-only MCP `portify.tools_list`, `portify.tools_resolve`, `portify.evidence_list`, and `portify.evidence_verify`; MCP import/run are refused with CLI guidance.
+- **Honest limits:** synthetic fixtures and fake tools prove contracts, not real Electron/.NET/N64 pilots. Pilot outcome metrics remain `UNMEASURED` until lawfully owned real inputs are run outside CI. Unsigned T2 is allowed with complete runner provenance; `--require-signed` enforces verifier policy. A signature proves key custody, not truth.
+
 ## 3.8.0 — Bifrost device evidence (doctor/verify)
 
 - `portify doctor --bifrost-report <device-report.json>` and `portify verify --bifrost-report <device-report.json> [--expect-gpu <substring>]` consume a Bifrost device report (schema v1, `kind: "bifrost-device-report"`) as device evidence: GPU/vendor/device/driver, Vulkan API version, stock -> Bifrost extension delta, feature delta (for example `textureCompressionBC` false -> true), and per-feature capability classes mirroring the Bifrost 1.5.1 registry (native hardware support wins). Receipts embed the summary as `bifrost_report`; receipt schema stays `1.0` because the field is additive and optional.

@@ -151,3 +151,13 @@ Do **not** force a virtual gamepad overlay on touch-first or PC pointer games:
 - `portify init` defaults to `packaging.requires_cooker: false` and does **not** force `recipegame.json` unless `--requires-cooker` or `--with-recipe` is passed.
 - `portify doctor --source <dir>` evaluates `requires_cooker` automatically (`false` for standard web/Electron/RPGMV/Ren'Py/ready ZIPs; `true` for `.dds` S3TC textures, `.rar`/`.7z`/`.iso`/raw disc images, 4K+ textures on low RAM tiers, or PC-only shaders).
 - Android shells should use `templates/shells/_shared/DirectZipImporter.kt` (`importFrom()`) for 64 KB streaming `ZipInputStream`, case-insensitive content-marker stripping (`www/`, `resources/app/dist/`, `gamedata/`), Zip Slip guard, `stagingDir` atomic swap, and optional `portify-pack-manifest.json` / `cooked-manifest.json` support.
+
+### Auditable evidence rule (3.9.0)
+
+Load `references/evidence-trust.md` and `references/auditable-tools.md` before
+using external tools. Cite structured path/binary decisions with an existing
+Evidence ID. T1 imported evidence keeps decisions conditional; T2 satisfies
+only the prerequisite the pinned runner actually checked. Never use MCP to
+import evidence or run tools: MCP discovery/verification is read-only, and
+setup/update/uninstall/runtime capture/target execution are forbidden adapter
+effects.

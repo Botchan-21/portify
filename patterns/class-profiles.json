@@ -1,0 +1,169 @@
+{
+  "schema_version": "1.0",
+  "profiles": [
+    {
+      "id": "electron-asar",
+      "title": "Electron/ASAR",
+      "maturity": "experimental",
+      "path_families": [
+        "compat-layer",
+        "engine-runtime-swap"
+      ],
+      "required_evidence": [
+        "asar-or-directory-inventory",
+        "entry-point",
+        "ipc-boundary",
+        "native-addon-audit"
+      ],
+      "unknowns": [
+        "Runtime behavior was not observed",
+        "Native addon ABI and OS services require audit"
+      ],
+      "prerequisites": [
+        "electron-inventory"
+      ],
+      "tool_ids": [
+        "rea",
+        "portify-probe"
+      ]
+    },
+    {
+      "id": "dotnet-clr",
+      "title": ".NET/CLR",
+      "maturity": "experimental",
+      "path_families": [
+        "managed-vm-relocation",
+        "compat-layer"
+      ],
+      "required_evidence": [
+        "assembly-identity",
+        "target-framework",
+        "managed-dependencies",
+        "native-boundary-audit"
+      ],
+      "unknowns": [
+        "Native code and IL2CPP are not proven portable by a CLR header",
+        "Runtime behavior was not observed"
+      ],
+      "prerequisites": [
+        "managed-inventory"
+      ],
+      "tool_ids": [
+        "rea",
+        "portify-probe"
+      ]
+    },
+    {
+      "id": "n64-static-recomp",
+      "title": "N64 static recompilation",
+      "maturity": "planned",
+      "path_families": [
+        "static-recomp",
+        "embedded-emulator"
+      ],
+      "required_evidence": [
+        "rom-identity",
+        "elf-metadata",
+        "toml-config",
+        "runtime-declaration"
+      ],
+      "unknowns": [
+        "ELF metadata is required",
+        "RSP overlay support is not proven",
+        "No real pilot has passed class gates"
+      ],
+      "prerequisites": [
+        "n64-static-recomp-preflight"
+      ],
+      "tool_ids": [
+        "n64recomp"
+      ]
+    },
+    {
+      "id": "nds-hybrid",
+      "title": "Nintendo DS hybrid recompilation",
+      "maturity": "planned",
+      "path_families": [
+        "hybrid-recomp-emu",
+        "embedded-emulator"
+      ],
+      "required_evidence": [
+        "upstream-pin",
+        "component-licenses",
+        "recompiled-jit-interpreter-ratios"
+      ],
+      "unknowns": [
+        "Upstream is very early pre-alpha",
+        "Licensing is mixed by component"
+      ],
+      "prerequisites": [],
+      "tool_ids": [
+        "ndsrecomp"
+      ]
+    },
+    {
+      "id": "3ds-hybrid",
+      "title": "Nintendo 3DS hybrid recompilation",
+      "maturity": "planned",
+      "path_families": [
+        "hybrid-recomp-emu",
+        "embedded-emulator"
+      ],
+      "required_evidence": [
+        "upstream-pin",
+        "verified-license",
+        "recompiled-interpreter-ratios"
+      ],
+      "unknowns": [
+        "Upstream is WIP",
+        "Upstream license was not verified in phase 0"
+      ],
+      "prerequisites": [],
+      "tool_ids": [
+        "3dsrecomp"
+      ]
+    },
+    {
+      "id": "embedded-emulator",
+      "title": "Embedded emulator adapter",
+      "maturity": "planned",
+      "path_families": [
+        "embedded-emulator"
+      ],
+      "required_evidence": [
+        "pinned-tool-descriptor",
+        "adapter-receipt",
+        "real-pilot",
+        "sabotage-suite"
+      ],
+      "unknowns": [
+        "No pinned adapter or pilot yet"
+      ],
+      "prerequisites": [],
+      "tool_ids": [
+        "embedded-emulator-tools"
+      ]
+    },
+    {
+      "id": "compat-layer",
+      "title": "Compat layer adapter",
+      "maturity": "planned",
+      "path_families": [
+        "compat-layer"
+      ],
+      "required_evidence": [
+        "pinned-tool-descriptor",
+        "adapter-receipt",
+        "real-pilot",
+        "sabotage-suite"
+      ],
+      "unknowns": [
+        "No pinned adapter or pilot yet"
+      ],
+      "prerequisites": [],
+      "tool_ids": [
+        "compat-layer-tools"
+      ]
+    }
+  ]
+}

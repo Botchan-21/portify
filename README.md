@@ -1,8 +1,10 @@
-# portify (v3.8.0)
+# portify (v3.9.0)
 
 **Gated, schema-validated AI Agent Skill and deterministic CLI pipeline for cross-platform game porting** — spanning Console → Android, Console → PC, PC → Android, and chained pivots (e.g., Console → PC → Android or Mobile → PC).
 
-> **New in v3.8.0 — Bifrost device evidence:** `doctor --bifrost-report <device-report.json>` and `verify --bifrost-report <device-report.json> [--expect-gpu <substring>]` consume a Bifrost schema-v1 device report as GPU/driver evidence (extension delta, BC delta, capability classes in the receipt). Strict validation refuses unknown schemas and privacy fields; synthetic, stub-advertising, or GPU-mismatched reports are refused as verify evidence. A report never upgrades a verdict and weakens no gate. Playbook: `references/bifrost-report.md`.
+> **New in v3.9.0 — Auditable tools and evidence:** pinned tool registry, T0/T1/T2 computed trust, optional REA adapter, Electron/.NET profiles, N64 preflight, and read-only MCP discovery. See `references/auditable-tools.md` and `references/evidence-trust.md`.
+>
+> **Previously in v3.8.0 — Bifrost device evidence:** `doctor --bifrost-report <device-report.json>` and `verify --bifrost-report <device-report.json> [--expect-gpu <substring>]` consume a Bifrost schema-v1 device report as GPU/driver evidence (extension delta, BC delta, capability classes in the receipt). Strict validation refuses unknown schemas and privacy fields; synthetic, stub-advertising, or GPU-mismatched reports are refused as verify evidence. A report never upgrades a verdict and weakens no gate. Playbook: `references/bifrost-report.md`.
 >
 > **Previously in v3.7.1 — Windows tool-shim fix:** `verify` no longer reports a false "APK signature verification failed" when the Android SDK provides apksigner only as `apksigner.bat`. Every resolved external tool (apksigner, zipalign, aapt2, llvm-objdump, glslangValidator, adb) now runs through `execToolSync`, which routes Windows `.cmd`/`.bat` shims through the shell — direct spawn of a `.bat` throws since Node 18.20 (CVE-2024-27980). Patch release; no verdicts change.
 >
@@ -159,7 +161,7 @@ node ./bin/portify.mjs re check    --project ./my-game-port   # writes receipts/
 
 **Zed Tasks** (`.zed/tasks.json`, run via `task: spawn`): `portify doctor`, `portify verify --lane headless`, `portify re init|progress|check`, `portify selftest`, `portify replay-corpus`. Output lands in the Task panel; CLI errors surface in the terminal.
 
-**Zed Assistant MCP server** (`mcp/portify-mcp.mjs`, stdlib only, wired in `settings.json` under `context_servers.portify`). Exposed tools: `portify.doctor`, `portify.verify`, `portify.re`, `portify.selftest`. Zed Assistant calls them over MCP and returns output + exit code to the chat.
+**Zed Assistant MCP server** (`mcp/portify-mcp.mjs`, stdlib only, wired in `settings.json` under `context_servers.portify`). Exposed tools: `portify.doctor`, `portify.verify`, `portify.re`, `portify.tools_list`, `portify.tools_resolve`, `portify.evidence_list`, `portify.evidence_verify`, `portify.selftest`. Zed Assistant calls them over MCP and returns output + exit code to the chat.
 
 ### Companion Browser Converter (`portify-pack`)
 
@@ -207,3 +209,16 @@ Open the generated `portify-dashboard.html` in any desktop or mobile browser to 
 ## License
 
 MIT License. See [`LICENSE`](./LICENSE).
+
+## Auditable tools and evidence (3.9.0)
+
+`portify tools list|resolve|preflight|run` exposes the pinned registry in
+`patterns/tool-registry.json`; `portify evidence import|import-rea|verify|list|show`
+imports and verifies hash-bound bundles. Portify computes T0/T1/T2 trust:
+imported evidence caps at T1, runner-executed pinned tools can reach T2 for
+the specific prerequisite checked, and forged/stale/tampered evidence is T0.
+REA 7.2.0 is an optional adapter with catalog-drift downgrade; Portify never
+downloads tools silently and `npx -y` is not a T2 path. Electron/.NET profiles
+and N64Recomp preflight name unknowns without BETA/STABLE claims. MCP tool and
+evidence discovery is read-only. See `references/auditable-tools.md` and
+`references/evidence-trust.md`.

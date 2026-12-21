@@ -19,9 +19,11 @@
 - references/stubbing-kit.md: PC-to-Android SDK stubbing (Godot, Unity, RPG Maker MV/MZ, RGSS3)
 - references/testing-lanes.md: Multi-lane testing & 8-point torture checklist
 - references/performance.md: PERF frame-time gate (enforce by default), frame_p99_ms telemetry, tier budgets, opt-out rules
+- references/auditable-tools.md: Pinned tool registry, auditable runner, optional REA adapter, class profiles
+- references/evidence-trust.md: Computed T0/T1/T2 evidence trust, negative-claim completeness, structured Evidence IDs
 
 ## CLI Commands
-- portify init | doctor | runtime | validate | verify | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | report | paths
+- portify init | doctor | runtime | validate | verify | evidence | tools | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | report | paths
 
 ## Companion Browser Pack Converter
 - Live PWA: https://botchan-21.github.io/portify-pack/

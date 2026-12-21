@@ -1,0 +1,455 @@
+{
+  "schema_version": "1.0",
+  "registry_version": "3.9.0",
+  "tools": [
+    {
+      "id": "rea",
+      "name": "REA (Reverse Engineer Anything)",
+      "description": "Optional static evidence producer for artifacts, Electron/JavaScript, and managed assemblies.",
+      "homepage": "https://github.com/morluto/rea",
+      "capabilities": [
+        "provider-discovery",
+        "capability-discovery",
+        "provider-health",
+        "electron-inventory",
+        "artifact-inventory",
+        "managed-inventory"
+      ],
+      "tier": "core",
+      "maturity": "experimental",
+      "runnable": true,
+      "license": {
+        "spdx": "MIT",
+        "status": "verified"
+      },
+      "pin": {
+        "kind": "version",
+        "version": "7.2.0",
+        "integrity": "sha512-cI5q3PhNHIhvpKtY3tqkIDcdfo79S2gcM3xtzzkkz1YYqEyfk7uvu20niLCqvMqyS4Eel03cEfxzg3xj8Ku4pg==",
+        "tarball": "https://registry.npmjs.org/rea-agents/-/rea-agents-7.2.0.tgz"
+      },
+      "platforms": [
+        "linux",
+        "darwin",
+        "win32"
+      ],
+      "discovery": {
+        "executables": [
+          "rea",
+          "rea-agents"
+        ],
+        "env_var": "PORTIFY_REA_EXECUTABLE"
+      },
+      "commands": {
+        "provider-discovery": {
+          "argv": [
+            "providers",
+            "--json"
+          ],
+          "effects": [
+            "read_only"
+          ],
+          "timeout_ms": 30000,
+          "max_output_bytes": 2097152,
+          "input_kind": "path"
+        },
+        "capability-discovery": {
+          "argv": [
+            "capabilities",
+            "--json"
+          ],
+          "effects": [
+            "read_only"
+          ],
+          "timeout_ms": 30000,
+          "max_output_bytes": 2097152,
+          "input_kind": "path"
+        },
+        "provider-health": {
+          "argv": [
+            "doctor",
+            "--provider",
+            "{provider}",
+            "--json"
+          ],
+          "effects": [
+            "read_only"
+          ],
+          "timeout_ms": 60000,
+          "max_output_bytes": 2097152,
+          "input_kind": "path"
+        },
+        "electron-inventory": {
+          "argv": [
+            "analyze-javascript-application",
+            "{input}",
+            "--json"
+          ],
+          "effects": [
+            "read_only"
+          ],
+          "timeout_ms": 120000,
+          "max_output_bytes": 8388608,
+          "input_kind": "path"
+        },
+        "artifact-inventory": {
+          "argv": [
+            "inspect-artifact",
+            "{input}",
+            "--json"
+          ],
+          "effects": [
+            "read_only"
+          ],
+          "timeout_ms": 120000,
+          "max_output_bytes": 8388608,
+          "input_kind": "path"
+        },
+        "managed-inventory": {
+          "argv": [
+            "inspect-managed-artifact",
+            "{input}",
+            "--json"
+          ],
+          "effects": [
+            "read_only"
+          ],
+          "timeout_ms": 120000,
+          "max_output_bytes": 8388608,
+          "input_kind": "path"
+        }
+      },
+      "effects": [
+        "read_only"
+      ],
+      "env_allowlist": [
+        "REA_*"
+      ],
+      "source": {
+        "url": "https://github.com/morluto/rea",
+        "checked_at": "2026-12-21"
+      },
+      "runtime": {
+        "node": "^22.23.4 || ^24.22.1 || >=26.12.1"
+      },
+      "catalog_identity": {
+        "counts": {
+          "cli_commands": 231,
+          "mcp_tools": 288,
+          "mcp_prompts": 6
+        },
+        "digests": {
+          "tools_sha256": "874ed7bd071851837ced2a47326d4feae70d89a398e7cc1f05a3e6fdab13af45",
+          "prompts_sha256": "60078bd8ef8bd152b51440e7579fba2059beec18fec5148dd0ec10ef013213fe",
+          "combined_sha256": "a50c4c865b64c20086b3d8fbd7386d051bf2c4946c003bc17ac488365febfc38"
+        }
+      },
+      "version_probe": {
+        "argv": [
+          "providers",
+          "--json"
+        ],
+        "expected_substring": "7.2.0"
+      }
+    },
+    {
+      "id": "portify-probe",
+      "name": "Portify deterministic probes",
+      "description": "Built-in M0 probes; no external executable.",
+      "homepage": "https://github.com/Botchan-21/portify",
+      "capabilities": [
+        "deterministic-probe"
+      ],
+      "tier": "core",
+      "maturity": "experimental",
+      "runnable": true,
+      "license": {
+        "spdx": "MIT",
+        "status": "verified"
+      },
+      "pin": {
+        "kind": "builtin",
+        "version": "3.9.0"
+      },
+      "platforms": [
+        "linux",
+        "darwin",
+        "win32"
+      ],
+      "discovery": {
+        "executables": []
+      },
+      "commands": {},
+      "effects": [
+        "read_only"
+      ],
+      "env_allowlist": [],
+      "source": {
+        "url": "https://github.com/Botchan-21/portify",
+        "checked_at": "2026-12-21"
+      }
+    },
+    {
+      "id": "n64recomp",
+      "name": "N64Recomp",
+      "description": "Static N64 recompiler; descriptor and preflight only in 3.9.0.",
+      "homepage": "https://github.com/N64Recomp/N64Recomp",
+      "capabilities": [
+        "n64-static-recomp-preflight"
+      ],
+      "tier": "core",
+      "maturity": "planned",
+      "runnable": false,
+      "license": {
+        "spdx": "MIT",
+        "status": "verified"
+      },
+      "pin": {
+        "kind": "commit",
+        "commit": "598ce2080004a5672d604dceadbda436045307b7"
+      },
+      "platforms": [
+        "linux",
+        "darwin",
+        "win32"
+      ],
+      "discovery": {
+        "executables": []
+      },
+      "commands": {},
+      "effects": [
+        "read_only"
+      ],
+      "env_allowlist": [],
+      "source": {
+        "url": "https://github.com/N64Recomp/N64Recomp",
+        "checked_at": "2026-12-21"
+      }
+    },
+    {
+      "id": "dolrecomp",
+      "name": "DolRecomp",
+      "description": "GameCube/Wii CPU recompiler; runtime remains the host responsibility.",
+      "homepage": "https://github.com/ExpansionPak/DolRecomp",
+      "capabilities": [
+        "gamecube-wii-static-recomp"
+      ],
+      "tier": "extended",
+      "maturity": "planned",
+      "runnable": false,
+      "license": {
+        "spdx": "GPL-3.0-only",
+        "status": "verified"
+      },
+      "pin": {
+        "kind": "commit",
+        "commit": "02e27aca1c408cfcb2a4079a3a5b5ab3ae39d340"
+      },
+      "platforms": [
+        "linux",
+        "darwin",
+        "win32"
+      ],
+      "discovery": {
+        "executables": []
+      },
+      "commands": {},
+      "effects": [
+        "read_only"
+      ],
+      "env_allowlist": [],
+      "source": {
+        "url": "https://github.com/ExpansionPak/DolRecomp",
+        "checked_at": "2026-12-21"
+      }
+    },
+    {
+      "id": "xenonrecomp",
+      "name": "XenonRecomp",
+      "description": "Xbox 360 executable to C++ converter; provides no runtime.",
+      "homepage": "https://github.com/hedge-dev/XenonRecomp",
+      "capabilities": [
+        "xbox360-static-recomp"
+      ],
+      "tier": "extended",
+      "maturity": "planned",
+      "runnable": false,
+      "license": {
+        "spdx": "MIT",
+        "status": "verified"
+      },
+      "pin": {
+        "kind": "commit",
+        "commit": "ddd128bcca99fe8bfbb99bea583c972351fa6ace"
+      },
+      "platforms": [
+        "linux",
+        "darwin",
+        "win32"
+      ],
+      "discovery": {
+        "executables": []
+      },
+      "commands": {},
+      "effects": [
+        "read_only"
+      ],
+      "env_allowlist": [],
+      "source": {
+        "url": "https://github.com/hedge-dev/XenonRecomp",
+        "checked_at": "2026-12-21"
+      }
+    },
+    {
+      "id": "ndsrecomp",
+      "name": "ndsrecomp",
+      "description": "Very early pre-alpha DS recompilation experiment with mixed licensing.",
+      "homepage": "https://github.com/RetroPortingToolKit/ndsrecomp",
+      "capabilities": [
+        "nds-hybrid-recomp"
+      ],
+      "tier": "experimental",
+      "maturity": "planned",
+      "runnable": false,
+      "license": {
+        "spdx": "LicenseRef-Mixed",
+        "status": "mixed",
+        "notes": "Component and artifact licenses differ; do not collapse to one SPDX license."
+      },
+      "pin": {
+        "kind": "commit",
+        "commit": "84228e8a2ac280147243ad2b2356f9e46bdd4021",
+        "version": "0.6.11"
+      },
+      "platforms": [
+        "linux",
+        "darwin",
+        "win32"
+      ],
+      "discovery": {
+        "executables": []
+      },
+      "commands": {},
+      "effects": [
+        "read_only"
+      ],
+      "env_allowlist": [],
+      "source": {
+        "url": "https://github.com/RetroPortingToolKit/ndsrecomp",
+        "checked_at": "2026-12-21"
+      }
+    },
+    {
+      "id": "3dsrecomp",
+      "name": "3dsrecomp",
+      "description": "WIP 3DS static recompiler with Zakuro interpreter fallback; upstream license unverified in phase 0 audit.",
+      "homepage": "https://github.com/fearkov/3dsrecomp",
+      "capabilities": [
+        "3ds-hybrid-recomp"
+      ],
+      "tier": "experimental",
+      "maturity": "planned",
+      "runnable": false,
+      "license": {
+        "spdx": "LicenseRef-Unverified",
+        "status": "unverified",
+        "notes": "No root LICENSE file was found in the audited repository."
+      },
+      "pin": {
+        "kind": "commit",
+        "commit": "d143f2c51834bd89f32c0ac79465f1855d7d6f8e"
+      },
+      "platforms": [
+        "linux",
+        "darwin",
+        "win32"
+      ],
+      "discovery": {
+        "executables": []
+      },
+      "commands": {},
+      "effects": [
+        "read_only"
+      ],
+      "env_allowlist": [],
+      "source": {
+        "url": "https://github.com/fearkov/3dsrecomp",
+        "checked_at": "2026-12-21"
+      }
+    },
+    {
+      "id": "embedded-emulator-tools",
+      "name": "Embedded emulator tools",
+      "description": "Catalogued emulator integrations; no pinned adapter or pilot yet.",
+      "homepage": "https://github.com/Botchan-21/portify",
+      "capabilities": [
+        "embedded-emulator"
+      ],
+      "tier": "extended",
+      "maturity": "planned",
+      "runnable": false,
+      "license": {
+        "spdx": "LicenseRef-PerTool",
+        "status": "unverified"
+      },
+      "pin": {
+        "kind": "commit",
+        "commit": "0dcb42f8a0d2633a6bb0d72332812fe7bc852afa"
+      },
+      "platforms": [
+        "linux",
+        "darwin",
+        "win32"
+      ],
+      "discovery": {
+        "executables": []
+      },
+      "commands": {},
+      "effects": [
+        "read_only"
+      ],
+      "env_allowlist": [],
+      "source": {
+        "url": "https://github.com/Botchan-21/portify",
+        "checked_at": "2026-12-21"
+      }
+    },
+    {
+      "id": "compat-layer-tools",
+      "name": "Compat layer tools",
+      "description": "Catalogued translation-layer integrations; no pinned adapter or pilot yet.",
+      "homepage": "https://github.com/Botchan-21/portify",
+      "capabilities": [
+        "compat-layer"
+      ],
+      "tier": "extended",
+      "maturity": "planned",
+      "runnable": false,
+      "license": {
+        "spdx": "LicenseRef-PerTool",
+        "status": "unverified"
+      },
+      "pin": {
+        "kind": "commit",
+        "commit": "0dcb42f8a0d2633a6bb0d72332812fe7bc852afa"
+      },
+      "platforms": [
+        "linux",
+        "darwin",
+        "win32"
+      ],
+      "discovery": {
+        "executables": []
+      },
+      "commands": {},
+      "effects": [
+        "read_only"
+      ],
+      "env_allowlist": [],
+      "source": {
+        "url": "https://github.com/Botchan-21/portify",
+        "checked_at": "2026-12-21"
+      }
+    }
+  ]
+}

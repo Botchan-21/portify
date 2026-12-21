@@ -1,10 +1,8 @@
-# Playbook: Auditable external tools and evidence (v3.9.0 phase 0 audit)
+# Playbook: Auditable external tools and evidence (v3.9.0)
 
-This document records the phase 0 audit for Portify 3.9.0. It is not yet a
-user-facing feature guide: the registry, evidence importer, adapter runner,
-and CLI commands land in later phases. Its purpose is to lock the baseline,
-upstream pins, command names, fixture corpus, and honest limits before code
-is written.
+This document is the 3.9.0 feature playbook plus the phase 0 audit record
+that locked the baseline, upstream pins, command names, fixture corpus, and
+honest limits before code was written.
 
 ## Approved scope
 
@@ -165,3 +163,28 @@ in this corpus.
   prove boot, parity, performance, soak, or playability.
 - Literature marked `UNCHECKED` in the source design remains context only and
   must not justify implementation decisions.
+
+## Using the registry and runner
+
+```bash
+portify tools list --json
+portify tools resolve --capability artifact-inventory --json
+portify tools preflight --tool rea --executable <path-to-rea> --json
+portify tools run --tool rea --capability artifact-inventory --input <path> --project . --json
+```
+
+Descriptors in `patterns/tool-registry.json` declare argv arrays, exact pins,
+licenses, platforms, effects, timeouts, and output caps. The runner refuses
+shell strings, package-runner executables such as `npx`, forbidden effects
+(network, system mutation, target execution, runtime capture), and
+setup/update/uninstall capabilities. It scrubs the environment to an
+allowlist, redacts secrets, hashes executable/input/stdout/stderr, and stores
+`evidence/tool-runs/<run_id>.json`.
+
+REA is optional and must be installed explicitly by the user. Its Node engine
+range is narrower than Portify core: core stays Node 20+, REA 7.2.0 requires
+`^22.23.4 || ^24.22.1 || >=26.12.1`. Catalog drift caps new REA evidence at
+T1. Electron/.NET profiles and N64 preflight are contract pilots: they name
+unknowns and do not claim BETA/STABLE without a real pilot. DS/3DS descriptors
+remain planned/experimental with mixed or unverified licensing recorded, not
+simplified.

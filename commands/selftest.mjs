@@ -23,6 +23,9 @@ import { lintClaims } from "../lib/claims.mjs";
 import { promotionCandidates, applyPromotion } from "../lib/promote.mjs";
 import { addMemoryEntry, searchMemory, validateMemoryEntry } from "../lib/memory.mjs";
 import { validateBifrostDeviceReport, summarizeBifrostReport } from "../lib/bifrost-report.mjs";
+import { assessEvidenceBundle, hashArtifact } from "../lib/evidence.mjs";
+import { loadToolRegistry, validateToolRegistry, resolveToolCapability } from "../lib/tool-registry.mjs";
+import { loadClassProfiles, validateClassProfiles, inspectN64Target } from "../lib/class-profiles.mjs";
 
 /**
  * Sabotage Selftest Suite (`portify selftest`, v1.0.0 — 16 deterministic sabotage gates):
@@ -921,6 +924,54 @@ export function cmdSelftest() {
         bifrost: { ...bifrostBase.bifrost, logicOp: true },
       }).stub_advertised.includes("logic_op"),
     detail: `delta=${bifrostSummary.extension_delta}, caps=${bifrostSummary.capabilities.length}, stub flagging works`,
+  });
+
+  // 49. Sabotage: forged trust / incomplete negative claim -> T0;
+  // hash-bound M1 with spot-check -> T1 only
+  const evidenceTmp = fs.mkdtempSync(path.join(os.tmpdir(), "portify-selftest-evidence-"));
+  try {
+    const artifact = path.join(evidenceTmp, "artifact.txt");
+    fs.writeFileSync(artifact, "marker\n", "utf8");
+    const hashed = hashArtifact(artifact);
+    const bundle = {
+      schema_version: "1.0",
+      subject: { kind: "file", name: "artifact.txt", sha256: hashed.sha256, size_bytes: hashed.size_bytes, format: "text" },
+      producer: { tool_id: "fixture", tool_version: "1.0.0", mode: "M1", created_at: new Date().toISOString() },
+      investigation: { question: "marker present?", status: "answered" },
+      findings: [{ evidence_id: "ev_selftest", claim: "marker present", claim_type: "positive", confidence: "high", locations: ["artifact.txt"], spot_check: { kind: "file-contains", path: "artifact.txt", pattern: "marker" } }],
+      completeness: { scope: "artifact.txt", included: ["artifact.txt"], excluded: [], complete: true },
+      limitations: ["synthetic"], unknowns: ["runtime"],
+    };
+    const negative = structuredClone(bundle);
+    negative.findings[0].claim_type = "negative";
+    negative.completeness.complete = false;
+    results.push({
+      id: "sabotage.evidence-trust",
+      pass:
+        assessEvidenceBundle(bundle, { artifactPath: artifact }).trust_level === "T1" &&
+        assessEvidenceBundle({ ...bundle, trust_level: "T2" }, { artifactPath: artifact }).trust_level === "T0" &&
+        assessEvidenceBundle(negative, { artifactPath: artifact }).trust_level === "T0",
+      detail: "forged trust and incomplete negative claim are T0; valid M1 caps at T1",
+    });
+  } finally {
+    fs.rmSync(evidenceTmp, { recursive: true, force: true });
+  }
+
+  // 50. Sabotage: registry/class drift, forbidden capability, N64 ROM-only
+  const toolRegistry = loadToolRegistry(PORTIFY_ROOT);
+  const loose = structuredClone(toolRegistry);
+  loose.tools[0].pin.version = "latest";
+  let forbiddenRefused = false;
+  try { resolveToolCapability(toolRegistry, "setup"); } catch { forbiddenRefused = true; }
+  results.push({
+    id: "sabotage.tool-registry-and-class-profiles",
+    pass:
+      validateToolRegistry(toolRegistry).length === 0 &&
+      validateToolRegistry(loose).length > 0 &&
+      forbiddenRefused &&
+      validateClassProfiles(loadClassProfiles(PORTIFY_ROOT)).length === 0 &&
+      inspectN64Target({}).ready_for_static_recomp === false,
+    detail: "pinned registry validates, loose pin/forbidden capability refused, class profiles honest",
   });
 
   const allPassed = results.every((r) => r.pass);
