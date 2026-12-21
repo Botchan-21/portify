@@ -2290,9 +2290,9 @@ test("v3.6.0 phase 5: smooth claims need a PASSED verify receipt; 3.6.0 docs in 
 
   const repoRoot = path.resolve(__dirname, "..");
   const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"));
-  assert.equal(pkg.version, "3.7.1");
+  assert.equal(pkg.version, "3.8.0");
   for (const rel of ["README.md", "SPEC.md", "docs/TUTORIAL.md", "bin/portify.mjs"]) {
-    assert.ok(fs.readFileSync(path.join(repoRoot, rel), "utf8").includes("v3.7.1"), `${rel} header is v3.7.1`);
+    assert.ok(fs.readFileSync(path.join(repoRoot, rel), "utf8").includes("v3.8.0"), `${rel} header is v3.8.0`);
   }
   const changelog = fs.readFileSync(path.join(repoRoot, "CHANGELOG.md"), "utf8");
   assert.match(changelog, /## 3\.6\.0/);
@@ -2495,4 +2495,107 @@ test("v3.7.1: execToolSync runs .bat/.cmd shims on Windows, binaries elsewhere",
   }
   const verifySrc = fs.readFileSync(path.join(repoRoot, "commands/verify.mjs"), "utf8");
   assert.match(verifySrc, /execToolSync\(apksignerBin, \["verify", "--verbose", apkPath\]/);
+});
+
+// v3.8.0 Bifrost report wiring: strict schema-v1 validator, doctor evidence
+// that never upgrades feasibility, verify evidence refusals. The Mali-G57
+// fixture is a real device capture (Infinix X678B, Bifrost 1.5.0 probe);
+// negative fixtures are mutations of it.
+test("v3.8.0: Bifrost device report validator accepts real Mali-G57 capture, refuses mutations", async () => {
+  const { loadBifrostReport, validateBifrostDeviceReport, summarizeBifrostReport } =
+    await import("../lib/bifrost-report.mjs");
+  const repoRoot = path.resolve(__dirname, "..");
+  const fixture = path.join(repoRoot, "test", "fixtures", "bifrost-device-report-mali-g57.json");
+  const loaded = loadBifrostReport(fixture);
+  assert.equal(loaded.ok, true, loaded.errors.join("; "));
+  assert.equal(loaded.summary.gpu_name, "Mali-G57 MC2");
+  assert.equal(loaded.summary.synthetic, false);
+  assert.equal(loaded.summary.extension_delta, 5);
+  assert.equal(loaded.summary.bc_available, true);
+  assert.deepEqual(loaded.summary.stub_advertised, []);
+  const caps = Object.fromEntries(loaded.summary.capabilities.map((c) => [c.id, c.class]));
+  assert.equal(caps.texture_compression_bc, "approx");
+  assert.equal(caps.timeline_semaphore, "native", "stock driver has timeline natively");
+  assert.equal(caps.dynamic_rendering, "variant");
+  assert.equal(caps.fill_mode_non_solid, "stub");
+  assert.equal(caps.logic_op, "stub");
+
+  const base = JSON.parse(fs.readFileSync(fixture, "utf8"));
+  const mutate = (fn) => { const d = structuredClone(base); fn(d); return validateBifrostDeviceReport(d); };
+  assert.ok(mutate((d) => { d.schema_version = 2; }).some((e) => /schema_version/.test(e)), "unknown schema refused");
+  assert.ok(mutate((d) => { d.kind = "something-else"; }).some((e) => /kind/.test(e)), "unknown kind refused");
+  assert.ok(mutate((d) => { d.device_serial = "ABC123"; }).some((e) => /privacy/.test(e)), "privacy field refused");
+  assert.ok(mutate((d) => { d.vendor_id = "arm"; }).some((e) => /vendor_id/.test(e)));
+  assert.ok(mutate((d) => { d.native_extensions.push(d.native_extensions[0]); }).some((e) => /duplicates/.test(e)));
+  assert.ok(mutate((d) => { d.micro_tests = [{ group: "x", status: "ok" }]; }).some((e) => /micro_tests/.test(e)));
+
+  const stubbed = structuredClone(base);
+  stubbed.bifrost.fillModeNonSolid = true;
+  assert.deepEqual(summarizeBifrostReport(stubbed).stub_advertised, ["fill_mode_non_solid"]);
+  const noBc = structuredClone(base);
+  noBc.bifrost.textureCompressionBC = false;
+  assert.equal(summarizeBifrostReport(noBc).bc_available, false);
+});
+
+test("v3.8.0: doctor --bifrost-report adds evidence, never upgrades the no-source cap", async () => {
+  const repoRoot = path.resolve(__dirname, "..");
+  const fixture = path.join(repoRoot, "test", "fixtures", "bifrost-device-report-mali-g57.json");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-bifrost-doctor-"));
+  try {
+    const project = path.join(root, "proj");
+    let res = runCli(["init", "--dir", project, "--id", "bifrost-doctor", "--from", "windows-x64", "--to", "android-arm64", "--path", "compat-layer"]);
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    res = runCli(["doctor", "--project", project, "--bifrost-report", fixture]);
+    assert.match(res.stdout, /doctor\.bifrost-report/);
+    assert.match(res.stdout, /Mali-G57 MC2/);
+    assert.match(res.stdout, /Feasibility : CONDITIONAL/, "report alone must not lift the no-source cap");
+    const receipt = JSON.parse(fs.readFileSync(path.join(project, "receipts", "gate-doctor.json"), "utf8"));
+    assert.equal(receipt.bifrost_report.gpu_name, "Mali-G57 MC2");
+    assert.equal(receipt.bifrost_report.extension_delta, 5);
+
+    const bad = path.join(root, "bad.json");
+    fs.writeFileSync(bad, JSON.stringify({ schema_version: 99, kind: "bifrost-device-report" }), "utf8");
+    res = runCli(["doctor", "--project", project, "--bifrost-report", bad]);
+    assert.match(res.stdout, /Bifrost device report refused/);
+    assert.notEqual(res.status, 0, "refused report fails doctor");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v3.8.0: verify --bifrost-report refuses synthetic, stub-advertised, and GPU mismatch", async () => {
+  const repoRoot = path.resolve(__dirname, "..");
+  const fixture = path.join(repoRoot, "test", "fixtures", "bifrost-device-report-mali-g57.json");
+  const base = JSON.parse(fs.readFileSync(fixture, "utf8"));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-bifrost-verify-"));
+  try {
+    const project = path.join(root, "proj");
+    let res = runCli(["init", "--dir", project, "--id", "bifrost-verify", "--from", "windows-x64", "--to", "android-arm64", "--path", "compat-layer"]);
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+
+    res = runCli(["verify", "--project", project, "--bifrost-report", fixture, "--expect-gpu", "Mali-G57"]);
+    assert.match(res.stdout, /\[PASS\] verify\.bifrost-report/);
+    const receipt = JSON.parse(fs.readFileSync(path.join(project, "receipts", "gate-verify-headless.json"), "utf8"));
+    assert.equal(receipt.bifrost_report.gpu_name, "Mali-G57 MC2");
+
+    res = runCli(["verify", "--project", project, "--bifrost-report", fixture, "--expect-gpu", "Adreno"]);
+    assert.match(res.stdout, /GPU mismatch/);
+    assert.equal(res.status, 1);
+
+    const synthetic = path.join(root, "synthetic.json");
+    fs.writeFileSync(synthetic, JSON.stringify({ ...base, synthetic: true }), "utf8");
+    res = runCli(["verify", "--project", project, "--bifrost-report", synthetic]);
+    assert.match(res.stdout, /synthetic/);
+    assert.equal(res.status, 1);
+
+    const stubbed = structuredClone(base);
+    stubbed.bifrost.logicOp = true;
+    const stubFile = path.join(root, "stub.json");
+    fs.writeFileSync(stubFile, JSON.stringify(stubbed), "utf8");
+    res = runCli(["verify", "--project", project, "--bifrost-report", stubFile]);
+    assert.match(res.stdout, /stub-class/);
+    assert.equal(res.status, 1);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
