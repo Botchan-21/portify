@@ -10,6 +10,7 @@ import { sleepMs, selectAdbSerial, findPackageProcesses, inspectExitInfo, inspec
 import { decodePng, frameStats, classifyFrame, blockGridParity } from "../lib/visual.mjs";
 import { updateMatrix, parseHealthLog, evaluateHealthSamples, parseStubDebt } from "../lib/matrix.mjs";
 import { resolvePerfBudget } from "../lib/perf.mjs";
+import { loadBifrostReport, describeBifrostSummary } from "../lib/bifrost-report.mjs";
 import { walkFiles, detectCommercialBinaryMagic } from "../lib/probes.mjs";
 import { auditLinuxArm64PortMasterShell, detectSteamEmulatorArtifacts } from "../lib/tooling.mjs";
 import {
@@ -986,6 +987,63 @@ export function cmdVerify(args) {
     }
   }
 
+  // Bifrost device report (v3.8.0): required device evidence when supplied.
+  // Synthetic fixtures, stub-advertising reports, and GPU mismatches against
+  // --expect-gpu are refused as evidence. This never substitutes for the
+  // health/PERF gates above; missing frame_p99_ms still fails.
+  let bifrostSummary = null;
+  if (args["bifrost-report"] !== undefined) {
+    required.push("verify.bifrost-report");
+    if (args["bifrost-report"] === true) {
+      checks.push({
+        id: "verify.bifrost-report",
+        status: "fail",
+        message: "--bifrost-report needs a file path: portify verify --bifrost-report <device-report.json>",
+      });
+    } else {
+      const loaded = loadBifrostReport(path.resolve(String(args["bifrost-report"])));
+      if (!loaded.ok) {
+        checks.push({
+          id: "verify.bifrost-report",
+          status: "fail",
+          message: `Bifrost device report refused as evidence: ${loaded.errors.join("; ")}`,
+          repair_hint: "Capture a schema-v1 report on the target device with Bifrost (bifrost_bench --probe-json).",
+        });
+      } else {
+        bifrostSummary = loaded.summary;
+        const refusals = [];
+        if (bifrostSummary.synthetic) {
+          refusals.push("report is synthetic (fixture, not captured from hardware) and cannot serve as device evidence");
+        }
+        if (bifrostSummary.stub_advertised.length > 0) {
+          refusals.push(
+            `report advertises stub-class feature(s) ${bifrostSummary.stub_advertised.join(", ")} stock does not provide (compat mode or bad report); stub advertising is not evidence`
+          );
+        }
+        if (args["expect-gpu"] !== undefined) {
+          const expected = String(args["expect-gpu"]).toLowerCase();
+          if (!bifrostSummary.gpu_name.toLowerCase().includes(expected)) {
+            refusals.push(`GPU mismatch: expected '${args["expect-gpu"]}' but report is from '${bifrostSummary.gpu_name}'`);
+          }
+        }
+        const failedMicro = bifrostSummary.micro_tests.failed + bifrostSummary.micro_tests.crashed + bifrostSummary.micro_tests.timeout;
+        if (failedMicro > 0) {
+          refusals.push(`Bifrost micro-tests not clean on ${bifrostSummary.gpu_name}: ${JSON.stringify(bifrostSummary.micro_tests)}`);
+        }
+        checks.push({
+          id: "verify.bifrost-report",
+          status: refusals.length ? "fail" : "pass",
+          message: refusals.length
+            ? `Bifrost device evidence refused: ${refusals.join("; ")}`
+            : `Bifrost device evidence accepted: ${describeBifrostSummary(bifrostSummary)}`,
+          ...(refusals.length
+            ? { repair_hint: "Re-capture the report on the actual target device in honest mode, or drop --bifrost-report." }
+            : {}),
+        });
+      }
+    }
+  }
+
   const result = overall(required, checks);
   const { outPath, receipt } = writeReceipt(projectDir, `gate-verify-${lane}.json`, {
     command: "verify",
@@ -993,6 +1051,7 @@ export function cmdVerify(args) {
     timestamp: new Date().toISOString(),
     apk_sha256: apkSha,
     device_serial: deviceSerial,
+    ...(bifrostSummary ? { bifrost_report: bifrostSummary } : {}),
     ...(tortureResults ? { torture_results: tortureResults } : {}),
     result,
     passed: result === "PASSED",
