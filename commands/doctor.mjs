@@ -8,6 +8,7 @@ import { matchRuntimeForDetection, evaluateFootprintAgainstTiers, computeFeasibi
 import { PORTIFY_ROOT, overall, exitCodeForResult, writeReceipt, tokenizeName, printSummary } from "./_shared.mjs";
 import { loadPathRegistry } from "../lib/paths.mjs";
 import { blockersFromChecks, validateBlockers, deriveFeasibility, rankPaths } from "../lib/frontier.mjs";
+import { loadBifrostReport, describeBifrostSummary } from "../lib/bifrost-report.mjs";
 
 export function cmdDoctor(args) {
   const projectDir = path.resolve(args.project || ".");
@@ -161,6 +162,72 @@ export function cmdDoctor(args) {
     }
     if (scanRes.forceConditional) {
       conditional = true;
+    }
+  }
+
+  // Bifrost device report (v3.8.0): device evidence only. It can add
+  // warnings, never upgrade feasibility; the no-source CONDITIONAL cap
+  // above stays exactly as it was with or without a report.
+  let bifrostSummary = null;
+  if (args["bifrost-report"] !== undefined) {
+    if (args["bifrost-report"] === true) {
+      conditional = true;
+      checks.push({
+        id: "doctor.bifrost-report",
+        status: "fail",
+        message: "--bifrost-report needs a file path: portify doctor --bifrost-report <device-report.json>",
+      });
+    } else {
+      const loaded = loadBifrostReport(path.resolve(String(args["bifrost-report"])));
+      if (!loaded.ok) {
+        conditional = true;
+        checks.push({
+          id: "doctor.bifrost-report",
+          status: "fail",
+          message: `Bifrost device report refused: ${loaded.errors.join("; ")}`,
+          repair_hint: "Capture a schema-v1 report with Bifrost (bifrost_bench --probe-json) or fix the file; unknown schemas are not guessed.",
+        });
+      } else {
+        bifrostSummary = loaded.summary;
+        checks.push({
+          id: "doctor.bifrost-report",
+          status: "pass",
+          message: `Bifrost device report accepted as device evidence (does not prove the game runs): ${describeBifrostSummary(bifrostSummary)}`,
+        });
+        if (bifrostSummary.synthetic) {
+          conditional = true;
+          checks.push({
+            id: "doctor.bifrost-synthetic",
+            status: "warn",
+            message: "Bifrost report is synthetic (fixture, not captured from hardware); treat its GPU facts as illustrative only.",
+          });
+        }
+        if (bifrostSummary.stub_advertised.length > 0) {
+          conditional = true;
+          checks.push({
+            id: "doctor.bifrost-stub-advertised",
+            status: "warn",
+            message: `Report advertises stub-class feature(s) ${bifrostSummary.stub_advertised.join(", ")} that stock does not provide; honest Bifrost never advertises stubs, so this is compat mode or a bad report. Do not rely on those features.`,
+          });
+        }
+        if (!bifrostSummary.bc_available) {
+          conditional = true;
+          checks.push({
+            id: "doctor.bifrost-bc-missing",
+            status: "warn",
+            message: `textureCompressionBC is unavailable on ${bifrostSummary.gpu_name} even with Bifrost; BCn/DXT textures need ETC2/ASTC transcoding in the cooker for this device.`,
+          });
+        }
+        const failedMicro = bifrostSummary.micro_tests.failed + bifrostSummary.micro_tests.crashed + bifrostSummary.micro_tests.timeout;
+        if (failedMicro > 0) {
+          conditional = true;
+          checks.push({
+            id: "doctor.bifrost-micro-tests",
+            status: "warn",
+            message: `Bifrost micro-tests on ${bifrostSummary.gpu_name}: ${failedMicro} failed/crashed/timed out (${JSON.stringify(bifrostSummary.micro_tests)}); device evidence is not clean.`,
+          });
+        }
+      }
     }
   }
 
@@ -402,6 +469,7 @@ export function cmdDoctor(args) {
     passed: result === "PASSED",
     required_checks: required,
     feasibility_scores: feasibilityScores,
+    ...(bifrostSummary ? { bifrost_report: bifrostSummary } : {}),
     ...(runtimeMatches.length > 0 ? { runtime_matches: runtimeMatches } : {}),
     ...(socTierReport.length > 0 ? { soc_tier_report: socTierReport } : {}),
     matched_patterns: matchedPatterns.map((p) => ({
