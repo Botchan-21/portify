@@ -10,6 +10,18 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { REA_CATALOG_IDENTITY } from "../lib/adapters/rea.mjs";
+import { loadToolRegistry, nodeVersionSatisfies } from "../lib/tool-registry.mjs";
+
+const reaDescriptor = loadToolRegistry().tools.find((tool) => tool.id === "rea");
+if (!nodeVersionSatisfies(reaDescriptor.runtime.node)) {
+  console.log(JSON.stringify({
+    synthetic: true,
+    status: "unsupported_environment",
+    pilot_outcome_metrics: "UNMEASURED",
+    reason: `rea requires Node ${reaDescriptor.runtime.node}; current ${process.version}`,
+  }, null, 2));
+  process.exit(0);
+}
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const cli = path.join(root, "bin", "portify.mjs");

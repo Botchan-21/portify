@@ -2855,9 +2855,18 @@ test("v3.9.0 phase 1: REA M2 fake produces T2, M1 caps at T1, catalog drift down
       console.error("unexpected", args); process.exit(2);
     `;
     const exe = installFakeTool(path.join(root, "bin"), "rea", fakeBody);
+    const registry = await import("../lib/tool-registry.mjs");
+    const descriptor = registry.loadToolRegistry().tools.find((tool) => tool.id === "rea");
+    const unsupported = registry.preflightTool(descriptor, { executable: exe, nodeVersion: "v20.20.2" });
+    assert.equal(unsupported.ok, false);
+    assert.match(unsupported.reasons.join("; "), /unsupported_environment/);
+    // The fake executable runs under the host Node, but the adapter contract
+    // is exercised as the supported REA runtime; production defaults to
+    // process.version and therefore refuses REA on Portify's Node 20 core.
     const result = rea.runReaCapability({
       projectDir: project, capability: "artifact-inventory", inputPath: artifact, executable: exe,
       env: { ...process.env, FIXTURE_SHA256: sha256Hex(fs.readFileSync(artifact)) },
+      nodeVersion: "v24.22.1",
     });
     assert.equal(result.ok, true, JSON.stringify(result));
     assert.equal(result.assessment.trust_level, "T2");
@@ -2875,6 +2884,7 @@ test("v3.9.0 phase 1: REA M2 fake produces T2, M1 caps at T1, catalog drift down
     const drift = rea.runReaCapability({
       projectDir: project, capability: "artifact-inventory", inputPath: artifact, executable: driftExe,
       env: { ...process.env, FIXTURE_SHA256: sha256Hex(fs.readFileSync(artifact)) },
+      nodeVersion: "v24.22.1",
     });
     assert.notEqual(drift.assessment.trust_level, "T2", "catalog drift must downgrade");
     assert.match(JSON.stringify(drift), /catalog.*drift|drift.*catalog/i);
