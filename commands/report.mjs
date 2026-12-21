@@ -4,6 +4,7 @@ import path from "node:path";
 import { readJsonSafe } from "../lib/schema.mjs";
 import { createDefaultMatrix, annotateMatrixStaleness } from "../lib/matrix.mjs";
 import { PORTIFY_ROOT, VERSION, getGitInfo, isCommitStaleForProject, computeReceiptDigest } from "./_shared.mjs";
+import { summarizeEvidenceStore } from "../lib/evidence.mjs";
 
 export function cmdReport(args) {
   const projectDir = path.resolve(args.project || ".");
@@ -64,6 +65,7 @@ export function cmdReport(args) {
     matrix,
     localization,
     matched_patterns: matchedPatterns,
+    evidence_summary: summarizeEvidenceStore(projectDir),
     receipts,
   };
 

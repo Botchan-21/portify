@@ -1,4 +1,4 @@
-# portify Tutorial — End-to-End Guide (v3.8.0)
+# portify Tutorial — End-to-End Guide (v3.9.0)
 
 This tutorial walks you through setting up **`portify`** on Windows, Linux, or macOS, running the demo project, starting a new game port (using per-game folders like `ports/<game-id>` in multi-game workspaces), verifying 16 KB alignment & ADB telemetry, tracing verified control hooks, and pairing `portify` with an AI coding agent.
 
@@ -254,3 +254,16 @@ Mandatory Gated Workflow:
 6. Track RE/recomp coverage with `portify re init|progress|check` and run `portify selftest` before pushing.
 7. When in Zed, use the portify MCP tools (`portify.doctor` / `portify.verify` / `portify.re` / `portify.selftest`) or the `.zed/tasks.json` tasks instead of typing CLI commands manually.
 ```
+
+## Auditable tools and evidence (3.9.0)
+
+`portify tools list|resolve|preflight|run` exposes the pinned registry in
+`patterns/tool-registry.json`; `portify evidence import|import-rea|verify|list|show`
+imports and verifies hash-bound bundles. Portify computes T0/T1/T2 trust:
+imported evidence caps at T1, runner-executed pinned tools can reach T2 for
+the specific prerequisite checked, and forged/stale/tampered evidence is T0.
+REA 7.2.0 is an optional adapter with catalog-drift downgrade; Portify never
+downloads tools silently and `npx -y` is not a T2 path. Electron/.NET profiles
+and N64Recomp preflight name unknowns without BETA/STABLE claims. MCP tool and
+evidence discovery is read-only. See `references/auditable-tools.md` and
+`references/evidence-trust.md`.

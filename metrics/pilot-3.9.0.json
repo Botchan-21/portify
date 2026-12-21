@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0",
+  "release": "3.9.0",
+  "synthetic_dogfood": "scripts/dogfood-auditable-tools.mjs",
+  "integrity_metrics": {
+    "sabotage_refusal": "measured_by_test_and_selftest",
+    "structured_claims_without_evidence_id": "measured_by_claims_lint_tests",
+    "core_tools_pinned_and_licensed": "measured_by_registry_validation",
+    "docs_registry_drift": "measured_by_tests"
+  },
+  "pilot_outcome_metrics": {
+    "electron_real_pilot": "UNMEASURED",
+    "dotnet_real_pilot": "UNMEASURED",
+    "n64_real_pilot": "UNMEASURED",
+    "rea_real_corpus": "UNMEASURED"
+  },
+  "limits": [
+    "Synthetic fixtures prove contracts, not real pilots",
+    "No BETA/STABLE maturity without real pilot evidence"
+  ]
+}

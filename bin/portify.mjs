@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * portify CLI (v3.8.0)
+ * portify CLI (v3.9.0)
  * Deterministic, schema-validated gated game porting pipeline:
  *   init | doctor | runtime | validate | verify | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | re | report | paths | frontier | oracle | sandbox | verifier
  *
@@ -37,6 +37,8 @@ import { cmdRecipe } from "../commands/recipe.mjs";
 import { cmdPaths } from "../commands/paths.mjs";
 import { cmdFrontier } from "../commands/frontier.mjs";
 import { cmdOracle, cmdSandbox, cmdVerifier, cmdClaims, cmdPromote, cmdMemory, cmdBench, cmdMigrate } from "../commands/oracle.mjs";
+import { cmdEvidence } from "../commands/evidence.mjs";
+import { cmdTools } from "../commands/tools.mjs";
 
 export { overall, parseArgs } from "../commands/_shared.mjs";
 export { inspectExitInfo } from "../lib/adb.mjs";
@@ -82,6 +84,8 @@ Usage:
   portify memory          health [--stale-days N] [--json]
   portify bench           run [--json]
   portify migrate         --project <dir> [--check] [--json]
+  portify evidence        <import|import-rea|verify|list|show> --project <dir> [--bundle <file>] [--artifact <path>] [--bundle-id <id>] [--require-signed] [--json]
+  portify tools           <list|show|resolve|preflight|run> [--tool <id>] [--capability <id>] [--input <path>] [--executable <path>] [--project <dir>] [--json]
   portify sandbox         <policy|audit|doctor|escape-test> --project <dir> [--json]
   portify sandbox         run --project <dir> --level L0|L1|L2 --argv '["node","experiment.mjs"]'   (L3+ locked until the sandbox gate passes)
   portify verifier        <init|status|rotate> --project <dir> [--key-dir <dir-outside-workspace>]
@@ -158,6 +162,12 @@ if (isMain) {
       break;
     case "migrate":
       cmdMigrate(args);
+      break;
+    case "evidence":
+      cmdEvidence(args);
+      break;
+    case "tools":
+      cmdTools(args);
       break;
     case "export-controls":
       cmdExportControls(args);

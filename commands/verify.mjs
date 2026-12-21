@@ -12,6 +12,7 @@ import { updateMatrix, parseHealthLog, evaluateHealthSamples, parseStubDebt } fr
 import { resolvePerfBudget } from "../lib/perf.mjs";
 import { loadBifrostReport, describeBifrostSummary } from "../lib/bifrost-report.mjs";
 import { walkFiles, detectCommercialBinaryMagic } from "../lib/probes.mjs";
+import { evidenceChecks, parseRequiredEvidence } from "../lib/evidence-integration.mjs";
 import { auditLinuxArm64PortMasterShell, detectSteamEmulatorArtifacts } from "../lib/tooling.mjs";
 import {
   PORTIFY_ROOT, EXEC_MAX_BUFFER, VALID_LANES, GENERIC_APP_NAMES,
@@ -1044,6 +1045,14 @@ export function cmdVerify(args) {
     }
   }
 
+  const evidence = evidenceChecks(projectDir, {
+    requiredIds: parseRequiredEvidence(args),
+    artifactPath: args["evidence-artifact"] ? path.resolve(String(args["evidence-artifact"])) : null,
+    requireSigned: Boolean(args["require-signed"]),
+  });
+  checks.push(...evidence.checks);
+  required.push(...evidence.requiredChecks);
+
   const result = overall(required, checks);
   const { outPath, receipt } = writeReceipt(projectDir, `gate-verify-${lane}.json`, {
     command: "verify",
@@ -1052,6 +1061,7 @@ export function cmdVerify(args) {
     apk_sha256: apkSha,
     device_serial: deviceSerial,
     ...(bifrostSummary ? { bifrost_report: bifrostSummary } : {}),
+    evidence_summary: evidence.summary,
     ...(tortureResults ? { torture_results: tortureResults } : {}),
     result,
     passed: result === "PASSED",

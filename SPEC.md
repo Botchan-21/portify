@@ -1,4 +1,4 @@
-# portify Technical Specification (v3.8.0)
+# portify Technical Specification (v3.9.0)
 
 `portify` is designed as a **gated porting pipeline**: verify feasibility first, establish one Virtual File System (VFS) and one Platform Abstraction Layer (PAL), cook heavy assets on PC, and prove every engineering claim with deterministic tests and receipts.
 
@@ -228,3 +228,16 @@ Start with a small open-source game lacking an Android port. Every phase must pr
 5. **Phase 5 (`Cooker + Importer`):** Deterministic asset pipeline. *Gate:* Repeated imports produce identical SHA-256 manifests.
 6. **Phase 6 (`Controls + Simulator`):** Verified state hooks & touch layout. *Gate:* Game is completable via touch controls.
 7. **Phase 7 (`Profile + Pivot`):** Extract `port-profile.json` and validate pivot to a second target.
+
+## Auditable tools and evidence (3.9.0)
+
+`portify tools list|resolve|preflight|run` exposes the pinned registry in
+`patterns/tool-registry.json`; `portify evidence import|import-rea|verify|list|show`
+imports and verifies hash-bound bundles. Portify computes T0/T1/T2 trust:
+imported evidence caps at T1, runner-executed pinned tools can reach T2 for
+the specific prerequisite checked, and forged/stale/tampered evidence is T0.
+REA 7.2.0 is an optional adapter with catalog-drift downgrade; Portify never
+downloads tools silently and `npx -y` is not a T2 path. Electron/.NET profiles
+and N64Recomp preflight name unknowns without BETA/STABLE claims. MCP tool and
+evidence discovery is read-only. See `references/auditable-tools.md` and
+`references/evidence-trust.md`.
