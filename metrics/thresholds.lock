@@ -1,0 +1,22 @@
+{
+  "amendment_rule": "Changing a threshold after seeing results requires a written amendment and marks the affected metric at least WARN.",
+  "locked_at": "2026-12-21",
+  "release": "3.9.0",
+  "release_blocking": {
+    "core_tools_with_license_and_pin_percent": 100,
+    "existing_gates_upgraded_without_new_evidence": 0,
+    "fixture_reproducibility_runs": "3/3",
+    "legacy_3_8_projects_readable_without_forced_migration": true,
+    "registry_schema_docs_mcp_drift": 0,
+    "sabotage_refusal_percent": 100,
+    "structured_claims_without_evidence_id_percent": 0,
+    "test_selftest_replay": "all_pass"
+  },
+  "reported_only_until_real_corpus_exists": [
+    "intake_to_recommendation_median_minutes",
+    "path_decisions_with_t2_percent",
+    "time_to_first_boot_minutes",
+    "pilot_soak_minutes"
+  ],
+  "schema_version": "1.0"
+}

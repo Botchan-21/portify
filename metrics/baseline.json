@@ -1,0 +1,49 @@
+{
+  "base": {
+    "commit": "0dcb42f8a0d2633a6bb0d72332812fe7bc852afa",
+    "portify_version": "3.8.0",
+    "repository": "Botchan-21/portify",
+    "tag": "v3.8.0"
+  },
+  "environment": {
+    "arch": "x64",
+    "node": "v24.22.1",
+    "os": "linux"
+  },
+  "outcome_metrics": {
+    "intake_to_recommendation_median_minutes": {
+      "reason": "No approved five-target real corpus exists yet.",
+      "status": "UNMEASURED"
+    },
+    "path_decisions_with_t2_percent": {
+      "reason": "No real port has consumed 3.9.0 evidence yet.",
+      "status": "UNMEASURED"
+    },
+    "pilot_soak_minutes": {
+      "reason": "No approved real pilot corpus exists yet.",
+      "status": "UNMEASURED"
+    },
+    "time_to_first_boot_minutes": {
+      "reason": "No approved real pilot corpus exists yet.",
+      "status": "UNMEASURED"
+    }
+  },
+  "phase": 0,
+  "recorded_at": "2026-12-21",
+  "release": "3.9.0",
+  "schema_version": "1.0",
+  "suites": {
+    "npm_test": {
+      "passed": 71,
+      "total": 71
+    },
+    "replay": {
+      "passed": 25,
+      "total": 25
+    },
+    "selftest": {
+      "passed": 48,
+      "total": 48
+    }
+  }
+}
