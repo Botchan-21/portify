@@ -3,10 +3,12 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { inspectElfFile, auditElfDependencyClosure, inspectPeDetails } from "../lib/archive-elf.mjs";
-import { parsePortifyTraceLog } from "../lib/adb.mjs";
+import { parsePortifyTraceLog, parseForegroundPackage } from "../lib/adb.mjs";
+import { evaluatePublishStaging } from "../lib/publish-check.mjs";
 import { decodePng, encodePng, frameStats, frameDiffRatio, classifyFrame, blockGridParity } from "../lib/visual.mjs";
 import { MATRIX_GATES, createDefaultMatrix, recomputePlayableOk, annotateMatrixStaleness, parseHealthLog, evaluateHealthSamples, parseStubDebt } from "../lib/matrix.mjs";
-import { measureEncodedBytes } from "../lib/localization.mjs";
+import { measureEncodedBytes, checkPairedTagOrder } from "../lib/localization.mjs";
+import { evaluateLocalizationGate } from "../lib/loc-gate.mjs";
 import { inspectGameMakerArchive, detectPsPkg, isPsLicenseName } from "../lib/probes.mjs";
 import { auditShaderDir } from "../lib/tooling.mjs";
 import { normalizeCrlfBuffer } from "../templates/cooker/cook-manifest.mjs";
@@ -973,6 +975,48 @@ export function cmdSelftest() {
       inspectN64Target({}).ready_for_static_recomp === false,
     detail: "pinned registry validates, loose pin/forbidden capability refused, class profiles honest",
   });
+
+  // 51. Sabotage: undeclared localization must not pass the shared gate,
+  // and RPG Maker \c[14] must not read as an unclosed BBCode tag (v3.10.0)
+  const locTmp = fs.mkdtempSync(path.join(os.tmpdir(), "portify-selftest-loc-"));
+  try {
+    const undeclared = evaluateLocalizationGate({ projectDir: locTmp, plan: { game_id: "x" }, portifyRoot: PORTIFY_ROOT });
+    const translatedMissing = evaluateLocalizationGate({
+      projectDir: locTmp,
+      plan: { game_id: "x", localization: { mode: "translated", source_language: "ja", target_language: "id" } },
+      portifyRoot: PORTIFY_ROOT,
+    });
+    results.push({
+      id: "sabotage.localization-gate-enforcement",
+      pass:
+        undeclared.checks.find((c) => c.id === "loc.declaration")?.status === "warn" &&
+        translatedMissing.checks.find((c) => c.id === "loc.deterministic-rules")?.status === "fail" &&
+        checkPairedTagOrder("\\c[14]Hello\\c[0]").ok === true &&
+        checkPairedTagOrder("[b]Hello").ok === false,
+      detail: "undeclared=INCOMPLETE warn, translated-without-file=fail, \\c[14] not a tag, broken BBCode still caught",
+    });
+  } finally {
+    fs.rmSync(locTmp, { recursive: true, force: true });
+  }
+
+  // 52. Sabotage: foreground parser must not call unknown output safe,
+  // and publish staging must reject original localization text (v3.10.0)
+  const pubTmp = fs.mkdtempSync(path.join(os.tmpdir(), "portify-selftest-publish-"));
+  try {
+    fs.writeFileSync(path.join(pubTmp, "localization.json"),
+      JSON.stringify({ entries: [{ id: "e1", source: "Original synthetic line", target: "Baris" }] }), "utf8");
+    const staging = evaluatePublishStaging({ stagingDir: pubTmp, plan: { packaging: { requires_cooker: false } } });
+    results.push({
+      id: "sabotage.foreground-and-publish-staging",
+      pass:
+        parseForegroundPackage("mCurrentFocus=Window{a u0 com.example.other/.Main}") === "com.example.other" &&
+        parseForegroundPackage("unrecognized OEM output") === null &&
+        staging.checks.find((c) => c.id === "publish.original-text")?.status === "fail",
+      detail: "foreground parsed, unknown=null (never safe), original text rejected from staging",
+    });
+  } finally {
+    fs.rmSync(pubTmp, { recursive: true, force: true });
+  }
 
   const allPassed = results.every((r) => r.pass);
   console.log(`\n=== portify selftest (Sabotage Suite v${VERSION}) ===`);

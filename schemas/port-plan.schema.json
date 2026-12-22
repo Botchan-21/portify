@@ -111,6 +111,17 @@
         "not_applicable_reason": { "type": "string", "pattern": "\\S", "description": "Written reason the PERF gate does not apply to this title; blank reasons are rejected." }
       }
     },
+    "localization": {
+      "type": "object",
+      "description": "Localization declaration (v3.10.0). Without it validate/verify are INCOMPLETE: 'not translated' cannot be distinguished from 'translation skipped'. not_applicable requires a written reason; an existing localization.json is still fully enforced.",
+      "required": ["mode"],
+      "properties": {
+        "mode": { "type": "string", "enum": ["translated", "not_applicable"] },
+        "source_language": { "type": "string", "minLength": 1 },
+        "target_language": { "type": "string", "minLength": 1 },
+        "reason": { "type": "string", "pattern": "\\S", "description": "Written reason, required and non-blank when mode is not_applicable." }
+      }
+    },
     "source_identity": {
       "type": "object",
       "description": "Strict dump pinning (Title ID + Region + Revision + expected hashes + required branch/update) for zero-PC BYOR and iOS IPA verification.",

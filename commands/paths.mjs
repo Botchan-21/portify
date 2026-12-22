@@ -46,6 +46,34 @@ export function cmdPaths(args) {
     return;
   }
 
+  if (sub === "traps") {
+    // Searchable per-engine trap catalog (v3.10.0): surface known traps
+    // before work begins, not after the crash.
+    const lib = readJsonIfExists(path.join(PORTIFY_ROOT, "patterns", "failure-patterns.json"));
+    const patterns = lib?.patterns || [];
+    const engine = String(args.engine || "").toLowerCase();
+    const query = String(args.query || "").toLowerCase();
+    const hits = patterns.filter((p) => {
+      const engineHit = !engine || (p.engine_tags || []).some((t) => t.toLowerCase().includes(engine) || engine.includes(t.toLowerCase()));
+      const queryHit = !query || JSON.stringify(p).toLowerCase().includes(query);
+      return engineHit && queryHit;
+    });
+    if (args.json) {
+      console.log(JSON.stringify(hits, null, 2));
+      return;
+    }
+    console.log(`\n=== portify traps (${hits.length}/${patterns.length} patterns${engine ? `, engine~${args.engine}` : ""}${query ? `, query~${args.query}` : ""}) ===`);
+    for (const p of hits) {
+      console.log(`\n  ${p.id} — ${p.title}`);
+      console.log(`    engines: ${(p.engine_tags || []).join(", ")} | paths: ${(p.paths || []).join(", ")}`);
+      console.log(`    symptom: ${p.symptom}`);
+      console.log(`    detection: ${p.detection}`);
+      console.log(`    fix: ${p.fix_guidance}`);
+    }
+    console.log("");
+    return;
+  }
+
   if (sub === "rank") {
     const projectDir = path.resolve(args.project || ".");
     const plan = readJsonIfExists(path.join(projectDir, "port-plan.json"));

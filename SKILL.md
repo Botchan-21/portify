@@ -93,14 +93,15 @@ node <portify-dir>/bin/portify.mjs validate --project <project-dir>
 Execute phases sequentially, loading only the relevant playbook from `references/`:
 - **Console Static Recompilation (PSP/N64/PS2, RenderDoc, PMF, Stub Debt, Parity):** read `references/console-static-recomp.md`
 - **Fixed-Budget Lazy Streaming (Textures, SPSC Audio Ring, Video, Android 14+):** read `references/lazy-streaming.md`
-- **3-Pass Localization Engine (`portify loc`, VWF/FreeType, Pixel Metrics):** read `references/localization-3pass.md`
+- **3-Pass Localization Engine (`portify loc`, VWF/FreeType, Pixel Metrics):** read `references/localization-3pass.md`. Localization is a required gate (v3.10.0): declare it in `port-plan.json` at init (`--localization translated|not-applicable`), or validate/verify are INCOMPLETE; signoff, complete passes, and per-pass context evidence are required for PASSED. `portify loc extract --engine rpgmv` builds entries from the user's own copy.
 - **PAL, VFS & Android Lifecycle:** read `references/lifecycle-pal-vfs.md`
 - **Frame-Time Performance Gate (PERF):** read `references/performance.md`
 - **Bifrost Device Evidence (Mali/Vulkan):** read `references/bifrost-report.md`; `doctor/verify --bifrost-report <device-report.json>` consumes a Bifrost schema-v1 report as device evidence only — it never upgrades a verdict, and synthetic/stub-advertising/GPU-mismatched reports are refused in verify
 - **Asset Cooker, Textures (ASTC/ETC2/KTX2) & Shaders (SPIR-V):** read `references/asset-shader-pipeline.md`
 - **PC SDK Stubbing (Godot C11, Unity `dnlib`, RGSS3 Ruby, Mono I/O):** read `references/stubbing-kit.md`
 - **Logic-to-Control Hooks & Simulator:** read `references/logic-to-control.md`
-- **Multi-Lane Testing & 8-Point Torture Suite:** read `references/testing-lanes.md`
+- **Multi-Lane Testing & 8-Point Torture Suite:** read `references/testing-lanes.md`. Intrusive ADB actions are foreground-guarded (v3.10.0): another app in front stops INCOMPLETE with no input sent; `--force-device` is recorded. On a daily-use phone, run one final batch.
+- **Shell-Only Publication:** read `references/publishing.md`; run `portify publish-check` on the staging tree before any public push (check/report only, never pushes). Trap catalog: `portify paths traps --engine "RPG Maker MV"`.
 
 ### Stage 4 — Independent Verification (`portify verify`, `visual`, `diverge`, `matrix`, `trace`)
 Run deterministic verification lanes and update the 9-Gate Verification Matrix (`BOOT`, `VISUAL`, `INPUT`, `AUDIO`, `VIDEO`, `LIFECYCLE`, `PARITY`, `SOAK`, `PERF`). PERF is enforced by default (v3.6.0): Android lanes always evaluate health + frame-time, missing `frame_p99_ms` telemetry fails, and `--perf-mode warn` only yields an INCOMPLETE receipt:
@@ -128,9 +129,12 @@ node <portify-dir>/bin/portify.mjs cook --project <project-dir> --source <game-d
 node <portify-dir>/bin/portify.mjs recipe --project <project-dir> --source <game-dir>
 # Compile controls.json -> LF-only gptokeyb2 INI for linux-arm64 handheld pivots:
 node <portify-dir>/bin/portify.mjs export-controls --project <project-dir> --format gptokeyb2
-# Initialize & deterministically verify 3-pass localization (if translating the game):
-node <portify-dir>/bin/portify.mjs loc init --project <project-dir> --from ja --to id
+# Localization is declared at init and enforced by validate/verify/loc verify:
+node <portify-dir>/bin/portify.mjs init --dir <project-dir> --id <game-id> --localization translated --from-lang ja --to-lang id
+node <portify-dir>/bin/portify.mjs loc extract --engine rpgmv --source <game-dir> --project <project-dir>
 node <portify-dir>/bin/portify.mjs loc verify --project <project-dir>
+# Shell-only publication staging check before any public push (never pushes):
+node <portify-dir>/bin/portify.mjs publish-check --project <project-dir> --dir <staging-dir>
 ```
 When `--apk` is provided without `--so-dir`, `verify` automatically extracts `lib/arm64-v8a/*.so` from the APK to run `llvm-objdump` 16 KB checks and invokes `aapt2 dump badging` to verify the actual embedded `application-label` and `application-icon`.
 

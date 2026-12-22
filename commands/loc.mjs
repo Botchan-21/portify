@@ -2,8 +2,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { readJsonSafe } from "../lib/schema.mjs";
-import { createLocalizationScaffold, verifyLocalization } from "../lib/localization.mjs";
-import { overall, exitCodeForResult, writeReceipt, printSummary } from "./_shared.mjs";
+import { createLocalizationScaffold } from "../lib/localization.mjs";
+import { evaluateLocalizationGate } from "../lib/loc-gate.mjs";
+import { extractRpgmvLocalization } from "../lib/loc-extract.mjs";
+import crypto from "node:crypto";
+import { PORTIFY_ROOT, overall, exitCodeForResult, writeReceipt, printSummary } from "./_shared.mjs";
 
 export function cmdLoc(args) {
   const sub = args._[1];
@@ -22,49 +25,64 @@ export function cmdLoc(args) {
     return;
   }
 
-  if (sub === "verify") {
-    const locRes = readJsonSafe(locPath);
-    if (!locRes.ok) {
-      console.error(locRes.error);
+  if (sub === "extract") {
+    const engine = String(args.engine || "").toLowerCase();
+    if (engine !== "rpgmv") {
+      console.error(`Unsupported --engine '${args.engine || ""}'. Supported: rpgmv (Ren'Py extraction is out of scope until a real project needs it)`);
+      process.exit(2);
+    }
+    if (!args.source) {
+      console.error("Usage: portify loc extract --engine rpgmv --source <game-dir> --project <dir> [--from ja] [--to id] [--force]");
+      process.exit(2);
+    }
+    if (fs.existsSync(locPath) && !args.force) {
+      console.error(`Refusing to overwrite existing ${locPath}; pass --force to replace it (pass evidence and signoff would be lost)`);
       process.exit(1);
     }
-    const v = verifyLocalization(locRes.data);
-    const checks = [
-      {
-        id: "loc.deterministic-rules",
-        status: v.errors.length === 0 ? "pass" : "fail",
-        message:
-          v.errors.length === 0
-            ? `All ${v.total_entries} entry/entries passed 8 deterministic checks (tokens, tags, glyphs, pixel-width, encoded max_bytes, glossary, source/target hashes)`
-            : `${v.errors.length} deterministic violation(s) across ${v.total_entries} entry/entries: ${v.errors
-                .slice(0, 5)
-                .map((e) => e.message)
-                .join(" | ")}`,
-      },
-      {
-        id: "loc.human-signoff",
-        status: locRes.data.human_signoff?.approved ? "pass" : "warn",
-        message: locRes.data.human_signoff?.approved
-          ? `Human localization signoff approved by ${locRes.data.human_signoff.reviewer || "reviewer"}`
-          : v.disclaimer,
-      },
-    ];
-    for (const w of v.warnings.slice(0, 6)) {
-      if (w.rule === "human-signoff") continue;
+    const fromLang = args.from || plan?.localization?.source_language || "ja";
+    const toLang = args.to || plan?.localization?.target_language || "en";
+    const gameId = plan?.game_id || path.basename(projectDir);
+    let extracted;
+    try {
+      extracted = extractRpgmvLocalization({ sourceDir: path.resolve(args.source), gameId, sourceLang: fromLang, targetLang: toLang });
+    } catch (e) {
+      console.error(`[portify loc extract] ${e.message}`);
+      process.exit(1);
+    }
+    fs.mkdirSync(projectDir, { recursive: true });
+    fs.writeFileSync(locPath, JSON.stringify(extracted, null, 2) + "\n", "utf8");
+    console.log(`[portify loc extract] Extracted ${extracted.entries.length} entries (${fromLang} -> ${toLang}, all passes pending) from ${extracted.extraction.sources_read.length} source file(s): ${locPath}`);
+    console.log(`[portify loc extract] Font metrics: ${extracted.extraction.font_metrics_source} — ${extracted.extraction.font_metrics_note}`);
+    console.log(`[portify loc extract] Box metrics: ${extracted.extraction.box_metrics_source}`);
+    return;
+  }
+
+  if (sub === "verify") {
+    // Shared gate (v3.10.0): deterministic rules + passes complete +
+    // human signoff + context separation are all required. Without
+    // signoff the result is INCOMPLETE, never PASSED.
+    const gate = evaluateLocalizationGate({ projectDir, plan, portifyRoot: PORTIFY_ROOT });
+    const checks = [...gate.checks];
+    for (const w of gate.verification?.warnings || []) {
+      if (["human-signoff", "incomplete-passes"].includes(w.rule)) continue;
       checks.push({ id: `loc.warn.${w.rule}`, status: "warn", message: w.message });
     }
-    const required = ["loc.deterministic-rules"];
+    const required = gate.required;
     const result = overall(required, checks);
+    const locSha = fs.existsSync(locPath)
+      ? crypto.createHash("sha256").update(fs.readFileSync(locPath)).digest("hex")
+      : null;
     const { outPath, receipt } = writeReceipt(projectDir, "gate-loc.json", {
       command: "loc",
       lane: "static",
       timestamp: new Date().toISOString(),
-      source_lang: locRes.data.source_lang,
-      target_lang: locRes.data.target_lang,
-      pass3_mode: locRes.data.pass3_mode || "pass3_layout_lqa",
-      total_entries: v.total_entries,
-      error_count: v.errors.length,
-      disclaimer: v.disclaimer,
+      source_lang: gate.localization?.source_lang || gate.declaration?.source_language || null,
+      target_lang: gate.localization?.target_lang || gate.declaration?.target_language || null,
+      pass3_mode: gate.localization?.pass3_mode || "pass3_layout_lqa",
+      total_entries: gate.verification?.total_entries ?? 0,
+      error_count: gate.verification?.errors.length ?? 0,
+      localization_sha256: locSha,
+      disclaimer: gate.verification?.disclaimer || "Deterministic checks cannot judge prose quality; human signoff is required.",
       result,
       passed: result === "PASSED",
       required_checks: required,
@@ -76,6 +94,6 @@ export function cmdLoc(args) {
     return;
   }
 
-  console.error("Usage:\n  portify loc init   --project <dir> [--from ja] [--to en|id]\n  portify loc verify --project <dir>");
+  console.error("Usage:\n  portify loc init    --project <dir> [--from ja] [--to en|id]\n  portify loc extract --engine rpgmv --source <game-dir> --project <dir> [--from ja] [--to id] [--force]\n  portify loc verify  --project <dir>");
   process.exit(2);
 }

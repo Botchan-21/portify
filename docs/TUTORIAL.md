@@ -1,4 +1,4 @@
-# portify Tutorial — End-to-End Guide (v3.9.0)
+# portify Tutorial — End-to-End Guide (v3.10.0)
 
 This tutorial walks you through setting up **`portify`** on Windows, Linux, or macOS, running the demo project, starting a new game port (using per-game folders like `ports/<game-id>` in multi-game workspaces), verifying 16 KB alignment & ADB telemetry, tracing verified control hooks, and pairing `portify` with an AI coding agent.
 
@@ -254,6 +254,53 @@ Mandatory Gated Workflow:
 6. Track RE/recomp coverage with `portify re init|progress|check` and run `portify selftest` before pushing.
 7. When in Zed, use the portify MCP tools (`portify.doctor` / `portify.verify` / `portify.re` / `portify.selftest`) or the `.zed/tasks.json` tasks instead of typing CLI commands manually.
 ```
+
+## Field-proven enforcement (3.10.0)
+
+- **Localization gate:** `port-plan.json` declares `localization`
+  (translated + languages, or not_applicable + written reason; no
+  declaration = INCOMPLETE). `validate`, `verify` (all lanes), and
+  `loc verify` share `lib/loc-gate.mjs`, recomputed from the current
+  `localization.json`: `loc.declaration`, `loc.deterministic-rules`,
+  `loc.passes-complete`, `loc.human-signoff`,
+  `loc.context-separation` are required. Schema 1.1 adds per-pass
+  `pass_evidence`; missing evidence is INCOMPLETE, violating evidence
+  fails. `context_id` is self-declared. `portify migrate` upgrades
+  1.0 and never invents evidence.
+- **Extractor:** `portify loc extract --engine rpgmv` reads
+  Translations tables, event text, database fields, and System
+  terms; all passes start pending. Font glyph widths are read from
+  the bundled TTF/OTF/WOFF1 when parseable
+  (`metrics_source: "font-file"`), otherwise estimated and labeled.
+- **RPGMV traps:** doctor pattern-scans plugins/managers for NW.js
+  `require` (`doctor.rpgmv-nwjs-require`, false positives/negatives
+  possible); the shim storage bridge redirects StorageManager to
+  WebView storage when `require` is unavailable and save failures
+  throw. `portify paths traps --engine "RPG Maker MV"` lists the
+  catalog.
+- **Controls:** floating joystick template with deadzone/sector
+  hysteresis, pointerId lock, and state-change survival;
+  `release_all_on_state_change` releases buttons only.
+- **Device lane:** intrusive ADB actions check the foreground app;
+  another app in front stops INCOMPLETE with no input sent.
+  `--force-device` bypasses and is recorded. `logcat -c` runs only
+  with `--launch`.
+- **Publishing:** `portify publish-check` staging gate (commercial
+  assets, original text, screenshots/derived trees, secrets,
+  .gitignore, README own-copy statement, recipegame answer).
+  Check/report only; never pushes.
+- **Drift/encoding:** gate summaries print the Portify version;
+  `tool.version-drift` warns when the previous receipt came from
+  another version. Text writers use explicit UTF-8 (no BOM); do not
+  write project documents through PowerShell strings without
+  explicit encoding — that is where `$(...)` placeholders and
+  mojibake come from.
+- **DEP0190:** Windows `.bat`/`.cmd` shims run as one fully quoted
+  command string, no args array with `shell: true`. `%VAR%` in a
+  path can still be expanded by cmd.exe.
+- **Honest limits:** storage bridge, joystick, and extractor real
+  pilots are `UNMEASURED`; synthetic fixtures prove contracts only.
+  No new matrix gate; no BETA/STABLE claim without a real pilot.
 
 ## Auditable tools and evidence (3.9.0)
 

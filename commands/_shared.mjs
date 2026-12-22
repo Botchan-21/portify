@@ -10,7 +10,7 @@ import { validateReceiptObject } from "../lib/schema.mjs";
 export const __filename = fileURLToPath(import.meta.url);
 export const __dirname = path.dirname(__filename);
 export const PORTIFY_ROOT = path.resolve(__dirname, "..");
-export const VERSION = "3.9.0";
+export const VERSION = "3.10.0";
 export const IS_WIN = process.platform === "win32";
 export const EXEC_MAX_BUFFER = 32 * 1024 * 1024;
 export const VALID_LANES = ["headless", "adb", "avd", "pc", "parity"];
@@ -268,6 +268,28 @@ export function computeReceiptDigest(receiptObj) {
 export function writeReceipt(projectDir, filename, payload) {
   const receiptsDir = path.join(projectDir, "receipts");
   fs.mkdirSync(receiptsDir, { recursive: true });
+  // Tool-version drift (v3.10.0): warn when the previous receipt for
+  // this gate came from a different Portify version. Warning only;
+  // it never fails the gate, but mixed-version evidence is visible.
+  try {
+    const prevFile = path.join(receiptsDir, filename);
+    if (fs.existsSync(prevFile) && Array.isArray(payload.checks)) {
+      const prev = JSON.parse(fs.readFileSync(prevFile, "utf8"));
+      if (prev.portify_version && prev.portify_version !== VERSION) {
+        payload = {
+          ...payload,
+          checks: [
+            ...payload.checks,
+            {
+              id: "tool.version-drift",
+              status: "warn",
+              message: `Previous ${filename} was written by portify v${prev.portify_version}; this receipt is v${VERSION}. Re-run earlier gates with one version before trusting the set.`,
+            },
+          ],
+        };
+      }
+    }
+  } catch {}
   const git = getGitInfo(projectDir);
   const body = {
     schema_version: "1.0",
@@ -300,7 +322,7 @@ export function tokenizeName(str) {
 }
 
 export function printSummary(label, receipt, outPath) {
-  console.log(`\n=== portify ${label} ===`);
+  console.log(`\n=== portify ${label} (v${receipt.portify_version || VERSION}) ===`);
   if (receipt.feasibility) console.log(`Feasibility : ${receipt.feasibility.toUpperCase()}`);
   console.log(`Result      : ${receipt.result || (receipt.passed ? "PASSED" : "FAILED")}`);
   for (const c of receipt.checks) {

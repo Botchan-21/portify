@@ -36,3 +36,23 @@ Load this playbook during **Stage 4 (`portify verify`)** and **Phase 4–7**.
 6. Kill process via `adb shell am kill <pkg>` and verify save integrity.
 7. Play 30 minutes continuously while logging FPS and thermal state.
 8. Test on at least one **Adreno**, one **Mali**, and one **16 KB page-size** device/emulator.
+
+## Daily-use device rule (v3.10.0)
+
+`verify --lane adb` is state-aware. Intrusive actions (`--launch`
+force-stop/monkey, `--torture` input, `--capture` screencap, and the
+`logcat -c` that now only runs with `--launch`) check the foreground
+app first:
+
+- Target app, launcher, or no user app in front: proceed.
+- Another app in front (or foreground undeterminable): stop before
+  touching anything, send no input, and report `INCOMPLETE` naming
+  the foreground package. That is an honest result, not a failure of
+  the port.
+- `--force-device` bypasses the guard for dedicated devices/CI and
+  is recorded in the receipt (`device_guard.force_device`).
+
+On the owner's main phone, run device verification as **one final
+batch** when the phone is free. Do not repeatedly inject input into
+a phone in daily use, and do not retry in a loop hoping it frees up;
+report `INCOMPLETE` and let the owner choose the moment.

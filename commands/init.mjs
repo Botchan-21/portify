@@ -22,7 +22,9 @@ function resolveDefaultInputMode(args, templateKey, from) {
 function buildControlsTemplate(inputMode) {
   const baseRules = {
     lock_pointer_per_control: true,
+    // Buttons release on state change; an active stick mid-drag survives.
     release_all_on_state_change: true,
+    stick_survives_state_change: true,
     auto_hide_on_gamepad: true,
     min_touch_target_dp: 48,
   };
@@ -216,6 +218,29 @@ export function cmdInit(args) {
     process.exit(2);
   }
   const inputMode = resolveDefaultInputMode(args, templateKey, from);
+  // Localization declaration (v3.10.0): translated needs languages,
+  // not-applicable needs a written reason. Omitted = undeclared, which
+  // validate/verify report as INCOMPLETE (never silently passed).
+  let localizationDecl;
+  if (args.localization !== undefined) {
+    const mode = String(args.localization).replace("-", "_");
+    if (mode === "translated") {
+      if (!args["from-lang"] || !args["to-lang"]) {
+        console.error("--localization translated requires --from-lang <lang> and --to-lang <lang>");
+        process.exit(2);
+      }
+      localizationDecl = { mode, source_language: String(args["from-lang"]), target_language: String(args["to-lang"]) };
+    } else if (mode === "not_applicable") {
+      if (!String(args["loc-reason"] || "").trim()) {
+        console.error("--localization not-applicable requires --loc-reason \"<why no translation is in scope>\"");
+        process.exit(2);
+      }
+      localizationDecl = { mode, reason: String(args["loc-reason"]) };
+    } else {
+      console.error(`Unknown --localization '${args.localization}'. Valid modes: translated, not-applicable`);
+      process.exit(2);
+    }
+  }
   const requiresCooker = Boolean(args["requires-cooker"]);
   const withRecipe = Boolean(args["with-recipe"]) || requiresCooker;
 
@@ -285,6 +310,7 @@ export function cmdInit(args) {
       atomic_saves: true,
       thermal_scaling: isAndroid,
     },
+    ...(localizationDecl ? { localization: localizationDecl } : {}),
     milestones: [
       { id: "M0", title: "Doctor & PC Baseline Build", gate: "portify doctor feasible + PC build passes", status: "pending" },
       { id: "M1", title: "PAL & VFS Boot", gate: "Main menu boots on target platform", status: "pending" },
@@ -315,12 +341,12 @@ export function cmdInit(args) {
 
   const controls = buildControlsTemplate(inputMode);
 
-  fs.writeFileSync(path.join(dir, "port-plan.json"), JSON.stringify(plan, null, 2) + "\n");
-  fs.writeFileSync(path.join(dir, "port-profile.json"), JSON.stringify(profile, null, 2) + "\n");
-  fs.writeFileSync(path.join(dir, "controls.json"), JSON.stringify(controls, null, 2) + "\n");
+  fs.writeFileSync(path.join(dir, "port-plan.json"), JSON.stringify(plan, null, 2) + "\n", "utf8");
+  fs.writeFileSync(path.join(dir, "port-profile.json"), JSON.stringify(profile, null, 2) + "\n", "utf8");
+  fs.writeFileSync(path.join(dir, "controls.json"), JSON.stringify(controls, null, 2) + "\n", "utf8");
   if (withRecipe) {
     const recipe = generateRecipeGame({ plan, profile, portifyVersion: VERSION });
-    fs.writeFileSync(path.join(dir, "recipegame.json"), JSON.stringify(recipe, null, 2) + "\n");
+    fs.writeFileSync(path.join(dir, "recipegame.json"), JSON.stringify(recipe, null, 2) + "\n", "utf8");
   }
 
   for (const [tpl, dest] of [

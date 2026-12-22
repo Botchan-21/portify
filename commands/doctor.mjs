@@ -343,7 +343,10 @@ export function cmdDoctor(args) {
     });
   }
 
-  const detectedEngineMsgs = checks.filter((c) => c.id.startsWith("doctor.source-")).map((c) => c.message);
+  const detectedEngineMsgs = [
+    ...checks.filter((c) => c.id.startsWith("doctor.source-")).map((c) => c.message),
+    ...(scanMeta?.engines || []),
+  ];
   const matchedPatterns = matchFailurePatterns(PORTIFY_ROOT, {
     sourcePlatform: plan?.source_platform,
     chosenPath: plan?.selected_path,
@@ -353,7 +356,8 @@ export function cmdDoctor(args) {
     checks.push({
       id: "doctor.failure-patterns",
       status: "warn",
-      message: `Matched ${matchedPatterns.length} historical failure pattern(s): ${matchedPatterns.map((p) => p.id).join(", ")}`,
+      message: `Matched ${matchedPatterns.length} historical failure pattern(s) for the detected engine/path — read before starting: ${matchedPatterns.map((p) => `${p.id} (${p.title})`).join("; ")}`,
+      repair_hint: "Full trap catalog: patterns/failure-patterns.json (symptom, root cause, detection, fix guidance per entry).",
     });
   }
 

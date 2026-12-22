@@ -40,7 +40,7 @@
       "title": "RPG Maker MV Mobile .m4a Extension Trap & '+' Plugin Filenames",
       "source_platforms": ["windows-x64", "linux-x64"],
       "paths": ["engine-runtime-swap"],
-      "engine_tags": ["RPG Maker MV/MZ"],
+      "engine_tags": ["RPG Maker MV", "RPG Maker MZ"],
       "symptom": "100% silent audio on Android WebView or broken plugins containing '+' in their filenames.",
       "root_cause": "AudioManager.audioFileExt() forces .m4a when Utils.isMobileDevice() is true even on .ogg-only PC exports; URLDecoder turns '+' into spaces.",
       "detection": "doctor --source detects .ogg-only audio/ and '+' plugin filenames.",
@@ -122,6 +122,83 @@
       "root_cause": "Source binary uses ISA extensions (SSE4a/AVX2/BMI1 on x86; ARMv8.x features) the host CPU/driver does not expose.",
       "detection": "Same-ISA shim runs but hits SIGILL on hot paths; host CPUID / HWCAP feature probe vs binary feature usage.",
       "fix_guidance": "Provide an AOT trampoline / emulation stub for the missing instructions (GR2port pattern), or fall back to a lazy-JIT path that translates only the unsupported instructions."
+    },
+    {
+      "id": "rpgmv-nwjs-require-storage",
+      "title": "NW.js require('fs') Storage Crash in WebView (Autosave)",
+      "source_platforms": ["windows-x64", "linux-x64"],
+      "paths": ["engine-runtime-swap"],
+      "engine_tags": ["RPG Maker MV", "RPG Maker MZ"],
+      "symptom": "Game boots and plays, then crashes/freezes on save, load, or autosave in the Android WebView shell.",
+      "root_cause": "Desktop MV/MZ StorageManager and plugins branch to NW.js file storage via require('fs')/require('path'); WebView has no Node require, so the first storage call throws.",
+      "detection": "doctor.rpgmv-nwjs-require pattern-scans js/plugins/*.js and rpg_managers.js (comments/strings can false-positive; dynamic require can be missed).",
+      "fix_guidance": "Ship the storage bridge in templates/shells/rpgmv-webview/portify-rpgmv-shim.js: when require is unavailable, redirect StorageManager save/load/backup/clean/restore to WebView localStorage; never silently swallow save failures."
+    },
+    {
+      "id": "rpgmv-srd-process-shim",
+      "title": "SRD Translation Engine Needs window.process Shim",
+      "source_platforms": ["windows-x64", "linux-x64"],
+      "paths": ["engine-runtime-swap"],
+      "engine_tags": ["RPG Maker MV", "RPG Maker MZ"],
+      "symptom": "Black screen or plugin crash at boot before the title screen in WebView.",
+      "root_cause": "SRD_TranslationEngine.js probes process.versions['node-webkit'] at load; process is undefined in WebView.",
+      "detection": "doctor.srd-process-shim detects the plugin filename.",
+      "fix_guidance": "Inject window.process = { versions: { 'node-webkit': '0.0.0' } } before js/plugins.js (portify-rpgmv-shim.js does this)."
+    },
+    {
+      "id": "rpgmv-plus-plugin-filenames",
+      "title": "'+' in Plugin Filenames Decoded to Spaces",
+      "source_platforms": ["windows-x64", "linux-x64"],
+      "paths": ["engine-runtime-swap"],
+      "engine_tags": ["RPG Maker MV", "RPG Maker MZ"],
+      "symptom": "Plugins with '+' in the filename 404 or load in the wrong order in the shell.",
+      "root_cause": "URLDecoder.decode turns '+' into a space (form encoding), breaking RFC 3986 paths served by the local VFS.",
+      "detection": "doctor.rfc3986-plus-filenames lists plugins/*.js containing '+'.",
+      "fix_guidance": "Use RFC 3986 Uri.decode in the local VFS server, never URLDecoder.decode."
+    },
+    {
+      "id": "rpgmv-disable-mouse",
+      "title": "DisableMouse.js Swallows Canvas Taps",
+      "source_platforms": ["windows-x64", "linux-x64"],
+      "paths": ["engine-runtime-swap"],
+      "engine_tags": ["RPG Maker MV", "RPG Maker MZ"],
+      "symptom": "Touch overlay renders but taps do nothing in menus/dialogue.",
+      "root_cause": "DisableMouse.js disables mouse/touch input handling inside the game canvas.",
+      "detection": "doctor.disable-mouse-plugin detects the plugin.",
+      "fix_guidance": "Overlay injects keyboard/gamepad events instead of relying on canvas taps, or remove/replace the plugin with owner consent."
+    },
+    {
+      "id": "rpgmv-mp4-range-requests",
+      "title": "MP4 Cutscenes Need HTTP 206 Range in Local VFS",
+      "source_platforms": ["windows-x64", "linux-x64"],
+      "paths": ["engine-runtime-swap"],
+      "engine_tags": ["RPG Maker MV", "RPG Maker MZ"],
+      "symptom": "Movie cutscenes black-screen, stall, or cannot seek in WebView.",
+      "root_cause": "Chromium media stack issues Range requests; a local VFS that answers 200 with the whole file breaks playback/seeking.",
+      "detection": "Verify movie playback in the shell; inspect VFS responses for Range handling.",
+      "fix_guidance": "Serve HTTP 206 Partial Content with Content-Range for media files in the local VFS server."
+    },
+    {
+      "id": "rpgmv-png-over-2048",
+      "title": "PNG Sheets Larger Than 2048px on Mobile GPUs",
+      "source_platforms": ["windows-x64", "linux-x64"],
+      "paths": ["engine-runtime-swap"],
+      "engine_tags": ["RPG Maker MV", "RPG Maker MZ"],
+      "symptom": "Tilesets/characters render black, clipped, or crash texture upload on low-end Mali/Adreno.",
+      "root_cause": "Desktop exports ship >2048px sheets; some mobile GPUs cap texture size at 2048.",
+      "detection": "Scan img/**/*.png dimensions during doctor/cook; test on the lowest target tier.",
+      "fix_guidance": "Downscale or split sheets to <=2048px in the cooker, preserving atlas coordinates."
+    },
+    {
+      "id": "rpgmv-steamworks-inactive",
+      "title": "Inactive Steamworks Hooks in Desktop Export",
+      "source_platforms": ["windows-x64"],
+      "paths": ["engine-runtime-swap"],
+      "engine_tags": ["RPG Maker MV", "RPG Maker MZ"],
+      "symptom": "Boot hang or crash when Steamworks plugin initializes without Steam.",
+      "root_cause": "Desktop export includes Steamworks integration that expects the Steam client/NW.js native module.",
+      "detection": "doctor.steamworks-detected flags steam_api artifacts.",
+      "fix_guidance": "Honest offline stub only (init reports unavailable; never spoof ownership or bundle Steam emulators); prefer DRM-free SKU when available."
     }
   ]
 }

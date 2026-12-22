@@ -1,0 +1,49 @@
+# Shell-only repo: never commit game assets, original text, or secrets.
+# Game data supplied by the user at import time
+*.iso
+*.cue
+*.pck
+*.rgss3a
+*.rgss2a
+*.rgssad
+*.rpgmvp
+*.rpgmvo
+*.wad
+*.nsp
+*.xci
+*.nds
+*.gba
+*.nes
+*.sfc
+www/data/
+www/img/
+www/audio/
+www/movies/
+data/
+img/
+audio/
+movies/
+# Original localization text and derivatives (hash + translation only may ship)
+localization/units.json
+localization/batch*.json
+Translations.json
+# Screenshots and derived captures
+screenshots/
+thumbs/
+movie-frames/
+captures/
+# Secrets and signing material
+*.keystore
+*.jks
+.env
+.env.*
+credentials*
+*secret*
+id_rsa*
+id_ed25519*
+# Build output
+build/
+.gradle/
+local.properties
+*.apk
+*.aab

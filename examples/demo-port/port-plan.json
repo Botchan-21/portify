@@ -62,6 +62,10 @@
     "atomic_saves": true,
     "thermal_scaling": true
   },
+  "localization": {
+    "mode": "not_applicable",
+    "reason": "Synthetic demo port; no translation in scope"
+  },
   "milestones": [
     { "id": "M0", "title": "Doctor & PC Baseline Build", "gate": "portify doctor feasible + PC build passes", "status": "passed" },
     { "id": "M1", "title": "PAL & VFS Boot", "gate": "Main menu boots on Android arm64-v8a", "status": "passed" },

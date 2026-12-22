@@ -45,7 +45,8 @@
         "oracle",
         "sandbox",
         "evidence",
-        "tools"
+        "tools",
+        "publish-check"
       ]
     },
     "lane": {
