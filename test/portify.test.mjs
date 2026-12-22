@@ -2539,8 +2539,9 @@ test("execToolSync shim command is one pre-quoted string (no DEP0190 args array)
 
   const repoRoot = path.resolve(__dirname, "..");
   const src = fs.readFileSync(path.join(repoRoot, "lib", "exec-tool.mjs"), "utf8");
-  assert.match(src, /execFileSync\(buildWindowsShimCommand\(toolBin, args\), \{ \.\.\.options, shell: true \}\)/);
-  assert.doesNotMatch(src, /execFileSync\(toolBin, [^,]+, \{[^}]*shell: true/);
+  assert.match(src, /windowsVerbatimArguments: true/);
+  assert.match(src, /"\/d", "\/s", "\/c"/);
+  assert.doesNotMatch(src, /\{ \.\.\.options, shell: true \}/);
 });
 
 // v3.8.0 Bifrost report wiring: strict schema-v1 validator, doctor evidence
