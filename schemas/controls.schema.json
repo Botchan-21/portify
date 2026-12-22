@@ -61,7 +61,8 @@
       "type": "object",
       "properties": {
         "lock_pointer_per_control": { "type": "boolean" },
-        "release_all_on_state_change": { "type": "boolean" },
+        "release_all_on_state_change": { "type": "boolean", "description": "Release held BUTTONS on game state change. Never applies to an active stick mid-drag (see stick_survives_state_change)." },
+        "stick_survives_state_change": { "type": "boolean", "description": "An active floating stick keeps its pointer/origin across state changes (v3.10.0); killing it mid-drag drops movement input." },
         "auto_hide_on_gamepad": { "type": "boolean" },
         "min_touch_target_dp": { "type": "number", "minimum": 48 },
         "widescreen_hud_anchor": { "type": "string", "enum": ["left-edge", "right-edge", "center-4-3", "safe-area"] },

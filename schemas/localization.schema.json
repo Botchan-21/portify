@@ -6,7 +6,7 @@
   "type": "object",
   "required": ["schema_version", "game_id", "source_lang", "target_lang", "entries", "human_signoff"],
   "properties": {
-    "schema_version": { "type": "string", "const": "1.0" },
+    "schema_version": { "type": "string", "enum": ["1.0", "1.1"], "description": "1.1 adds per-pass context evidence (pass_evidence), entry context/scene, extraction provenance, and font metrics_source. 1.0 files stay readable; missing evidence is INCOMPLETE for translated projects." },
     "game_id": { "type": "string", "minLength": 1 },
     "source_lang": { "type": "string", "minLength": 2 },
     "target_lang": { "type": "string", "minLength": 2 },
@@ -24,7 +24,10 @@
           "default_glyph_px": { "type": "number", "minimum": 1 },
           "cjk_glyph_px": { "type": "number", "minimum": 1 },
           "glyph_widths": { "type": "object" },
-          "allowed_charset_regex": { "type": "string" }
+          "allowed_charset_regex": { "type": "string" },
+          "metrics_source": { "type": "string", "enum": ["font-file", "estimated"], "description": "font-file only when glyph widths were read from the actual game font; otherwise estimated and receipts must say so." },
+          "font_file": { "type": "string" },
+          "units_per_em": { "type": "number" }
         }
       }
     },
@@ -47,6 +50,8 @@
         "required": ["speaker"],
         "properties": {
           "speaker": { "type": "string" },
+          "context": { "type": "string" },
+          "scene": { "type": "string" },
           "register": { "type": "string" },
           "notes": { "type": "string" }
         }
@@ -70,6 +75,8 @@
         "properties": {
           "id": { "type": "string" },
           "speaker": { "type": "string" },
+          "context": { "type": "string" },
+          "scene": { "type": "string" },
           "source": { "type": "string" },
           "target": { "type": "string" },
           "tokens": { "type": "array", "items": { "type": "string" } },
@@ -92,8 +99,30 @@
               "pass2": { "enum": ["pending", "done", "review", "stale"] },
               "pass3": { "enum": ["pending", "done", "review", "stale"] }
             }
+          },
+          "pass_evidence": {
+            "type": "object",
+            "description": "Per-pass context evidence (schema 1.1). context_id is self-declared: auditable, not cryptographic proof. Pass 2 context must differ from pass 1; pass 3 from both; timestamps ordered; pass3 hash bound to final target.",
+            "properties": {
+              "pass1": { "$ref": "#/$defs/passEvidence" },
+              "pass2": { "$ref": "#/$defs/passEvidence" },
+              "pass3": { "$ref": "#/$defs/passEvidence" }
+            }
           }
         }
+      }
+    },
+    "extraction": { "type": "object", "description": "Extractor provenance: engine, source files, entry counts, font metrics honesty." }
+  },
+  "$defs": {
+    "passEvidence": {
+      "type": "object",
+      "required": ["context_id", "actor", "at", "target_sha256"],
+      "properties": {
+        "context_id": { "type": "string", "minLength": 1 },
+        "actor": { "type": "string", "minLength": 1 },
+        "at": { "type": "string", "minLength": 1 },
+        "target_sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" }
       }
     }
   }

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * portify CLI (v3.9.0)
+ * portify CLI (v3.10.0)
  * Deterministic, schema-validated gated game porting pipeline:
  *   init | doctor | runtime | validate | verify | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | re | report | paths | frontier | oracle | sandbox | verifier
  *
@@ -27,6 +27,7 @@ import { cmdVisual } from "../commands/visual.mjs";
 import { cmdDiverge } from "../commands/diverge.mjs";
 import { cmdPatchCheck } from "../commands/patch-check.mjs";
 import { cmdLoc } from "../commands/loc.mjs";
+import { cmdPublishCheck } from "../commands/publish-check.mjs";
 import { cmdMatrix } from "../commands/matrix.mjs";
 import { cmdSelftest } from "../commands/selftest.mjs";
 import { cmdRuntime } from "../commands/runtime.mjs";
@@ -53,7 +54,8 @@ Usage:
   portify doctor          --project <dir> [--source <game-dir-or-console-image>] [--bifrost-report <device-report.json>] [--tier tier-1gb-handheld|tier-2gb-entry|tier-4gb-mid|tier-8gb-flagship]
   portify runtime         <list|match> [--project <dir>] [--source <game-dir>] [--to <target>] [--engine <name>]
   portify validate        --project <dir>
-  portify verify          --project <dir> [--lane headless|adb|avd|pc|parity] [--shell-dir <dir>] [--so-dir <dir>] [--apk <file.apk>] [--bin <exe>] [--package <pkg>] [--serial <id>] [--launch] [--torture] [--wait <sec>] [--health-log <file>] [--shot <img.png>] [--ref-shot <ref.png>] [--port-shot <port.png>] [--auto-crop-bars] [--out-diff <diff.png>] [--bifrost-report <device-report.json>] [--expect-gpu <gpu-name-substring>]
+  portify publish-check   --project <dir> [--dir <staging-dir>]  (shell-only staging check; never pushes)
+  portify verify          --project <dir> [--lane headless|adb|avd|pc|parity] [--shell-dir <dir>] [--so-dir <dir>] [--apk <file.apk>] [--bin <exe>] [--package <pkg>] [--serial <id>] [--launch] [--torture] [--force-device] [--wait <sec>] [--health-log <file>] [--shot <img.png>] [--ref-shot <ref.png>] [--port-shot <port.png>] [--auto-crop-bars] [--out-diff <diff.png>] [--bifrost-report <device-report.json>] [--expect-gpu <gpu-name-substring>]
   portify shader-audit    --project <dir> [--dir <shader_dump_or_overrides>] [--no-glslang]
   portify cook            --project <dir> --source <game-assets-dir> [--out <cooked-dir>] [--profile tier-4gb-mid] [--dry-run]
   portify recipe          --project <dir> [--source <game-dir-or-image>] [--out <recipegame.json>] [--profile tier-4gb-mid] [--web-url <url>]
@@ -61,7 +63,7 @@ Usage:
   portify visual          --project <dir> --shot <img.png> [--prev-shot <img.png>] [--checkpoint <id>] [--expects-motion]
   portify diverge         --project <dir> --ref-dir <ref_frames/> --port-dir <port_frames/> [--auto-crop-bars]
   portify matrix          --project <dir> [--set <GATE=pass|fail|not_run|not_applicable>] [--reason "..."] [--signoff --reviewer "Name"]
-  portify loc             <init|verify> --project <dir> [--from ja] [--to en|id]
+  portify loc             <init|extract|verify> --project <dir> [--from ja] [--to en|id] [--engine rpgmv --source <game-dir>]
   portify patch-check     --project <dir> [--patches-dir patches]
   portify selftest
   portify trace           --project <dir> [--serial <device-id> | --log <trace.log>] [--apk <file.apk>] [--approve]
@@ -201,6 +203,9 @@ if (isMain) {
       break;
     case "report":
       cmdReport(args);
+      break;
+    case "publish-check":
+      cmdPublishCheck(args);
       break;
     default:
       printHelp();

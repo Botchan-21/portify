@@ -1,5 +1,5 @@
 /**
- * portify RPG Maker MV / MZ Pre-Plugin Compatibility Shim (v1.0)
+ * portify RPG Maker MV / MZ Pre-Plugin Compatibility Shim (v1.1, v3.10.0 storage bridge)
  * Inject this script BEFORE `js/plugins.js` in index.html.
  */
 (function () {
@@ -55,8 +55,65 @@
     console.log("PortifyTrace: " + payload);
   }
 
-  // 2. Patch AudioManager.audioFileExt() on mobile when PC-exported games ship .ogg only
+  // 2. Storage bridge (v3.10.0): desktop MV/MZ StorageManager branches
+  // to NW.js file storage via require('fs'), which throws in WebView —
+  // the autosave-crash class. When require is unavailable, redirect
+  // save/load/backup/clean/restore to WebView storage. A native shell
+  // bridge (window.PortifyBridge.storage) wins; a real NW.js require
+  // means desktop, so nothing is overridden. Save failures throw:
+  // silently swallowing a failed save is how players lose progress.
+  // Real-device pilot: UNMEASURED (synthetic harness only).
+  function installStorageBridge() {
+    if (typeof require === "function") return false;
+    var SM = window.StorageManager;
+    if (!SM || SM.__portifyStorageBridge) return false;
+    var native = window.PortifyBridge && window.PortifyBridge.storage;
+    var store = native || window.localStorage;
+    if (!store) return false;
+    var PREFIX = "portify-save:";
+    function key(id) { return PREFIX + id; }
+    function backupKey(id) { return PREFIX + "backup:" + id; }
+    function read(k) {
+      var v = typeof store.getItem === "function" ? store.getItem(k) : store[k];
+      return v === undefined ? null : v;
+    }
+    function write(k, v) {
+      if (typeof store.setItem === "function") store.setItem(k, v);
+      else store[k] = v;
+    }
+    function removeKey(k) {
+      if (typeof store.removeItem === "function") store.removeItem(k);
+      else delete store[k];
+    }
+    SM.__portifyStorageBridge = true;
+    SM.isLocalMode = function () { return false; };
+    SM.save = function (savefileId, json) {
+      try {
+        write(key(savefileId), json);
+      } catch (e) {
+        console.error("PortifyStorageBridge: save failed for slot " + savefileId + ": " + (e && e.message));
+        throw e;
+      }
+    };
+    SM.load = function (savefileId) { return read(key(savefileId)); };
+    SM.exists = function (savefileId) { return read(key(savefileId)) !== null; };
+    SM.remove = function (savefileId) { removeKey(key(savefileId)); };
+    SM.backup = function (savefileId) {
+      var json = read(key(savefileId));
+      if (json !== null) write(backupKey(savefileId), json);
+    };
+    SM.backupExists = function (savefileId) { return read(backupKey(savefileId)) !== null; };
+    SM.restoreBackup = function (savefileId) {
+      var json = read(backupKey(savefileId));
+      if (json !== null) write(key(savefileId), json);
+    };
+    SM.cleanBackup = function (savefileId) { removeKey(backupKey(savefileId)); };
+    return true;
+  }
+
+  // 3. Patch AudioManager.audioFileExt() on mobile when PC-exported games ship .ogg only
   function installPatches() {
+    installStorageBridge();
     if (typeof window.AudioManager !== "undefined" && !window.AudioManager.__portifyPatched) {
       window.AudioManager.__portifyPatched = true;
       window.AudioManager.audioFileExt = function () {
@@ -64,7 +121,7 @@
       };
     }
 
-    // 3. Structured PortifyTrace state hooks (`src=game`) ready for `portify trace --approve`
+    // 4. Structured PortifyTrace state hooks (`src=game`) ready for `portify trace --approve`
     if (typeof window.SceneManager !== "undefined" && !window.SceneManager.__portifyTrace) {
       window.SceneManager.__portifyTrace = true;
       let currentSymbol = "";

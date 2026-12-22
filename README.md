@@ -1,8 +1,10 @@
-# portify (v3.9.0)
+# portify (v3.10.0)
 
 **Gated, schema-validated AI Agent Skill and deterministic CLI pipeline for cross-platform game porting** — spanning Console → Android, Console → PC, PC → Android, and chained pivots (e.g., Console → PC → Android or Mobile → PC).
 
-> **New in v3.9.0 — Auditable tools and evidence:** pinned tool registry, T0/T1/T2 computed trust, optional REA adapter, Electron/.NET profiles, N64 preflight, and read-only MCP discovery. See `references/auditable-tools.md` and `references/evidence-trust.md`.
+> **New in v3.10.0 — Field-proven enforcement:** localization declaration + shared gate in validate/verify/loc (signoff, passes, and per-pass context evidence required), RPGMV loc extractor with honest font metrics, doctor NW.js `require` scan + storage bridge, floating joystick template, state-aware ADB foreground guard, shell-only `publish-check`, version-drift warnings, and the DEP0190 Windows shim fix. Breaking verdicts: projects that passed through these gaps become INCOMPLETE/FAILED until declaration, signoff, and evidence exist. See `references/field-enforcement.md`.
+>
+> **Previously in v3.9.0 — Auditable tools and evidence:** pinned tool registry, T0/T1/T2 computed trust, optional REA adapter, Electron/.NET profiles, N64 preflight, and read-only MCP discovery. See `references/auditable-tools.md` and `references/evidence-trust.md`.
 >
 > **Previously in v3.8.0 — Bifrost device evidence:** `doctor --bifrost-report <device-report.json>` and `verify --bifrost-report <device-report.json> [--expect-gpu <substring>]` consume a Bifrost schema-v1 device report as GPU/driver evidence (extension delta, BC delta, capability classes in the receipt). Strict validation refuses unknown schemas and privacy fields; synthetic, stub-advertising, or GPU-mismatched reports are refused as verify evidence. A report never upgrades a verdict and weakens no gate. Playbook: `references/bifrost-report.md`.
 >
@@ -209,6 +211,23 @@ Open the generated `portify-dashboard.html` in any desktop or mobile browser to 
 ## License
 
 MIT License. See [`LICENSE`](./LICENSE).
+
+## Field-proven enforcement (3.10.0)
+
+Standards a real end-to-end RPG Maker MV port proved were unenforced
+are now gates: `port-plan.json` must declare localization
+(translated with languages, or not_applicable with a reason), and
+`validate`/`verify`/`loc verify` share one gate requiring
+deterministic rules, all 3 passes, named human signoff, and per-pass
+context evidence (self-declared and auditable, not cryptographic).
+`portify loc extract --engine rpgmv` builds entries from the user's
+own copy with font metrics read from the bundled font when parseable
+(estimated otherwise, and receipts say so). Doctor flags NW.js
+`require('fs')` storage patterns; the RPGMV shim ships a storage
+bridge. A floating joystick template, a state-aware ADB foreground
+guard (`--force-device` recorded), shell-only `publish-check`, and
+tool-version drift warnings complete the release. Real pilots for
+the bridge/joystick/extractor remain `UNMEASURED`.
 
 ## Auditable tools and evidence (3.9.0)
 

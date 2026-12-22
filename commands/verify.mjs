@@ -5,8 +5,9 @@ import os from "node:os";
 import { spawnSync } from "node:child_process";
 import { execToolSync } from "../lib/exec-tool.mjs";
 import { readJsonSafe, validateProjectContracts } from "../lib/schema.mjs";
+import { evaluateLocalizationGate } from "../lib/loc-gate.mjs";
 import { listZipEntries, extractZipEntries, inspectElfFile, inspectNativeBinary, auditElfDependencyClosure } from "../lib/archive-elf.mjs";
-import { sleepMs, selectAdbSerial, findPackageProcesses, inspectExitInfo, inspectCrashBuffer, runAdbLifecycleTorture, execAdbSync } from "../lib/adb.mjs";
+import { sleepMs, selectAdbSerial, findPackageProcesses, inspectExitInfo, inspectCrashBuffer, runAdbLifecycleTorture, execAdbSync, parseForegroundPackage, isLauncherPackage } from "../lib/adb.mjs";
 import { decodePng, frameStats, classifyFrame, blockGridParity } from "../lib/visual.mjs";
 import { updateMatrix, parseHealthLog, evaluateHealthSamples, parseStubDebt } from "../lib/matrix.mjs";
 import { resolvePerfBudget } from "../lib/perf.mjs";
@@ -56,6 +57,7 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
   }
   let deviceSerial = null;
   let tortureResults = undefined;
+  let deviceGuard = undefined;
 
   const adbBin = resolveTool("adb");
   if (!adbBin) {
@@ -120,11 +122,53 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
 
     const waitSec = args.wait !== undefined ? Number(args.wait) : 3;
     let launchTimestampMs = 0;
-    try {
-      execAdbSync(adbBin, ["-s", deviceSerial, "logcat", "-c"], { stdio: "ignore" });
-    } catch {}
+
+    // Foreground guard (v3.10.0): intrusive actions (launch/force-stop,
+    // torture input, screencap, logcat clear) must not disturb a
+    // daily-use device while another app is in front. Read-only lane
+    // never clears logcat. --force-device bypasses explicitly for
+    // dedicated devices/CI and is recorded in the receipt.
+    const intrusive = Boolean(args.launch || args.torture || args.capture);
+    if (!isAvd && intrusive) {
+      required.push("verify.adb-foreground");
+      let foreground = null;
+      for (const dumpArgs of [["shell", "dumpsys", "window", "windows"], ["shell", "dumpsys", "activity", "activities"]]) {
+        try {
+          const out = execAdbSync(adbBin, ["-s", deviceSerial, ...dumpArgs], {
+            stdio: ["ignore", "pipe", "ignore"],
+            maxBuffer: EXEC_MAX_BUFFER,
+          }).toString();
+          foreground = parseForegroundPackage(out);
+          if (foreground) break;
+        } catch {}
+      }
+      const forceDevice = Boolean(args["force-device"]);
+      deviceGuard = { foreground_package: foreground, force_device: forceDevice, intrusive_actions: ["launch", "torture", "capture"].filter((a) => args[a]) };
+      const blocked = !forceDevice && foreground !== pkg && !isLauncherPackage(foreground);
+      if (blocked) {
+        checks.push({
+          id: "verify.adb-foreground",
+          status: "warn",
+          message: foreground
+            ? `Another app is in the foreground (${foreground}); refusing intrusive adb actions (--launch/--torture/--capture/logcat -c) on a device in use. No input was sent.`
+            : "Could not determine the foreground app; refusing intrusive adb actions rather than guessing the device is free. No input was sent.",
+          repair_hint: "Bring the target app or launcher to the front and re-run as one final batch, or pass --force-device on a dedicated device/CI (recorded in the receipt).",
+        });
+        return { deviceSerial, tortureResults, deviceGuard };
+      }
+      checks.push({
+        id: "verify.adb-foreground",
+        status: "pass",
+        message: forceDevice && foreground && foreground !== pkg && !isLauncherPackage(foreground)
+          ? `Foreground guard bypassed with --force-device while ${foreground} was in front (recorded; dedicated device/CI only)`
+          : `Foreground is ${foreground || "unknown"}; intrusive actions allowed${forceDevice ? " (--force-device)" : ""}`,
+      });
+    }
 
     if (args.launch) {
+      try {
+        execAdbSync(adbBin, ["-s", deviceSerial, "logcat", "-c"], { stdio: "ignore" });
+      } catch {}
       try {
         const devSec = Number(
           execAdbSync(adbBin, ["-s", deviceSerial, "shell", "date", "+%s"], { stdio: ["ignore", "pipe", "ignore"] })
@@ -320,7 +364,7 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
     checks.push({ id: "verify.adb-device", status: "fail", message: err.message });
   }
 
-  return { deviceSerial, tortureResults };
+  return { deviceSerial, tortureResults, deviceGuard };
 }
 
 function runPcLane({ args, projectDir, plan, checks, required, gitCommit }) {
@@ -456,6 +500,11 @@ export function cmdVerify(args) {
 
   const { checks, plan } = validateProjectContracts(PORTIFY_ROOT, projectDir);
   const required = ["schema.port-plan", "schema.port-profile", "schema.controls"];
+  // v3.10.0: shared localization gate in every lane; recomputed from the
+  // current localization.json, never from a stale gate-loc receipt.
+  const locGate = evaluateLocalizationGate({ projectDir, plan, portifyRoot: PORTIFY_ROOT });
+  checks.push(...locGate.checks);
+  required.push(...locGate.required);
   if (args["require-verified-hooks"]) {
     required.push("controls.hook-verification");
   }
@@ -464,6 +513,7 @@ export function cmdVerify(args) {
   const gitInfo = getGitInfo(projectDir);
   let deviceSerial = null;
   let tortureResults = undefined;
+  let deviceGuard = undefined;
 
   if (lane === "headless") {
     const isAndroidTarget = plan && (plan.target_platform === "android-arm64" || plan.target_platform === "android-armv7-legacy");
@@ -905,6 +955,7 @@ export function cmdVerify(args) {
     });
     deviceSerial = adbRes.deviceSerial;
     tortureResults = adbRes.tortureResults;
+    deviceGuard = adbRes.deviceGuard;
   } else if (lane === "pc") {
     runPcLane({ args, projectDir, plan, checks, required, gitCommit: gitInfo.commit });
   } else if (lane === "parity") {
@@ -1063,6 +1114,7 @@ export function cmdVerify(args) {
     ...(bifrostSummary ? { bifrost_report: bifrostSummary } : {}),
     evidence_summary: evidence.summary,
     ...(tortureResults ? { torture_results: tortureResults } : {}),
+    ...(deviceGuard ? { device_guard: deviceGuard } : {}),
     result,
     passed: result === "PASSED",
     required_checks: required,

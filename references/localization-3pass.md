@@ -46,3 +46,49 @@ node <portify-dir>/bin/portify.mjs loc verify --project ports/<game-id>
 6. **Completeness:** Zero empty or untranslated strings.
 7. **Source Staleness (`source_sha256`):** Detects if upstream game script changed after translation.
 8. **Target Hash Binding (`target_sha256`):** Editing `target` after Pass 3 invalidates the signoff until re-reviewed and re-hashed.
+
+## 4. Enforcement (v3.10.0)
+
+Localization is a required gate, not an optional file:
+
+- `port-plan.json` must declare `localization`: `{"mode":"translated",
+  "source_language":"ja","target_language":"id"}` or
+  `{"mode":"not_applicable","reason":"..."}` with a written reason.
+  No declaration means `validate`/`verify` are `INCOMPLETE` — the
+  pipeline cannot distinguish "not translated" from "skipped".
+  `portify init --localization translated|not-applicable` writes it.
+- `validate`, `verify` (every lane), and `loc verify` share one gate
+  (`lib/loc-gate.mjs`) that recomputes from the current
+  `localization.json`; a stale `gate-loc.json` never passes a changed
+  file. Required checks: `loc.declaration`, `loc.deterministic-rules`,
+  `loc.passes-complete`, `loc.human-signoff`, `loc.context-separation`.
+- Without named human signoff, `loc verify` is `INCOMPLETE` (exit 3).
+  Passes not all `done` fail. There is no flag that prints `PASSED`
+  without the human.
+- Schema 1.1 records per-pass `pass_evidence`
+  (`context_id`/`actor`/`at`/`target_sha256`): pass 2 context differs
+  from pass 1, pass 3 from both, timestamps ordered, pass 3 hash bound
+  to the final target. Missing evidence is `INCOMPLETE`; violating
+  evidence fails. `context_id` is self-declared — auditable, not
+  cryptographic proof. `portify migrate` upgrades 1.0 files and never
+  invents evidence.
+- Claims lint: "localization complete" / "fully localized" requires a
+  `gate-loc.json` PASSED receipt hash-bound to the current
+  `localization.json` with named signoff.
+
+## 5. Extraction (v3.10.0)
+
+```bash
+portify loc extract --engine rpgmv --source <game-dir> --project ports/<game-id>
+```
+
+Reads `Translations.json` tables, map/common-event text (speaker and
+scene preserved), database name/description/profile/note fields, and
+`System.json` terms from the user's own copy. Entries start with all
+passes `pending`; extraction is not translation. Box metrics come
+from the game window configuration when readable. Glyph widths are
+read from the bundled game font (TTF/OTF/WOFF1, zero-dependency)
+when parseable — `fonts.main.metrics_source: "font-file"` — and stay
+`estimated` with a written note otherwise (WOFF2/TTC unsupported).
+Kerning/shaping are not modeled. Real-game pilot: `UNMEASURED`.
+Ren'Py extraction is out of scope until a real project needs it.

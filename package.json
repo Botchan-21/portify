@@ -1,6 +1,6 @@
 {
   "name": "portify",
-  "version": "3.9.0",
+  "version": "3.10.0",
   "description": "Gated, schema-validated AI Agent Skill and deterministic CLI pipeline for cross-platform game porting (Console, PC, and Android arm64-v8a).",
   "homepage": "https://github.com/Botchan-21/portify",
   "repository": {
