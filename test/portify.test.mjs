@@ -79,10 +79,10 @@ function runCli(args, envExtra = {}) {
 function installMockAdbShim(binDir) {
   const mock = path.join(binDir, "adb");
   const body = fs.readFileSync(mock, "utf8").replace(/^#!.*\n/, "");
-  fs.writeFileSync(path.join(binDir, "adb-mock.mjs"), body, "utf8");
+  fs.writeFileSync(path.join(binDir, "adb-mock.cjs"), body, "utf8");
   fs.writeFileSync(
     path.join(binDir, "adb.cmd"),
-    `@echo off\r\n"${process.execPath}" "%~dp0adb-mock.mjs" %*\r\n`,
+    `@echo off\r\n"${process.execPath}" "%~dp0adb-mock.cjs" %*\r\n`,
     "utf8"
   );
 }
@@ -2529,12 +2529,12 @@ test("execToolSync shim command is one pre-quoted string (no DEP0190 args array)
   const { buildWindowsShimCommand } = await import("../lib/exec-tool.mjs");
   assert.equal(
     buildWindowsShimCommand("C:\\Android SDK\\apksigner.bat", ["verify", "--verbose", "C:\\my apps\\a&b.apk"]),
-    '"C:\\Android SDK\\apksigner.bat" "verify" "--verbose" "C:\\my apps\\a&b.apk"',
+    '"C:\\Android SDK\\apksigner.bat" verify --verbose "C:\\my apps\\a&b.apk"',
   );
-  assert.equal(buildWindowsShimCommand("tool.cmd", []), '"tool.cmd"');
+  assert.equal(buildWindowsShimCommand("tool.cmd", []), "tool.cmd");
   assert.equal(
     buildWindowsShimCommand("tool.cmd", ['say "hi"']),
-    '"tool.cmd" "say \\"hi\\""',
+    'tool.cmd "say \\"hi\\""',
   );
 
   const repoRoot = path.resolve(__dirname, "..");
