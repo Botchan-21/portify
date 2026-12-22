@@ -5,9 +5,15 @@
     {
       "id": "sol-trigger-psp-white-screen-texenv",
       "title": "PSP GE TEXENV / GE_TFX_BLEND Hardcoded White Dialog & Battle Boxes",
-      "source_platforms": ["psp"],
-      "paths": ["static-recomp"],
-      "engine_tags": ["PSP"],
+      "source_platforms": [
+        "psp"
+      ],
+      "paths": [
+        "static-recomp"
+      ],
+      "engine_tags": [
+        "PSP"
+      ],
       "symptom": "3D scene partially renders, but dialog boxes, battle menus, or UI elements turn solid white/washed out.",
       "root_cause": "PSP GE register TEXENV (0xCA) not parsed and Vulkan fragment shader hardcodes GE_TFX_BLEND to vec4(1.0).",
       "detection": "Block-grid parity against PPSSPP reference screenshot at battle/dialog checkpoint fails with high luma white blocks.",
@@ -16,9 +22,15 @@
     {
       "id": "sol-trigger-psp-pmf-loadop-clear",
       "title": "CPU VRAM / PMF Video Overwritten by Vulkan LOADOP_CLEAR",
-      "source_platforms": ["psp"],
-      "paths": ["static-recomp"],
-      "engine_tags": ["PSP"],
+      "source_platforms": [
+        "psp"
+      ],
+      "paths": [
+        "static-recomp"
+      ],
+      "engine_tags": [
+        "PSP"
+      ],
       "symptom": "Video cutscenes (.pmf) or 2D CPU-blitted images appear completely black/blank when GE subtitles or HUD draw on top.",
       "root_cause": "CPU writes decoded YUV->RGBA frames into guest VRAM, then a subsequent Vulkan render pass uses LOADOP_CLEAR and wipes the framebuffer.",
       "detection": "VIDEO gate fails (black cutscene screenshot while video_frames increments) or RenderDoc shows clear pass destroying VRAM blit.",
@@ -27,9 +39,15 @@
     {
       "id": "sol-trigger-psp-sascore-audio",
       "title": "PSP SceSasCore / ATRAC3+ Unfilled Guest Struct & Audio Pacing Underrun",
-      "source_platforms": ["psp"],
-      "paths": ["static-recomp"],
-      "engine_tags": ["PSP"],
+      "source_platforms": [
+        "psp"
+      ],
+      "paths": [
+        "static-recomp"
+      ],
+      "engine_tags": [
+        "PSP"
+      ],
       "symptom": "Force close in sound thread (null deref in SceSasCore guest struct) or stuttering/silent character voices (.voi) on MediaTek AudioFlinger.",
       "root_cause": "Stubbed __sceSasSetVoiceATRAC3 leaves guest struct offsets (+20, +0xA0, +0xA4, +0xBC) unpopulated; audio callback blocks on decoder or mismatches 30 Hz simulation pacing.",
       "detection": "AUDIO gate fails (audio_peak == 0, audio_frames stalled, or XRun > 0) and Stub Debt Ledger reports SceSasCore stub calls.",
@@ -38,9 +56,17 @@
     {
       "id": "felvidek-rpgmv-ogg-404",
       "title": "RPG Maker MV Mobile .m4a Extension Trap & '+' Plugin Filenames",
-      "source_platforms": ["windows-x64", "linux-x64"],
-      "paths": ["engine-runtime-swap"],
-      "engine_tags": ["RPG Maker MV", "RPG Maker MZ"],
+      "source_platforms": [
+        "windows-x64",
+        "linux-x64"
+      ],
+      "paths": [
+        "engine-runtime-swap"
+      ],
+      "engine_tags": [
+        "RPG Maker MV",
+        "RPG Maker MZ"
+      ],
       "symptom": "100% silent audio on Android WebView or broken plugins containing '+' in their filenames.",
       "root_cause": "AudioManager.audioFileExt() forces .m4a when Utils.isMobileDevice() is true even on .ogg-only PC exports; URLDecoder turns '+' into spaces.",
       "detection": "doctor --source detects .ogg-only audio/ and '+' plugin filenames.",
@@ -49,9 +75,15 @@
     {
       "id": "dreadout-unity4-arm64-dxbc",
       "title": "Unity 4.x/5.x Lack of arm64-v8a / 16 KB & DXBC-Only Shaders",
-      "source_platforms": ["windows-x64"],
-      "paths": ["engine-runtime-swap"],
-      "engine_tags": ["Unity Mono"],
+      "source_platforms": [
+        "windows-x64"
+      ],
+      "paths": [
+        "engine-runtime-swap"
+      ],
+      "engine_tags": [
+        "Unity Mono"
+      ],
       "symptom": "Engine runtime swap blocked on strict android-arm64 + 16 KB; missing pink/black shaders when running on Android GLES.",
       "root_cause": "Unity < 2017.4 has no arm64-v8a libunity.so; PC builds strip GLES SubPrograms from sharedassets0.assets.",
       "detection": "doctor --source Unity binary probe extracts version from mainData/globalgamemanagers and scans SubProgram shader targets.",
@@ -60,9 +92,17 @@
     {
       "id": "yosuga-entis-gls-shiftjis",
       "title": "Classic Japanese Visual Novel Shift-JIS/CP932 Encoding & Clean-Room Archive Parsing",
-      "source_platforms": ["windows-x64"],
-      "paths": ["decomp-reimpl"],
-      "engine_tags": ["Entis GLS / Cotopha", "KiriKiri", "NScripter"],
+      "source_platforms": [
+        "windows-x64"
+      ],
+      "paths": [
+        "decomp-reimpl"
+      ],
+      "engine_tags": [
+        "Entis GLS / Cotopha",
+        "KiriKiri",
+        "NScripter"
+      ],
       "symptom": "Mojibake text or unreadable archive paths on Android UTF-8 filesystem.",
       "root_cause": "Scripts and archive file tables are encoded in Shift-JIS (CP932) rather than UTF-8.",
       "detection": "doctor --source detects .noa/.csx/.xp3/.nsa signatures and flags Shift-JIS encoding risk.",
@@ -71,9 +111,18 @@
     {
       "id": "arm32-snapdragon8-elite-install-block",
       "title": "ARM32 APK Rejected on 64-bit-Only SoC (Snapdragon 8 Elite)",
-      "source_platforms": ["android-armv7-legacy", "shield"],
-      "paths": ["engine-runtime-swap", "static-recomp"],
-      "engine_tags": ["Unity Mono", "legacy Android"],
+      "source_platforms": [
+        "android-armv7-legacy",
+        "shield"
+      ],
+      "paths": [
+        "engine-runtime-swap",
+        "static-recomp"
+      ],
+      "engine_tags": [
+        "Unity Mono",
+        "legacy Android"
+      ],
       "symptom": "32-bit APK fails to install ('INSTALL_FAILED_NO_MATCHING_ABIS' / app not compatible) on modern flagship SoCs.",
       "root_cause": "Snapdragon 8 Elite and newer flagship SoCs removed hardware ARM32 execution; armeabi-v7a-only APKs cannot run.",
       "detection": "doctor.apk-abi flags armeabi-v7a-only APK without arm64-v8a; target arm64 + ARM32-only source.",
@@ -82,9 +131,16 @@
     {
       "id": "lazy-jit-cache-invalidation",
       "title": "Lazy JIT Persistent Code Cache Corruption After APK / Game Update",
-      "source_platforms": ["windows-x64", "windows-x32"],
-      "paths": ["lazy-jit-hybrid"],
-      "engine_tags": ["x86/x64 lazy JIT"],
+      "source_platforms": [
+        "windows-x64",
+        "windows-x32"
+      ],
+      "paths": [
+        "lazy-jit-hybrid"
+      ],
+      "engine_tags": [
+        "x86/x64 lazy JIT"
+      ],
       "symptom": "Crashes or wrong behavior after updating the APK or the game version; stale JIT code cache no longer matches the loaded binary.",
       "root_cause": "Persistent on-device JIT code cache not keyed to the source binary hash; a version mismatch reuses invalid translated code.",
       "detection": "Compare JIT cache manifest hash against current game binary SHA-256 on boot; Stub Debt / cache-validation counters.",
@@ -93,9 +149,20 @@
     {
       "id": "dual-screen-aspect-clipping",
       "title": "Dual-Screen / Widescreen HUD Clipping & Lost Re-Anchor",
-      "source_platforms": ["3ds", "nds", "wiiu", "switch"],
-      "paths": ["static-recomp", "embedded-emulator"],
-      "engine_tags": ["dual-screen", "widescreen"],
+      "source_platforms": [
+        "3ds",
+        "nds",
+        "wiiu",
+        "switch"
+      ],
+      "paths": [
+        "static-recomp",
+        "embedded-emulator"
+      ],
+      "engine_tags": [
+        "dual-screen",
+        "widescreen"
+      ],
       "symptom": "HUD elements or the bottom-screen companion widget clip off-screen or fail to re-anchor when collapsing to 16:9/21:9/32:9 or spanning a foldable/AYN Thor.",
       "root_cause": "HUD drawn at fixed original-aspect coordinates; no widescreen re-anchor and no single-screen collapse mapping for the secondary screen.",
       "detection": "VISUAL gate parity fails at HUD-heavy checkpoints; controls.json display_modes has no widescreen_hud_anchor / dual_to_single_collapse.",
@@ -104,9 +171,18 @@
     {
       "id": "zero-copy-obb-fuse-stall",
       "title": "Zero-Copy OBB / ISO Direct Streaming I/O Stall on FUSE Storage",
-      "source_platforms": ["ps3", "ps4", "xbox360"],
-      "paths": ["static-recomp", "embedded-emulator"],
-      "engine_tags": ["large container"],
+      "source_platforms": [
+        "ps3",
+        "ps4",
+        "xbox360"
+      ],
+      "paths": [
+        "static-recomp",
+        "embedded-emulator"
+      ],
+      "engine_tags": [
+        "large container"
+      ],
       "symptom": "Multi-second boot freezes and stutter when streaming a 4 GB+ OBB/ISO container directly from /sdcard or scoped storage.",
       "root_cause": "Reading thousands of small offsets or a huge container through the Android FUSE layer (scoped storage) is far slower than app-internal storage.",
       "detection": "doctor / boot 10s-hang watchdog fires on first container open; FUSE mount path in storage volume.",
@@ -115,9 +191,22 @@
     {
       "id": "cpu-isa-extension-sigill",
       "title": "SIGILL from Missing CPU ISA Extension (SSE4a / AVX2 / BMI1 / ARMv8.x)",
-      "source_platforms": ["ps4", "xbox360", "windows-x64", "switch"],
-      "paths": ["direct-isa-shim", "lazy-jit-hybrid", "static-recomp"],
-      "engine_tags": ["same-ISA", "x86-64", "ARM64"],
+      "source_platforms": [
+        "ps4",
+        "xbox360",
+        "windows-x64",
+        "switch"
+      ],
+      "paths": [
+        "direct-isa-shim",
+        "lazy-jit-hybrid",
+        "static-recomp"
+      ],
+      "engine_tags": [
+        "same-ISA",
+        "x86-64",
+        "ARM64"
+      ],
       "symptom": "Immediate SIGILL / illegal instruction crash when running same-ISA code that uses extensions absent on the host CPU.",
       "root_cause": "Source binary uses ISA extensions (SSE4a/AVX2/BMI1 on x86; ARMv8.x features) the host CPU/driver does not expose.",
       "detection": "Same-ISA shim runs but hits SIGILL on hot paths; host CPUID / HWCAP feature probe vs binary feature usage.",
@@ -126,9 +215,17 @@
     {
       "id": "rpgmv-nwjs-require-storage",
       "title": "NW.js require('fs') Storage Crash in WebView (Autosave)",
-      "source_platforms": ["windows-x64", "linux-x64"],
-      "paths": ["engine-runtime-swap"],
-      "engine_tags": ["RPG Maker MV", "RPG Maker MZ"],
+      "source_platforms": [
+        "windows-x64",
+        "linux-x64"
+      ],
+      "paths": [
+        "engine-runtime-swap"
+      ],
+      "engine_tags": [
+        "RPG Maker MV",
+        "RPG Maker MZ"
+      ],
       "symptom": "Game boots and plays, then crashes/freezes on save, load, or autosave in the Android WebView shell.",
       "root_cause": "Desktop MV/MZ StorageManager and plugins branch to NW.js file storage via require('fs')/require('path'); WebView has no Node require, so the first storage call throws.",
       "detection": "doctor.rpgmv-nwjs-require pattern-scans js/plugins/*.js and rpg_managers.js (comments/strings can false-positive; dynamic require can be missed).",
@@ -137,9 +234,17 @@
     {
       "id": "rpgmv-srd-process-shim",
       "title": "SRD Translation Engine Needs window.process Shim",
-      "source_platforms": ["windows-x64", "linux-x64"],
-      "paths": ["engine-runtime-swap"],
-      "engine_tags": ["RPG Maker MV", "RPG Maker MZ"],
+      "source_platforms": [
+        "windows-x64",
+        "linux-x64"
+      ],
+      "paths": [
+        "engine-runtime-swap"
+      ],
+      "engine_tags": [
+        "RPG Maker MV",
+        "RPG Maker MZ"
+      ],
       "symptom": "Black screen or plugin crash at boot before the title screen in WebView.",
       "root_cause": "SRD_TranslationEngine.js probes process.versions['node-webkit'] at load; process is undefined in WebView.",
       "detection": "doctor.srd-process-shim detects the plugin filename.",
@@ -148,9 +253,17 @@
     {
       "id": "rpgmv-plus-plugin-filenames",
       "title": "'+' in Plugin Filenames Decoded to Spaces",
-      "source_platforms": ["windows-x64", "linux-x64"],
-      "paths": ["engine-runtime-swap"],
-      "engine_tags": ["RPG Maker MV", "RPG Maker MZ"],
+      "source_platforms": [
+        "windows-x64",
+        "linux-x64"
+      ],
+      "paths": [
+        "engine-runtime-swap"
+      ],
+      "engine_tags": [
+        "RPG Maker MV",
+        "RPG Maker MZ"
+      ],
       "symptom": "Plugins with '+' in the filename 404 or load in the wrong order in the shell.",
       "root_cause": "URLDecoder.decode turns '+' into a space (form encoding), breaking RFC 3986 paths served by the local VFS.",
       "detection": "doctor.rfc3986-plus-filenames lists plugins/*.js containing '+'.",
@@ -159,9 +272,17 @@
     {
       "id": "rpgmv-disable-mouse",
       "title": "DisableMouse.js Swallows Canvas Taps",
-      "source_platforms": ["windows-x64", "linux-x64"],
-      "paths": ["engine-runtime-swap"],
-      "engine_tags": ["RPG Maker MV", "RPG Maker MZ"],
+      "source_platforms": [
+        "windows-x64",
+        "linux-x64"
+      ],
+      "paths": [
+        "engine-runtime-swap"
+      ],
+      "engine_tags": [
+        "RPG Maker MV",
+        "RPG Maker MZ"
+      ],
       "symptom": "Touch overlay renders but taps do nothing in menus/dialogue.",
       "root_cause": "DisableMouse.js disables mouse/touch input handling inside the game canvas.",
       "detection": "doctor.disable-mouse-plugin detects the plugin.",
@@ -170,9 +291,17 @@
     {
       "id": "rpgmv-mp4-range-requests",
       "title": "MP4 Cutscenes Need HTTP 206 Range in Local VFS",
-      "source_platforms": ["windows-x64", "linux-x64"],
-      "paths": ["engine-runtime-swap"],
-      "engine_tags": ["RPG Maker MV", "RPG Maker MZ"],
+      "source_platforms": [
+        "windows-x64",
+        "linux-x64"
+      ],
+      "paths": [
+        "engine-runtime-swap"
+      ],
+      "engine_tags": [
+        "RPG Maker MV",
+        "RPG Maker MZ"
+      ],
       "symptom": "Movie cutscenes black-screen, stall, or cannot seek in WebView.",
       "root_cause": "Chromium media stack issues Range requests; a local VFS that answers 200 with the whole file breaks playback/seeking.",
       "detection": "Verify movie playback in the shell; inspect VFS responses for Range handling.",
@@ -181,9 +310,17 @@
     {
       "id": "rpgmv-png-over-2048",
       "title": "PNG Sheets Larger Than 2048px on Mobile GPUs",
-      "source_platforms": ["windows-x64", "linux-x64"],
-      "paths": ["engine-runtime-swap"],
-      "engine_tags": ["RPG Maker MV", "RPG Maker MZ"],
+      "source_platforms": [
+        "windows-x64",
+        "linux-x64"
+      ],
+      "paths": [
+        "engine-runtime-swap"
+      ],
+      "engine_tags": [
+        "RPG Maker MV",
+        "RPG Maker MZ"
+      ],
       "symptom": "Tilesets/characters render black, clipped, or crash texture upload on low-end Mali/Adreno.",
       "root_cause": "Desktop exports ship >2048px sheets; some mobile GPUs cap texture size at 2048.",
       "detection": "Scan img/**/*.png dimensions during doctor/cook; test on the lowest target tier.",
@@ -192,13 +329,77 @@
     {
       "id": "rpgmv-steamworks-inactive",
       "title": "Inactive Steamworks Hooks in Desktop Export",
-      "source_platforms": ["windows-x64"],
-      "paths": ["engine-runtime-swap"],
-      "engine_tags": ["RPG Maker MV", "RPG Maker MZ"],
+      "source_platforms": [
+        "windows-x64"
+      ],
+      "paths": [
+        "engine-runtime-swap"
+      ],
+      "engine_tags": [
+        "RPG Maker MV",
+        "RPG Maker MZ"
+      ],
       "symptom": "Boot hang or crash when Steamworks plugin initializes without Steam.",
       "root_cause": "Desktop export includes Steamworks integration that expects the Steam client/NW.js native module.",
       "detection": "doctor.steamworks-detected flags steam_api artifacts.",
       "fix_guidance": "Honest offline stub only (init reports unavailable; never spoof ownership or bundle Steam emulators); prefer DRM-free SKU when available."
+    },
+    {
+      "id": "renpy-rpa-inside-apk-not-indexed",
+      "title": "Ren'Py .rpa Inside APK Is Not Indexed on Android",
+      "source_platforms": [
+        "windows-x64",
+        "linux-x64"
+      ],
+      "paths": [
+        "engine-runtime-swap"
+      ],
+      "engine_tags": [
+        "Ren'Py"
+      ],
+      "symptom": "Bundled APK passes headless checks then force-closes or reports missing labels/scripts on device.",
+      "root_cause": "Ren'Py Android does not index .rpa archives inside the APK (field report, SunsetRose port); the runtime cannot find archived game files.",
+      "detection": "verify --lane headless --apk fails verify.container-index naming the .rpa entry.",
+      "fix_guidance": "Ship game files loose (noarchive) in the APK assets, or declare packaging.container_index.renpy_rpa_reason with evidence the runtime indexes them."
+    },
+    {
+      "id": "godot-sparsepck-stale-index",
+      "title": "Godot assets.sparsepck Index Stale After Script Patch",
+      "source_platforms": [
+        "windows-x64",
+        "linux-x64"
+      ],
+      "paths": [
+        "engine-runtime-swap"
+      ],
+      "engine_tags": [
+        "Godot 4",
+        "Godot 3"
+      ],
+      "symptom": "Bundled APK passes headless checks then force-closes on device after a script patch.",
+      "root_cause": "assets.sparsepck still records the pre-patch size of a patched script (field report, Yosuga port); the runtime reads the wrong byte range.",
+      "detection": "verify --lane headless --apk fails verify.container-index naming the file and both sizes.",
+      "fix_guidance": "Regenerate the sparsepck after any script/asset patch, then re-run container-index verification on the final APK."
+    },
+    {
+      "id": "zip-central-local-mismatch",
+      "title": "ZIP Central Directory Disagrees With Local Headers",
+      "source_platforms": [
+        "windows-x64",
+        "linux-x64"
+      ],
+      "paths": [
+        "engine-runtime-swap",
+        "engine-rebuild"
+      ],
+      "engine_tags": [
+        "ZIP",
+        "APK"
+      ],
+      "symptom": "APK installs or opens on desktop tools but entries are missing/corrupt on device.",
+      "root_cause": "Hand-rolled APK patching updated one index but not the other (name/method/CRC/size), or duplicated an entry.",
+      "detection": "verify.container-index compares local vs central records, CRCs stored+critical entries, and names duplicates/truncation.",
+      "fix_guidance": "Rebuild or patch the APK with a tool that rewrites both indexes, zipalign, resign, and re-verify."
     }
   ]
 }

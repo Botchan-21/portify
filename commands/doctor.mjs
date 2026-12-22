@@ -11,6 +11,7 @@ import { blockersFromChecks, validateBlockers, deriveFeasibility, rankPaths } fr
 import { loadBifrostReport, describeBifrostSummary } from "../lib/bifrost-report.mjs";
 import { evidenceChecks, parseRequiredEvidence, attachEvidenceRefs } from "../lib/evidence-integration.mjs";
 import { inspectClassProfilesForSource } from "../lib/class-profiles.mjs";
+import { analyzeAssetRisk } from "../lib/asset-risk.mjs";
 
 export function cmdDoctor(args) {
   const projectDir = path.resolve(args.project || ".");
@@ -234,6 +235,25 @@ export function cmdDoctor(args) {
   }
 
   const files = walkFiles(projectDir, 4);
+  // v3.10.1: never read a giant file whole during the project scan, and
+  // one unreadable file must not take the whole doctor down.
+  const SCAN_READ_CAP = 2 * 1024 * 1024;
+  const scanUnreadable = [];
+  const readScanText = (f) => {
+    try {
+      const st = fs.statSync(f);
+      if (st.size <= SCAN_READ_CAP) return fs.readFileSync(f, "utf8");
+      const fd = fs.openSync(f, "r");
+      try {
+        const buf = Buffer.alloc(SCAN_READ_CAP);
+        const n = fs.readSync(fd, buf, 0, SCAN_READ_CAP, 0);
+        return buf.subarray(0, n).toString("utf8");
+      } finally { fs.closeSync(fd); }
+    } catch (e) {
+      scanUnreadable.push(`${path.relative(projectDir, f).replace(/\\/g, "/")} (${e.code || e.message})`);
+      return "";
+    }
+  };
   const lowerMap = new Map();
   const collisions = [];
   const hardcoded4096 = [];
@@ -253,21 +273,20 @@ export function cmdDoctor(args) {
       lowerMap.set(low, rel);
     }
     if (/\.(c|cc|cpp|h|hpp|rs|kt|java)$/i.test(f)) {
-      const txt = fs.readFileSync(f, "utf8");
+      const txt = readScanText(f);
       if (/\b4096\b/.test(txt) && /(page|mmap|align|alloc)/i.test(txt)) hardcoded4096.push(rel);
       if (/DXBC/i.test(txt) && /shader/i.test(txt)) dxbcHits.push(rel);
       if (/\bstatx\s*\(/.test(txt)) statxHits.push(rel);
     } else if (/\.(tsv|csv|ini)$/i.test(f)) {
-      const raw = fs.readFileSync(f);
-      if (raw.includes(Buffer.from("\r\n"))) crlfTables.push(rel);
+      if (readScanText(f).includes("\r\n")) crlfTables.push(rel);
     } else if (/AndroidManifest\.xml$/i.test(f)) {
-      const txt = fs.readFileSync(f, "utf8");
+      const txt = readScanText(f);
       if (/android:largeHeap\s*=\s*["']true["']/i.test(txt)) largeHeapHits.push(rel);
       // Detect Android kernel AF_INET network paradox: stripping INTERNET while enabling cleartext loopback server without VirtualHttpsVfsIntercept
       const stripsInternet = /android\.permission\.INTERNET[^>]*tools:node\s*=\s*["']remove["']/i.test(txt);
       const siblingFiles = walkFiles(path.dirname(f), 3);
       const usesServerSocket = siblingFiles.some(
-        (sf) => /\.(kt|java)$/i.test(sf) && /ServerSocket\s*\(/.test(fs.readFileSync(sf, "utf8"))
+        (sf) => /\.(kt|java)$/i.test(sf) && /ServerSocket\s*\(/.test(readScanText(sf))
       );
       const hasVirtualHttps = siblingFiles.some((sf) => /VirtualHttpsVfsIntercept/i.test(path.basename(sf)));
       if (stripsInternet && usesServerSocket && !hasVirtualHttps) {
@@ -278,6 +297,14 @@ export function cmdDoctor(args) {
     }
   }
 
+  if (scanUnreadable.length) {
+    checks.push({
+      id: "doctor.scan-unreadable",
+      status: "warn",
+      message: `Doctor could not read ${scanUnreadable.length} project file(s) during scan: ${scanUnreadable.slice(0, 5).join(", ")}`,
+      repair_hint: "Check file permissions; the rest of the doctor scan completed without them.",
+    });
+  }
   checks.push({
     id: "doctor.vfs-case-collisions",
     status: collisions.length ? "fail" : "pass",
@@ -364,6 +391,7 @@ export function cmdDoctor(args) {
   // v2.0.0 Runtime Registry match, SoC Memory-Tier evaluation & Quantitative Feasibility Scorer
   let runtimeMatches = [];
   let socTierReport = [];
+  let assetRiskChecklist = [];
   if (scanMeta) {
     runtimeMatches = matchRuntimeForDetection(PORTIFY_ROOT, {
       engines: scanMeta.engines,
@@ -378,6 +406,21 @@ export function cmdDoctor(args) {
         message: `Matched runtime(s): ${runtimeMatches.map((r) => `${r.runtime_id} -> shell=${r.shell_template} (${r.runtime_name})`).join("; ")}`,
       });
     }
+    // v3.10.1: asset risk -> named VIDEO/PERF gate checklist.
+    try {
+      const tiers = JSON.parse(fs.readFileSync(path.join(PORTIFY_ROOT, "patterns", "soc-tiers.json"), "utf8")).tiers;
+      const tier = tiers.find((t) => t.id === (args.tier || "tier-4gb-mid")) || tiers[2];
+      const risk = analyzeAssetRisk(path.resolve(String(args.source)), tier);
+      if (risk.checklist.length) {
+        checks.push({
+          id: "doctor.asset-risk-checklist",
+          status: "warn",
+          message: `Asset risk for ${tier.id} (${tier.label}): ${risk.checklist.map((c) => `[${c.gate}] ${c.item}`).join("; ")}`,
+          repair_hint: "Work the checklist into the VIDEO/PERF matrix gates; a generic CONDITIONAL is not a device test.",
+        });
+        assetRiskChecklist = risk.checklist;
+      }
+    } catch {}
     if (scanMeta.footprint && (scanMeta.footprint.textureCount > 0 || scanMeta.footprint.uncompressedAudioMb > 0)) {
       const tierEval = evaluateFootprintAgainstTiers(PORTIFY_ROOT, scanMeta.footprint, args.tier || null);
       checks.push(...tierEval.checks);
@@ -500,6 +543,7 @@ export function cmdDoctor(args) {
     ...(classProfiles.length ? { class_profiles: classProfiles } : {}),
     ...(runtimeMatches.length > 0 ? { runtime_matches: runtimeMatches } : {}),
     ...(socTierReport.length > 0 ? { soc_tier_report: socTierReport } : {}),
+    ...(assetRiskChecklist.length ? { asset_risk_checklist: assetRiskChecklist } : {}),
     matched_patterns: matchedPatterns.map((p) => ({
       id: p.id,
       title: p.title,

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * portify CLI (v3.10.0)
+ * portify CLI (v3.10.1)
  * Deterministic, schema-validated gated game porting pipeline:
  *   init | doctor | runtime | validate | verify | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | re | report | paths | frontier | oracle | sandbox | verifier
  *
@@ -26,6 +26,7 @@ import { cmdReport } from "../commands/report.mjs";
 import { cmdVisual } from "../commands/visual.mjs";
 import { cmdDiverge } from "../commands/diverge.mjs";
 import { cmdPatchCheck } from "../commands/patch-check.mjs";
+import { cmdPatch } from "../commands/patch.mjs";
 import { cmdLoc } from "../commands/loc.mjs";
 import { cmdPublishCheck } from "../commands/publish-check.mjs";
 import { cmdMatrix } from "../commands/matrix.mjs";
@@ -65,6 +66,7 @@ Usage:
   portify matrix          --project <dir> [--set <GATE=pass|fail|not_run|not_applicable>] [--reason "..."] [--signoff --reviewer "Name"]
   portify loc             <init|extract|verify> --project <dir> [--from ja] [--to en|id] [--engine rpgmv --source <game-dir>]
   portify patch-check     --project <dir> [--patches-dir patches]
+  portify patch           create --apk <final.apk> --entries <dir> --out <bundle-dir> | apply --bundle <dir> --apk <final.apk> --out <patched.apk>
   portify selftest
   portify trace           --project <dir> [--serial <device-id> | --log <trace.log>] [--apk <file.apk>] [--approve]
   portify pivot           --project <dir> --to <target> [--record]
@@ -188,6 +190,9 @@ if (isMain) {
       break;
     case "patch-check":
       cmdPatchCheck(args);
+      break;
+    case "patch":
+      cmdPatch(args);
       break;
     case "selftest":
       cmdSelftest();

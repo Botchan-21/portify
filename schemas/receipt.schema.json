@@ -46,7 +46,8 @@
         "sandbox",
         "evidence",
         "tools",
-        "publish-check"
+        "publish-check",
+        "patch"
       ]
     },
     "lane": {
