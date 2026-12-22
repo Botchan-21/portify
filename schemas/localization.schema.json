@@ -4,16 +4,49 @@
   "title": "Portify 3-Pass Localization Contract",
   "description": "Per-string localization data with token protection, pixel font metrics, byte budgets, glossary, source/target SHA-256 staleness binding, and mandatory human_signoff.",
   "type": "object",
-  "required": ["schema_version", "game_id", "source_lang", "target_lang", "entries", "human_signoff"],
+  "required": [
+    "schema_version",
+    "game_id",
+    "source_lang",
+    "target_lang",
+    "entries",
+    "human_signoff"
+  ],
   "properties": {
-    "schema_version": { "type": "string", "enum": ["1.0", "1.1"], "description": "1.1 adds per-pass context evidence (pass_evidence), entry context/scene, extraction provenance, and font metrics_source. 1.0 files stay readable; missing evidence is INCOMPLETE for translated projects." },
-    "game_id": { "type": "string", "minLength": 1 },
-    "source_lang": { "type": "string", "minLength": 2 },
-    "target_lang": { "type": "string", "minLength": 2 },
-    "target_encoding": { "type": "string", "default": "utf-8" },
-    "longest_player_name": { "type": "string", "default": "Alexandros" },
+    "schema_version": {
+      "type": "string",
+      "enum": [
+        "1.0",
+        "1.1",
+        "1.2"
+      ],
+      "description": "1.2 adds dialogue-scale chunks[] with per-chunk pass evidence, text_images[] audit, and coverage declaration. Older files stay readable; missing coverage is INCOMPLETE for translated projects."
+    },
+    "game_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source_lang": {
+      "type": "string",
+      "minLength": 2
+    },
+    "target_lang": {
+      "type": "string",
+      "minLength": 2
+    },
+    "target_encoding": {
+      "type": "string",
+      "default": "utf-8"
+    },
+    "longest_player_name": {
+      "type": "string",
+      "default": "Alexandros"
+    },
     "pass3_mode": {
-      "enum": ["pass3_layout_lqa", "in_game_playtest"],
+      "enum": [
+        "pass3_layout_lqa",
+        "in_game_playtest"
+      ],
       "description": "Use 'in_game_playtest' ONLY when Pass 3 reviewed real screenshots from the running game."
     },
     "fonts": {
@@ -21,13 +54,34 @@
       "additionalProperties": {
         "type": "object",
         "properties": {
-          "default_glyph_px": { "type": "number", "minimum": 1 },
-          "cjk_glyph_px": { "type": "number", "minimum": 1 },
-          "glyph_widths": { "type": "object" },
-          "allowed_charset_regex": { "type": "string" },
-          "metrics_source": { "type": "string", "enum": ["font-file", "estimated"], "description": "font-file only when glyph widths were read from the actual game font; otherwise estimated and receipts must say so." },
-          "font_file": { "type": "string" },
-          "units_per_em": { "type": "number" }
+          "default_glyph_px": {
+            "type": "number",
+            "minimum": 1
+          },
+          "cjk_glyph_px": {
+            "type": "number",
+            "minimum": 1
+          },
+          "glyph_widths": {
+            "type": "object"
+          },
+          "allowed_charset_regex": {
+            "type": "string"
+          },
+          "metrics_source": {
+            "type": "string",
+            "enum": [
+              "font-file",
+              "estimated"
+            ],
+            "description": "font-file only when glyph widths were read from the actual game font; otherwise estimated and receipts must say so."
+          },
+          "font_file": {
+            "type": "string"
+          },
+          "units_per_em": {
+            "type": "number"
+          }
         }
       }
     },
@@ -35,11 +89,23 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["source", "target"],
+        "required": [
+          "source",
+          "target"
+        ],
         "properties": {
-          "source": { "type": "string" },
-          "target": { "type": ["string", "array"] },
-          "notes": { "type": "string" }
+          "source": {
+            "type": "string"
+          },
+          "target": {
+            "type": [
+              "string",
+              "array"
+            ]
+          },
+          "notes": {
+            "type": "string"
+          }
         }
       }
     },
@@ -47,82 +113,341 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["speaker"],
+        "required": [
+          "speaker"
+        ],
         "properties": {
-          "speaker": { "type": "string" },
-          "context": { "type": "string" },
-          "scene": { "type": "string" },
-          "register": { "type": "string" },
-          "notes": { "type": "string" }
+          "speaker": {
+            "type": "string"
+          },
+          "context": {
+            "type": "string"
+          },
+          "scene": {
+            "type": "string"
+          },
+          "register": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
         }
       }
     },
     "human_signoff": {
       "type": "object",
-      "required": ["approved"],
+      "required": [
+        "approved"
+      ],
       "properties": {
-        "approved": { "type": "boolean" },
-        "reviewer": { "type": "string" },
-        "date": { "type": "string" },
-        "notes": { "type": "string" }
+        "approved": {
+          "type": "boolean"
+        },
+        "reviewer": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "string"
+        }
       }
     },
     "entries": {
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "source", "target", "source_sha256", "target_sha256", "status"],
+        "required": [
+          "id",
+          "source",
+          "target",
+          "source_sha256",
+          "target_sha256",
+          "status"
+        ],
         "properties": {
-          "id": { "type": "string" },
-          "speaker": { "type": "string" },
-          "context": { "type": "string" },
-          "scene": { "type": "string" },
-          "source": { "type": "string" },
-          "target": { "type": "string" },
-          "tokens": { "type": "array", "items": { "type": "string" } },
+          "id": {
+            "type": "string"
+          },
+          "speaker": {
+            "type": "string"
+          },
+          "context": {
+            "type": "string"
+          },
+          "scene": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "tokens": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "box": {
             "type": "object",
             "properties": {
-              "width_px": { "type": "integer", "minimum": 1 },
-              "max_lines": { "type": "integer", "minimum": 1 },
-              "font": { "type": "string" }
+              "width_px": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "max_lines": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "font": {
+                "type": "string"
+              }
             }
           },
-          "max_bytes": { "type": ["integer", "null"] },
-          "source_sha256": { "type": "string" },
-          "target_sha256": { "type": "string" },
+          "max_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "source_sha256": {
+            "type": "string"
+          },
+          "target_sha256": {
+            "type": "string"
+          },
           "status": {
             "type": "object",
-            "required": ["pass1", "pass2", "pass3"],
+            "required": [
+              "pass1",
+              "pass2",
+              "pass3"
+            ],
             "properties": {
-              "pass1": { "enum": ["pending", "done", "review", "stale"] },
-              "pass2": { "enum": ["pending", "done", "review", "stale"] },
-              "pass3": { "enum": ["pending", "done", "review", "stale"] }
+              "pass1": {
+                "enum": [
+                  "pending",
+                  "done",
+                  "review",
+                  "stale"
+                ]
+              },
+              "pass2": {
+                "enum": [
+                  "pending",
+                  "done",
+                  "review",
+                  "stale"
+                ]
+              },
+              "pass3": {
+                "enum": [
+                  "pending",
+                  "done",
+                  "review",
+                  "stale"
+                ]
+              }
             }
           },
           "pass_evidence": {
             "type": "object",
             "description": "Per-pass context evidence (schema 1.1). context_id is self-declared: auditable, not cryptographic proof. Pass 2 context must differ from pass 1; pass 3 from both; timestamps ordered; pass3 hash bound to final target.",
             "properties": {
-              "pass1": { "$ref": "#/$defs/passEvidence" },
-              "pass2": { "$ref": "#/$defs/passEvidence" },
-              "pass3": { "$ref": "#/$defs/passEvidence" }
+              "pass1": {
+                "$ref": "#/$defs/passEvidence"
+              },
+              "pass2": {
+                "$ref": "#/$defs/passEvidence"
+              },
+              "pass3": {
+                "$ref": "#/$defs/passEvidence"
+              }
             }
           }
         }
       }
     },
-    "extraction": { "type": "object", "description": "Extractor provenance: engine, source files, entry counts, font metrics honesty." }
+    "extraction": {
+      "type": "object",
+      "description": "Extractor provenance: engine, source files, entry counts, font metrics honesty."
+    },
+    "chunks": {
+      "type": "array",
+      "description": "Dialogue-scale chunk entries (schema 1.2): one chunk represents string_count dialogue strings from one source, with combined hashes and per-chunk pass evidence.",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "source_ref",
+          "string_count",
+          "source_sha256",
+          "target_sha256",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "source_ref": {
+            "type": "string"
+          },
+          "string_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "source_sha256": {
+            "type": "string"
+          },
+          "target_sha256": {
+            "type": "string"
+          },
+          "status": {
+            "type": "object",
+            "required": [
+              "pass1",
+              "pass2",
+              "pass3"
+            ],
+            "properties": {
+              "pass1": {
+                "enum": [
+                  "pending",
+                  "done",
+                  "review",
+                  "stale"
+                ]
+              },
+              "pass2": {
+                "enum": [
+                  "pending",
+                  "done",
+                  "review",
+                  "stale"
+                ]
+              },
+              "pass3": {
+                "enum": [
+                  "pending",
+                  "done",
+                  "review",
+                  "stale"
+                ]
+              }
+            }
+          },
+          "pass_evidence": {
+            "type": "object",
+            "properties": {
+              "pass1": {
+                "$ref": "#/$defs/passEvidence"
+              },
+              "pass2": {
+                "$ref": "#/$defs/passEvidence"
+              },
+              "pass3": {
+                "$ref": "#/$defs/passEvidence"
+              }
+            }
+          }
+        }
+      }
+    },
+    "text_images": {
+      "type": "array",
+      "description": "Text-bearing image audit (schema 1.2). OCR is an optional external tool, never bundled.",
+      "items": {
+        "type": "object",
+        "required": [
+          "path",
+          "status"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "edited",
+              "verified",
+              "not_applicable"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "description": "Declared coverage vs detected strings (schema 1.2).",
+      "properties": {
+        "detected_total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "not_applicable": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "group",
+              "count",
+              "reason"
+            ],
+            "properties": {
+              "group": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    }
   },
   "$defs": {
     "passEvidence": {
       "type": "object",
-      "required": ["context_id", "actor", "at", "target_sha256"],
+      "required": [
+        "context_id",
+        "actor",
+        "at",
+        "target_sha256"
+      ],
       "properties": {
-        "context_id": { "type": "string", "minLength": 1 },
-        "actor": { "type": "string", "minLength": 1 },
-        "at": { "type": "string", "minLength": 1 },
-        "target_sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" }
+        "context_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "actor": {
+          "type": "string",
+          "minLength": 1
+        },
+        "at": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{64}$"
+        }
       }
     }
   }

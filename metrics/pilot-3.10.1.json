@@ -1,0 +1,26 @@
+{
+  "baseline": {
+    "base_version": "3.10.0",
+    "npm_test": { "passed": 98, "total": 98 },
+    "replay": { "passed": 25, "total": 25 },
+    "selftest": { "passed": 52, "total": 52 }
+  },
+  "limits": [
+    "Container-index parsers read indexes, they do not run the engine runtime; encrypted PCK stays BLOCKED_PROVEN and unknown RPA/PCK formats are INCOMPLETE by name, never guessed",
+    "Ren'Py loose-files rule and engine crash patterns come from field reports; real game/device pilots are UNMEASURED until an explicit device test",
+    "Smoke-boot proven with mock adb only; that proves the harness, not boot on a real phone",
+    "Localization coverage is only as good as the extractor; runtime-built dynamic strings are not detected and must be declared, not assumed zero",
+    "Patch-bundle does not solve resign trust: a patched APK must still pass full verify plus smoke-boot before any claim",
+    "No new matrix gate; no BETA/STABLE claim without a real pilot"
+  ],
+  "pilot_outcome_metrics": {
+    "container_index_real_apk": "UNMEASURED",
+    "renpy_loose_files_real_device": "UNMEASURED",
+    "godot_sparsepck_real_device": "UNMEASURED",
+    "smoke_boot_real_device": "UNMEASURED",
+    "dialogue_scale_coverage_real_game": "UNMEASURED",
+    "patch_bundle_real_transfer": "UNMEASURED"
+  },
+  "release": "3.10.1",
+  "schema_version": "1.0"
+}

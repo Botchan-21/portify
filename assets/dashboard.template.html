@@ -867,7 +867,10 @@ function renderMatrixAndPatterns() {
     document.getElementById("loc-details").innerHTML = loc
       ? `<div><strong>Route:</strong> <code>${esc(loc.source_lang)} -&gt; ${esc(loc.target_lang)}</code> (${esc(loc.total_entries)} entries)</div>
          <div><strong>Pass 3 Mode:</strong> <code>${esc(loc.pass3_mode)}</code></div>
-         <div><strong>Human Signoff:</strong> ${loc.human_signoff?.approved ? '<span class="badge ok">APPROVED</span>' : '<span class="badge warn">PENDING</span>'}</div>`
+         <div><strong>Human Signoff:</strong> ${loc.human_signoff?.approved ? '<span class="badge ok">APPROVED</span>' : '<span class="badge warn">PENDING</span>'}</div>
+         <div><strong>Passes:</strong> ${esc(loc.passes ? `pass1 ${loc.passes.pass1}/${loc.passes.total_units}, pass2 ${loc.passes.pass2}/${loc.passes.total_units}, pass3 ${loc.passes.pass3}/${loc.passes.total_units}` : "unknown")}</div>
+         <div><strong>Coverage:</strong> ${esc(loc.coverage ? loc.coverage.status : "unknown: no coverage data")}</div>
+         <div><strong>Unmeasured gates:</strong> ${esc((state.data.unmeasured_gates || []).join(", ") || "none")}</div>`
       : `No <code>localization.json</code> configured (run <code>portify loc init</code>).`;
   }
 }

@@ -47,14 +47,31 @@ export function cmdReport(args) {
   const matchedPatterns = doctorReceipt?.matched_patterns || [];
   const locRes = readJsonSafe(path.join(projectDir, "localization.json"));
   const localization = locRes.ok
-    ? {
-        source_lang: locRes.data.source_lang,
-        target_lang: locRes.data.target_lang,
-        pass3_mode: locRes.data.pass3_mode || "pass3_layout_lqa",
-        total_entries: (locRes.data.entries || []).length,
-        human_signoff: locRes.data.human_signoff || { approved: false },
-      }
+    ? (() => {
+        const entries = locRes.data.entries || [];
+        const chunks = locRes.data.chunks || [];
+        const units = [...entries, ...chunks];
+        const passDone = (p) => units.filter((u) => u.status?.[p] === "done").length;
+        const represented = entries.length + chunks.reduce((n, c) => n + (Number(c.string_count) || 0), 0);
+        const detected = locRes.data.extraction?.detected_strings ?? locRes.data.coverage?.detected_total ?? null;
+        return {
+          source_lang: locRes.data.source_lang,
+          target_lang: locRes.data.target_lang,
+          pass3_mode: locRes.data.pass3_mode || "pass3_layout_lqa",
+          total_entries: entries.length,
+          total_chunks: chunks.length,
+          passes: { pass1: passDone("pass1"), pass2: passDone("pass2"), pass3: passDone("pass3"), total_units: units.length },
+          coverage: detected === null
+            ? { detected: null, represented, status: "unknown: no detected-string total declared" }
+            : { detected, represented, status: represented >= detected ? "complete" : `incomplete: ${detected - represented} detected strings uncovered` },
+          text_images: (locRes.data.text_images || []).length,
+          human_signoff: locRes.data.human_signoff || { approved: false },
+        };
+      })()
     : null;
+  const unmeasuredGates = Object.entries(matrix.gates || {})
+    .filter(([, g]) => g.status === "not_run")
+    .map(([name]) => name);
 
   const payload = {
     generated_at: new Date().toISOString(),
@@ -64,6 +81,7 @@ export function cmdReport(args) {
     controls,
     matrix,
     localization,
+    unmeasured_gates: unmeasuredGates,
     matched_patterns: matchedPatterns,
     evidence_summary: summarizeEvidenceStore(projectDir),
     receipts,

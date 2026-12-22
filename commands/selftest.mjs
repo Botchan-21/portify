@@ -28,6 +28,8 @@ import { validateBifrostDeviceReport, summarizeBifrostReport } from "../lib/bifr
 import { assessEvidenceBundle, hashArtifact } from "../lib/evidence.mjs";
 import { loadToolRegistry, validateToolRegistry, resolveToolCapability } from "../lib/tool-registry.mjs";
 import { loadClassProfiles, validateClassProfiles, inspectN64Target } from "../lib/class-profiles.mjs";
+import { inspectZipIndex } from "../lib/container-index.mjs";
+import { classifyCrashLog } from "../lib/crash-classify.mjs";
 
 /**
  * Sabotage Selftest Suite (`portify selftest`, v1.0.0 — 16 deterministic sabotage gates):
@@ -1016,6 +1018,49 @@ export function cmdSelftest() {
     });
   } finally {
     fs.rmSync(pubTmp, { recursive: true, force: true });
+  }
+
+  // 53. Sabotage: duplicate ZIP entry must fail container-index, and
+  // engine crash patterns must classify (v3.10.1)
+  const ciTmp = fs.mkdtempSync(path.join(os.tmpdir(), "portify-selftest-ci-"));
+  try {
+    const zipPath = path.join(ciTmp, "dup.apk");
+    const mkEntry = (name, data) => {
+      const n = Buffer.from(name, "utf8");
+      const lh = Buffer.alloc(30);
+      lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4);
+      lh.writeUInt32LE(data.length, 18); lh.writeUInt32LE(data.length, 22);
+      lh.writeUInt16LE(n.length, 26);
+      return { local: Buffer.concat([lh, n, data]), name: n, size: data.length };
+    };
+    const e1 = mkEntry("assets/a.txt", Buffer.from("one"));
+    const e2 = mkEntry("assets/a.txt", Buffer.from("two"));
+    const central = [];
+    let off = 0;
+    for (const e of [e1, e2]) {
+      const ch = Buffer.alloc(46);
+      ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6);
+      ch.writeUInt32LE(e.size, 20); ch.writeUInt32LE(e.size, 24);
+      ch.writeUInt16LE(e.name.length, 28); ch.writeUInt32LE(off, 42);
+      central.push(ch, e.name);
+      off += e.local.length;
+    }
+    const cd = Buffer.concat(central);
+    const eo = Buffer.alloc(22);
+    eo.writeUInt32LE(0x06054b50, 0); eo.writeUInt16LE(2, 8); eo.writeUInt16LE(2, 10);
+    eo.writeUInt32LE(cd.length, 12); eo.writeUInt32LE(off, 16);
+    fs.writeFileSync(zipPath, Buffer.concat([e1.local, e2.local, cd, eo]));
+    const zipRes = inspectZipIndex(zipPath);
+    results.push({
+      id: "sabotage.container-index-and-crash-classify",
+      pass:
+        zipRes.errors.some((e) => e.includes("duplicate")) &&
+        classifyCrashLog("LabelNotFound: start").length === 1 &&
+        classifyCrashLog("all quiet").length === 0,
+      detail: "duplicate ZIP entry named, LabelNotFound classified, quiet log clean",
+    });
+  } finally {
+    fs.rmSync(ciTmp, { recursive: true, force: true });
   }
 
   const allPassed = results.every((r) => r.pass);

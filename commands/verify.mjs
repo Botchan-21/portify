@@ -13,6 +13,8 @@ import { updateMatrix, parseHealthLog, evaluateHealthSamples, parseStubDebt } fr
 import { resolvePerfBudget } from "../lib/perf.mjs";
 import { loadBifrostReport, describeBifrostSummary } from "../lib/bifrost-report.mjs";
 import { walkFiles, detectCommercialBinaryMagic } from "../lib/probes.mjs";
+import { inspectContainerIndex } from "../lib/container-index.mjs";
+import { classifyCrashLog } from "../lib/crash-classify.mjs";
 import { evidenceChecks, parseRequiredEvidence } from "../lib/evidence-integration.mjs";
 import { auditLinuxArm64PortMasterShell, detectSteamEmulatorArtifacts } from "../lib/tooling.mjs";
 import {
@@ -114,11 +116,14 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
     })
       .toString()
       .trim();
-    if (!pmOut.includes("package:")) {
+    const installApk = args.install === true ? args.apk : args.install;
+    if (!pmOut.includes("package:") && !installApk) {
       checks.push({ id: "verify.adb-package", status: "fail", message: `Package '${pkg}' is not installed on ${deviceSerial}` });
       return { deviceSerial, tortureResults };
     }
-    checks.push({ id: "verify.adb-package", status: "pass", message: `Package '${pkg}' installed (${pmOut.split(/\r?\n/)[0]})` });
+    if (pmOut.includes("package:")) {
+      checks.push({ id: "verify.adb-package", status: "pass", message: `Package '${pkg}' installed (${pmOut.split(/\r?\n/)[0]})` });
+    }
 
     const waitSec = args.wait !== undefined ? Number(args.wait) : 3;
     let launchTimestampMs = 0;
@@ -128,7 +133,7 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
     // daily-use device while another app is in front. Read-only lane
     // never clears logcat. --force-device bypasses explicitly for
     // dedicated devices/CI and is recorded in the receipt.
-    const intrusive = Boolean(args.launch || args.torture || args.capture);
+    const intrusive = Boolean(args.launch || args.torture || args.capture || args.install || args.smoke || args.tap);
     if (!isAvd && intrusive) {
       required.push("verify.adb-foreground");
       let foreground = null;
@@ -143,7 +148,7 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
         } catch {}
       }
       const forceDevice = Boolean(args["force-device"]);
-      deviceGuard = { foreground_package: foreground, force_device: forceDevice, intrusive_actions: ["launch", "torture", "capture"].filter((a) => args[a]) };
+      deviceGuard = { foreground_package: foreground, force_device: forceDevice, intrusive_actions: ["launch", "torture", "capture", "install", "smoke", "tap"].filter((a) => args[a]) };
       const blocked = !forceDevice && foreground !== pkg && !isLauncherPackage(foreground);
       if (blocked) {
         checks.push({
@@ -165,7 +170,30 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
       });
     }
 
-    if (args.launch) {
+    if (installApk) {
+      required.push("verify.adb-install");
+      const installPath = path.resolve(String(installApk));
+      if (!fs.existsSync(installPath)) {
+        checks.push({ id: "verify.adb-install", status: "fail", message: `--install APK not found: ${installPath}` });
+        return { deviceSerial, tortureResults, deviceGuard };
+      }
+      try {
+        const out = execAdbSync(adbBin, ["-s", deviceSerial, "install", "-r", installPath], {
+          stdio: ["ignore", "pipe", "pipe"], maxBuffer: EXEC_MAX_BUFFER,
+        }).toString();
+        const ok = /Success/i.test(out);
+        checks.push({ id: "verify.adb-install", status: ok ? "pass" : "fail", message: ok ? `Installed ${path.basename(installPath)} on ${deviceSerial}` : `adb install did not report Success: ${out.trim().slice(0, 200)}` });
+        if (!ok) return { deviceSerial, tortureResults, deviceGuard };
+        if (!checks.some((c) => c.id === "verify.adb-package")) {
+          checks.push({ id: "verify.adb-package", status: "pass", message: `Package '${pkg}' installed by smoke-boot install step` });
+        }
+      } catch (e) {
+        checks.push({ id: "verify.adb-install", status: "fail", message: `adb install failed: ${e.message}` });
+        return { deviceSerial, tortureResults, deviceGuard };
+      }
+    }
+
+    if (args.launch || args.smoke) {
       try {
         execAdbSync(adbBin, ["-s", deviceSerial, "logcat", "-c"], { stdio: "ignore" });
       } catch {}
@@ -227,6 +255,59 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
       });
     } catch {
       checks.push({ id: "verify.adb-crash-buffer", status: "skip", message: "Could not read logcat -b crash buffer" });
+    }
+
+    // v3.10.1: classify known engine crash patterns from logcat.
+    let crashClasses = [];
+    try {
+      const logOut = execAdbSync(adbBin, ["-s", deviceSerial, "logcat", "-d"], {
+        stdio: ["ignore", "pipe", "ignore"], maxBuffer: EXEC_MAX_BUFFER,
+      }).toString();
+      crashClasses = classifyCrashLog(logOut);
+    } catch {}
+    if (args.smoke) {
+      required.push("verify.smoke-boot", "verify.crash-classification");
+      const alive = checks.some((c) => c.id === "verify.adb-alive" && c.status === "pass");
+      checks.push({
+        id: "verify.crash-classification",
+        status: crashClasses.length ? "fail" : "pass",
+        message: crashClasses.length
+          ? crashClasses.map((c) => `${c.id}: ${c.diagnosis}`).join("; ")
+          : "No known engine crash pattern in logcat after smoke launch",
+        ...(crashClasses.length ? { repair_hint: crashClasses[0].repair_hint } : {}),
+      });
+      checks.push({
+        id: "verify.smoke-boot",
+        status: alive && !crashClasses.length ? "pass" : "fail",
+        message: alive && !crashClasses.length
+          ? `Smoke-boot: '${pkg}' alive after ${waitSec}s, no classified crash (screenshot/logcat captured in receipt checks)`
+          : `Smoke-boot failed for '${pkg}': ${crashClasses.length ? crashClasses.map((c) => c.id).join(", ") : "process not alive"}`,
+        ...(crashClasses.length ? { repair_hint: crashClasses[0].repair_hint } : {}),
+      });
+      // Screenshot evidence (best effort; visual judgement stays human).
+      try {
+        const shot = execAdbSync(adbBin, ["-s", deviceSerial, "exec-out", "screencap", "-p"], { maxBuffer: 64 * 1024 * 1024 });
+        checks.push({ id: "verify.smoke-screenshot", status: shot.length > 100 ? "pass" : "warn", message: `Smoke-boot screenshot captured (${shot.length} bytes); VISUAL signoff still needs a human` });
+      } catch {
+        checks.push({ id: "verify.smoke-screenshot", status: "warn", message: "Smoke-boot screenshot capture failed" });
+      }
+      // INPUT checkpoints: --tap x,y (repeatable via comma list x,y;x,y)
+      if (args.tap) {
+        required.push("verify.input-checkpoints");
+        const taps = String(args.tap).split(";").map((t) => t.split(",").map(Number)).filter((t) => t.length === 2 && t.every(Number.isFinite));
+        let tapOk = taps.length > 0;
+        for (const [x, y] of taps) {
+          try {
+            execAdbSync(adbBin, ["-s", deviceSerial, "shell", "input", "tap", String(x), String(y)], { stdio: "ignore" });
+            sleepMs(300);
+          } catch { tapOk = false; }
+        }
+        checks.push({
+          id: "verify.input-checkpoints",
+          status: tapOk ? "pass" : "fail",
+          message: tapOk ? `Sent ${taps.length} tap checkpoint(s); INPUT gate judgement still needs human signoff` : "Tap checkpoint input failed",
+        });
+      }
     }
 
     // Android 11+ exit-info inspection
@@ -583,6 +664,29 @@ export function cmdVerify(args) {
         apkEntries = listZipEntries(apkPath);
       } catch (err) {
         checks.push({ id: "verify.apk-zip-parse", status: "fail", message: `Invalid APK/ZIP structure: ${err.message}` });
+      }
+    }
+
+    // v3.10.1: container-index verification, required for Android
+    // headless. Bundled mode no longer skips APK contents, and headless
+    // without the final APK is INCOMPLETE, never PASSED without artifact.
+    if (isAndroidTarget) {
+      required.push("verify.container-index");
+      if (!apkPath || !fs.existsSync(apkPath)) {
+        checks.push({
+          id: "verify.container-index",
+          status: "warn",
+          message: "No --apk supplied: headless cannot verify the final artifact's container index, so the verdict is INCOMPLETE (boot also untested)",
+          repair_hint: "Pass --apk <final.apk>; two field ports passed headless without artifact checks and force-closed on device.",
+        });
+      } else {
+        const ci = inspectContainerIndex(apkPath, { plan, deep: Boolean(args.deep) });
+        checks.push({
+          id: "verify.container-index",
+          status: ci.status,
+          message: ci.summary,
+          ...(ci.repair_hint ? { repair_hint: ci.repair_hint } : {}),
+        });
       }
     }
 
@@ -1105,11 +1209,28 @@ export function cmdVerify(args) {
   required.push(...evidence.requiredChecks);
 
   const result = overall(required, checks);
+  // v3.10.1: explicit boot status. Headless PASSED is never presented
+  // as boot-proven; only a device-lane receipt for the same APK sha
+  // with alive+crash checks passing counts as tested.
+  let boot = "untested";
+  if (lane === "adb" || lane === "avd") {
+    boot = checks.some((c) => c.id === "verify.adb-alive" && c.status === "pass") &&
+      checks.some((c) => c.id === "verify.adb-crash-buffer" && c.status === "pass")
+      ? "tested" : "failed";
+  } else if (lane === "headless" && apkSha) {
+    for (const f of ["gate-verify-adb.json", "gate-verify-avd.json"]) {
+      try {
+        const prev = JSON.parse(fs.readFileSync(path.join(projectDir, "receipts", f), "utf8"));
+        if (prev.apk_sha256 === apkSha && prev.boot === "tested") boot = "tested";
+      } catch {}
+    }
+  }
   const { outPath, receipt } = writeReceipt(projectDir, `gate-verify-${lane}.json`, {
     command: "verify",
     lane,
     timestamp: new Date().toISOString(),
     apk_sha256: apkSha,
+    boot,
     device_serial: deviceSerial,
     ...(bifrostSummary ? { bifrost_report: bifrostSummary } : {}),
     evidence_summary: evidence.summary,

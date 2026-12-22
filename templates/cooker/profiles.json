@@ -1,0 +1,25 @@
+{
+  "schema_version": "1.0",
+  "profiles": {
+    "renpy-loose": {
+      "engine": "Ren'Py",
+      "archive_policy": "loose-files-noarchive",
+      "forbidden_in_apk": [".rpa"],
+      "audio": { "codec": "opus", "voice_bitrate_kbps": 48 },
+      "verify": ["verify.container-index", "verify.smoke-boot"]
+    },
+    "godot-sparsepck": {
+      "engine": "Godot",
+      "archive_policy": "sparsepck-regenerated-after-patch",
+      "index_file": "assets.sparsepck",
+      "audio": { "codec": "vorbis", "voice_bitrate_kbps": 64 },
+      "verify": ["verify.container-index", "verify.smoke-boot"]
+    },
+    "voice-transcode": {
+      "engine": "any",
+      "audio": { "codec": "opus", "voice_bitrate_kbps": 48 },
+      "video": { "target_codec": "h264", "risk_codecs": ["VP9", "Theora", "AV1"] },
+      "verify": ["doctor.asset-risk-checklist"]
+    }
+  }
+}

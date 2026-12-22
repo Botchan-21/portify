@@ -4,7 +4,7 @@ import path from "node:path";
 import { readJsonSafe } from "../lib/schema.mjs";
 import { createLocalizationScaffold } from "../lib/localization.mjs";
 import { evaluateLocalizationGate } from "../lib/loc-gate.mjs";
-import { extractRpgmvLocalization } from "../lib/loc-extract.mjs";
+import { extractRpgmvLocalization, extractRenpyLocalization, extractGodotLocalization } from "../lib/loc-extract.mjs";
 import crypto from "node:crypto";
 import { PORTIFY_ROOT, overall, exitCodeForResult, writeReceipt, printSummary } from "./_shared.mjs";
 
@@ -27,12 +27,12 @@ export function cmdLoc(args) {
 
   if (sub === "extract") {
     const engine = String(args.engine || "").toLowerCase();
-    if (engine !== "rpgmv") {
-      console.error(`Unsupported --engine '${args.engine || ""}'. Supported: rpgmv (Ren'Py extraction is out of scope until a real project needs it)`);
+    if (!["rpgmv", "renpy", "godot"].includes(engine)) {
+      console.error(`Unsupported --engine '${args.engine || ""}'. Supported: rpgmv, renpy, godot`);
       process.exit(2);
     }
     if (!args.source) {
-      console.error("Usage: portify loc extract --engine rpgmv --source <game-dir> --project <dir> [--from ja] [--to id] [--force]");
+      console.error("Usage: portify loc extract --engine rpgmv|renpy|godot --source <game-dir> --project <dir> [--from ja] [--to id] [--force]");
       process.exit(2);
     }
     if (fs.existsSync(locPath) && !args.force) {
@@ -44,14 +44,14 @@ export function cmdLoc(args) {
     const gameId = plan?.game_id || path.basename(projectDir);
     let extracted;
     try {
-      extracted = extractRpgmvLocalization({ sourceDir: path.resolve(args.source), gameId, sourceLang: fromLang, targetLang: toLang });
+      extracted = (engine === "renpy" ? extractRenpyLocalization : engine === "godot" ? extractGodotLocalization : extractRpgmvLocalization)({ sourceDir: path.resolve(args.source), gameId, sourceLang: fromLang, targetLang: toLang });
     } catch (e) {
       console.error(`[portify loc extract] ${e.message}`);
       process.exit(1);
     }
     fs.mkdirSync(projectDir, { recursive: true });
     fs.writeFileSync(locPath, JSON.stringify(extracted, null, 2) + "\n", "utf8");
-    console.log(`[portify loc extract] Extracted ${extracted.entries.length} entries (${fromLang} -> ${toLang}, all passes pending) from ${extracted.extraction.sources_read.length} source file(s): ${locPath}`);
+    console.log(`[portify loc extract] Extracted ${extracted.entries.length} entries + ${(extracted.chunks || []).length} chunks covering ${extracted.extraction.detected_strings} detected strings (${fromLang} -> ${toLang}, all passes pending) from ${extracted.extraction.sources_read.length} source file(s): ${locPath}`);
     console.log(`[portify loc extract] Font metrics: ${extracted.extraction.font_metrics_source} — ${extracted.extraction.font_metrics_note}`);
     console.log(`[portify loc extract] Box metrics: ${extracted.extraction.box_metrics_source}`);
     return;
@@ -94,6 +94,6 @@ export function cmdLoc(args) {
     return;
   }
 
-  console.error("Usage:\n  portify loc init    --project <dir> [--from ja] [--to en|id]\n  portify loc extract --engine rpgmv --source <game-dir> --project <dir> [--from ja] [--to id] [--force]\n  portify loc verify  --project <dir>");
+  console.error("Usage:\n  portify loc init    --project <dir> [--from ja] [--to en|id]\n  portify loc extract --engine rpgmv|renpy|godot --source <game-dir> --project <dir> [--from ja] [--to id] [--force]\n  portify loc verify  --project <dir>");
   process.exit(2);
 }

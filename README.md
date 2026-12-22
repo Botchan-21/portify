@@ -1,8 +1,10 @@
-# portify (v3.10.0)
+# portify (v3.10.1)
 
 **Gated, schema-validated AI Agent Skill and deterministic CLI pipeline for cross-platform game porting** — spanning Console → Android, Console → PC, PC → Android, and chained pivots (e.g., Console → PC → Android or Mobile → PC).
 
-> **New in v3.10.0 — Field-proven enforcement:** localization declaration + shared gate in validate/verify/loc (signoff, passes, and per-pass context evidence required), RPGMV loc extractor with honest font metrics, doctor NW.js `require` scan + storage bridge, floating joystick template, state-aware ADB foreground guard, shell-only `publish-check`, version-drift warnings, and the DEP0190 Windows shim fix. Breaking verdicts: projects that passed through these gaps become INCOMPLETE/FAILED until declaration, signoff, and evidence exist. See `references/field-enforcement.md`.
+> **New in v3.10.1 — Container-index & boot honesty (patch):** `verify.container-index` required in headless (ZIP local/central/CRC, Godot sparsepck staleness, Ren'Py `.rpa`-in-APK refusal), headless Android without `--apk` is INCOMPLETE and labeled `PASSED (headless; boot untested)`, smoke-boot `--install --smoke` with engine crash classification, dialogue-scale localization chunks + coverage gate (schema 1.2, Ren'Py/Godot extractors), `portify patch` bundles, asset-risk VIDEO/PERF checklist. Breaking verdicts are deliberate; real-device pilots UNMEASURED. See `references/container-index.md`.
+>
+> **v3.10.0 — Field-proven enforcement:** localization declaration + shared gate in validate/verify/loc (signoff, passes, and per-pass context evidence required), RPGMV loc extractor with honest font metrics, doctor NW.js `require` scan + storage bridge, floating joystick template, state-aware ADB foreground guard, shell-only `publish-check`, version-drift warnings, and the DEP0190 Windows shim fix. Breaking verdicts: projects that passed through these gaps become INCOMPLETE/FAILED until declaration, signoff, and evidence exist. See `references/field-enforcement.md`.
 >
 > **Previously in v3.9.0 — Auditable tools and evidence:** pinned tool registry, T0/T1/T2 computed trust, optional REA adapter, Electron/.NET profiles, N64 preflight, and read-only MCP discovery. See `references/auditable-tools.md` and `references/evidence-trust.md`.
 >
