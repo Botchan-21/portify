@@ -44,19 +44,19 @@ jobs:
       # Android SDK. This is tool-resolution proof only; AVD/physical
       # template conformance remains UNMEASURED (receipt import is the
       # shipped path, no fake-green emulator job).
-      strategy:
-        fail-fast: false
-        matrix:
+        strategy:
+          fail-fast: false
+          matrix:
           os: [ubuntu-latest, windows-latest]
-      runs-on: ${{ matrix.os }}
-      steps:
-        - name: Checkout
-          uses: actions/checkout@v4
-  
-        - name: Setup Node.js 22
-          uses: actions/setup-node@v4
-          with:
-            node-version: "22"
-  
-        - name: Prove Android cmdline/build tools resolve and run
-          run: node scripts/ci-android-tools.mjs
+        runs-on: ${{ matrix.os }}
+        steps:
+          - name: Checkout
+            uses: actions/checkout@v4
+    
+          - name: Setup Node.js 22
+            uses: actions/setup-node@v4
+            with:
+              node-version: "22"
+    
+          - name: Prove Android cmdline/build tools resolve and run
+            run: node scripts/ci-android-tools.mjs
