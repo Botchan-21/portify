@@ -1,8 +1,10 @@
-# portify (v3.11.0)
+# portify (v3.11.1)
 
 **Gated, schema-validated AI Agent Skill and deterministic CLI pipeline for cross-platform game porting** — spanning Console → Android, Console → PC, PC → Android, and chained pivots (e.g., Console → PC → Android or Mobile → PC).
 
-> **New in v3.11.0 — Runtime conformance & device truth:** declarative scenario runner (`verify --scenario`, hash-locked, per-step receipt) for import/input/save/video/asset-transport; device fingerprint + per-gate provenance (matrix 1.2; `playable_ok` needs BOOT+PERF on a physical device, legacy provenance = unknown); behavior gates derive video/audio expectations from plan/assets and watchdog `GATE_BYPASS` fails VIDEO; 16 KB claim fail-closed on a 4 KB AVD, dex-only APK labeled arm64-runtime-untested; rpgmv-webview shim emits the `PortifyHealth` telemetry its verify lane requires; template conformance with an own legal HTML5 fixture + digest-verified receipt import (headless pass labeled runtime-untested; AVD/physical UNMEASURED) and template claims lint; Win32 compat-layer class profile with PE import probe (d3d12 on Mali-G5x is a doctor-time Frontier blocker) and gfxinfo/log-fps PERF adapters (compat-layer PERF N/A without adapter = INCOMPLETE); doctor code-origin verdicts derive from the path registry; redacted `doctor --bundle`, validate min-version/gate-drift, local checkpoint requests. Breaking verdicts are deliberate. See `references/runtime-conformance.md`.
+> **New in v3.11.1 — ICM catalog & system map (patch, no behavior change):** `AGENTS.md` is now a task-routing catalog, root `CONTEXT.md` maps the repo in one screen, `references/`+`commands/`+`lib/`+`test/` carry `CONTEXT.md` contracts, and `map/` holds object/process cards plus a change-impact index (`map/effects/`) so an agent can answer "what moves if I change X" without loading the tree. `npm run check:structure` (also in CI) fails when a playbook, module, schema, shell, card, or CLI command is missing from its catalog — it caught `llms.txt` listing 13 of 27 playbooks, 9 dispatched commands unlisted, and a stale invariant count (6 vs the real 9). Dead `RECOVERY-CT.md` archived to `docs/history/`; README structure tree replaced with the catalog map. Runtime paths unchanged: they are stable API for installed skills and existing projects, so no folder was renumbered. Phase C splits the mega-files behavior-identically: test suite into 8 domain files + helpers, verify into lane modules, probes into format families behind a facade, oracle into one module per verb. See `CONTEXT.md` and `map/AGENTS.md`.
+>
+> **v3.11.0 — Runtime conformance & device truth:** declarative scenario runner (`verify --scenario`, hash-locked, per-step receipt) for import/input/save/video/asset-transport; device fingerprint + per-gate provenance (matrix 1.2; `playable_ok` needs BOOT+PERF on a physical device, legacy provenance = unknown); behavior gates derive video/audio expectations from plan/assets and watchdog `GATE_BYPASS` fails VIDEO; 16 KB claim fail-closed on a 4 KB AVD, dex-only APK labeled arm64-runtime-untested; rpgmv-webview shim emits the `PortifyHealth` telemetry its verify lane requires; template conformance with an own legal HTML5 fixture + digest-verified receipt import (headless pass labeled runtime-untested; AVD/physical UNMEASURED) and template claims lint; Win32 compat-layer class profile with PE import probe (d3d12 on Mali-G5x is a doctor-time Frontier blocker) and gfxinfo/log-fps PERF adapters (compat-layer PERF N/A without adapter = INCOMPLETE); doctor code-origin verdicts derive from the path registry; redacted `doctor --bundle`, validate min-version/gate-drift, local checkpoint requests. Breaking verdicts are deliberate. See `references/runtime-conformance.md`.
 >
 > **v3.10.1 — Container-index & boot honesty (patch):** `verify.container-index` required in headless (ZIP local/central/CRC, Godot sparsepck staleness, Ren'Py `.rpa`-in-APK refusal), headless Android without `--apk` is INCOMPLETE and labeled `PASSED (headless; boot untested)`, smoke-boot `--install --smoke` with engine crash classification, dialogue-scale localization chunks + coverage gate (schema 1.2, Ren'Py/Godot extractors), `portify patch` bundles, asset-risk VIDEO/PERF checklist. Breaking verdicts are deliberate; real-device pilots UNMEASURED. See `references/container-index.md`.
 >
@@ -73,61 +75,31 @@ Inspired by the artifact-first verification philosophy of [`tt-a1i/archify`](htt
 
 ## Repository Structure
 
+The tree is cataloged ICM-style: `AGENTS.md` routes, `CONTEXT.md` maps the repo in one screen, each working folder carries a `CONTEXT.md` contract, and `map/` answers "what moves if I change X". Catalogs are held honest by `npm run check:structure` — a playbook, module, or command missing from its catalog fails CI. Runtime paths (`bin/ commands/ lib/ schemas/ patterns/ templates/`) are stable API for installed skills and existing port projects, so the catalog layer was added around them instead of renumbering folders.
+
 ```text
 portify/
-├── README.md                       # Overview & quickstart
-├── SPEC.md                         # Complete technical specification
-├── SKILL.md                        # Canonical Agent Skill entry point (progressive disclosure)
-├── REFERENCES.md                   # Reference repositories & exact architectural mapping
-├── package.json                    # Zero-dependency Node.js ESM CLI
-├── AGENTS.md                       # Canonical multi-agent conventions (shared via CLAUDE.md & llms.txt)
-├── CLAUDE.md                       # Claude Code entry point (@AGENTS.md)
-├── llms.txt                        # Concise cold-start index for AI coding agents
-├── bin/
-│   └── portify.mjs                 # Deterministic CLI: init | doctor | runtime | validate | verify | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | re | report
-├── scripts/
-│   └── replay-corpus.mjs           # Deterministic corpus replay & offline HTML self-containment verifier
-├── mcp/
-│   └── portify-mcp.mjs             # Zero-dependency stdlib MCP server for Zed Assistant
-├── lib/
-│   ├── visual.mjs                  # Pure-Node PNG codec, Visual Sanity Classifier, 16x9 Block-Grid SSIM, First-Divergence Finder
-│   ├── matrix.mjs                  # 9-Gate Verification Matrix (incl. PERF), PortifyHealth parser, Stub Debt Ledger, Failure Pattern matcher
-│   ├── localization.mjs            # 3-Pass Localization deterministic validator (8 rules + pixel font metrics)
-│   ├── recipe.mjs                  # Source-aware recipegame.json generator for portify-pack web converter
-│   └── probes.mjs                  # Source-game probes: engine signatures, Unity/Godot/RGSS, APK/ABI ABI probes
-├── patterns/
-│   ├── path-registry.json        # Single source of truth: 13 path families + 1 modifier, axes & maturity
-│   ├── failure-patterns.json       # Living Failure Pattern Library (Sol Trigger, Felvidek, DreadOut, Yosuga no Sora)
-│   ├── mobile-gpu-quirks.json      # Android 17, Adreno, Mali, Xclipse, FUSE, statx & largeHeap quirks database
-│   ├── runtime-registry.json       # PortMaster-inspired version-pinned engine runtime & shell matrix (v2.0.0)
-│   └── soc-tiers.json              # 1 GB–8 GB SoC RAM/VRAM + provisional frame-time perf_budget tiers
-├── schemas/
-│   ├── port-plan.schema.json       # Multi-path strategy, dual-output packaging, milestones, cooker, streaming
-│   ├── port-profile.schema.json    # Facts + evidence per layer, assumptions, pivot history
-│   ├── controls.schema.json        # Action-based state stack, dp safe-area, TAK/FSM inspired
-│   ├── checkpoints.schema.json     # Named visual & parity checkpoints with crop, masks, expects_motion
-│   ├── matrix.schema.json          # 9-Gate Verification Matrix (BOOT..PERF, schema 1.2 provenance) + human_signoff
-│   ├── localization.schema.json    # 3-Pass localization entries, pixel box metrics, glossary, SHA-256 staleness
-│   ├── recipegame.schema.json      # Portable zero-asset conversion recipe for portify-pack browser PWA
-│   └── receipt.schema.json         # Cryptographic gate receipts
-├── references/                     # Modular playbooks loaded on demand
-│   ├── paths.md                    # 13 path families + 1 modifier & selection matrix
-│   ├── console-static-recomp.md    # 5-step black-screen diagnosis, VRAM RTT, TEXENV, PMF, Stub Debt, Parity
-│   ├── lazy-streaming.md           # Fixed GPU budget LRU (no onTrimMemory), SPSC audio ring, video streaming
-│   ├── localization-3pass.md       # 3-Pass localization workflow, VWF/FreeType, pixel box metrics, git hygiene
-│   ├── asset-shader-pipeline.md    # Asset Cooker, ASTC/ETC2/KTX2, SPIR-V, audio/video
-│   ├── lifecycle-pal-vfs.md        # SDL3 PAL, surface state machine, atomic saves, VFS, thermal
-│   ├── performance.md              # PERF frame-time gate: telemetry, budgets, enforce modes, calibration
-│   ├── logic-to-control.md         # Static+runtime tracing, verified hooks, anti-sticky-input
-│   ├── stubbing-kit.md             # PC-to-Android SDK stubbing catalog (Godot, Unity, RGSS3, Mono)
-│   └── testing-lanes.md            # Headless, ADB, AVD, Parity, 8-point pre-release torture tests
-├── templates/
-│   ├── HANDOFF.template.md         # 2-screen AI handoff with proven results & ruled-out list
-│   └── MEMORY.template.md          # Curated project memory template
-├── assets/
-│   └── dashboard.template.html     # Offline single-file interactive HTML (4 tabs + Controls Simulator)
-└── examples/
-    └── demo-port/                  # Sample project demonstrating all schemas & dashboard output
+├── AGENTS.md            # Entry catalog: task routing + non-negotiable rules
+├── CONTEXT.md           # Repo map in one screen (universes, status, tree roles)
+├── SKILL.md             # Agent stage protocol + 9 invariants
+├── SPEC.md              # Technical specification
+├── REFERENCES.md        # Lineage/attribution essay (not the references/ shelf)
+├── llms.txt             # Cold-start index: every playbook + every CLI command
+├── map/                 # System map: objects/ + processes/ cards, effects/ impact index
+├── references/          # 27 playbooks, load one on demand (catalog: references/CONTEXT.md)
+├── schemas/             # JSON contracts for every project artifact
+├── patterns/            # Registries: paths, tools, runtimes, tiers, quirks, failures
+├── templates/           # Shells, controls, SDK, cooker, publishing, conformance fixture
+├── assets/              # Offline dashboard template
+├── bin/                 # CLI dispatcher (portify.mjs)
+├── commands/            # One module per CLI verb (contract: commands/CONTEXT.md)
+├── lib/                 # Runtime logic: probes, gates, frontier, evidence (lib/CONTEXT.md)
+├── mcp/                 # Zero-dependency MCP server
+├── scripts/             # Test runner, corpus replay, path-doc generator, structure gate
+├── test/                # Sabotage-first regression suite (contract: test/CONTEXT.md)
+├── examples/demo-port/  # Frozen demo project fixture with receipts
+├── metrics/             # Per-release pilot records (UNMEASURED stays UNMEASURED)
+└── docs/                # TUTORIAL.md + history/ archive
 ```
 
 ---

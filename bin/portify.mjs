@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * portify CLI (v3.11.0)
+ * portify CLI (v3.11.1)
  * Deterministic, schema-validated gated game porting pipeline:
  *   init | doctor | runtime | validate | verify | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | re | report | paths | frontier | oracle | sandbox | verifier
  *
@@ -38,7 +38,14 @@ import { cmdExportControls } from "../commands/export-controls.mjs";
 import { cmdRecipe } from "../commands/recipe.mjs";
 import { cmdPaths } from "../commands/paths.mjs";
 import { cmdFrontier } from "../commands/frontier.mjs";
-import { cmdOracle, cmdSandbox, cmdVerifier, cmdClaims, cmdPromote, cmdMemory, cmdBench, cmdMigrate } from "../commands/oracle.mjs";
+import { cmdOracle } from "../commands/oracle.mjs";
+import { cmdSandbox } from "../commands/sandbox.mjs";
+import { cmdVerifier } from "../commands/verifier.mjs";
+import { cmdClaims } from "../commands/claims.mjs";
+import { cmdPromote } from "../commands/promote.mjs";
+import { cmdMemory } from "../commands/memory.mjs";
+import { cmdBench } from "../commands/bench.mjs";
+import { cmdMigrate } from "../commands/migrate.mjs";
 import { cmdEvidence } from "../commands/evidence.mjs";
 import { cmdTools } from "../commands/tools.mjs";
 import { cmdTemplate } from "../commands/template.mjs";
