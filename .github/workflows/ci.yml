@@ -38,25 +38,25 @@ jobs:
           node bin/portify.mjs validate --project examples/demo-port
           node bin/portify.mjs report --project examples/demo-port --out examples/demo-port/portify-dashboard.html
 
-      android-tools:
-        # v3.11.0: prove adb/apksigner/aapt2/zipalign resolve and run through
-        # the CLI's own resolveTool() on real runners with the preinstalled
-        # Android SDK. This is tool-resolution proof only; AVD/physical
-        # template conformance remains UNMEASURED (receipt import is the
-        # shipped path, no fake-green emulator job).
-          strategy:
-            fail-fast: false
-            matrix:
-            os: [ubuntu-latest, windows-latest]
-          runs-on: ${{ matrix.os }}
-          steps:
-            - name: Checkout
-              uses: actions/checkout@v4
-      
-            - name: Setup Node.js 22
-              uses: actions/setup-node@v4
-              with:
-                node-version: "22"
-      
-            - name: Prove Android cmdline/build tools resolve and run
-              run: node scripts/ci-android-tools.mjs
+  android-tools:
+    # v3.11.0: prove adb/apksigner/aapt2/zipalign resolve and run through
+    # the CLI's own resolveTool() on real runners with the preinstalled
+    # Android SDK. This is tool-resolution proof only; AVD/physical
+    # template conformance remains UNMEASURED (receipt import is the
+    # shipped path, no fake-green emulator job).
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Prove Android cmdline/build tools resolve and run
+        run: node scripts/ci-android-tools.mjs
