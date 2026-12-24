@@ -9,7 +9,7 @@ A user report showed a Switch port running at 3.0 FPS (333 ms/frame, PANVK
 driver, RAM inside its safe limit) that still passed automated verification:
 `frame_p99_ms` was parsed from heartbeats but never gated, the template SDK
 never emitted it, and SOAK — the only gate that could have caught it — is
-filled manually. PERF is the ninth matrix gate (matrix schema 1.1) and is
+filled manually. PERF is the ninth matrix gate (matrix schema 1.2 since v3.11.0, with per-gate device provenance) and is
 **enforced by default**. There is no warn-by-default transition period.
 
 ## Telemetry semantics

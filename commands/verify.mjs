@@ -15,6 +15,10 @@ import { loadBifrostReport, describeBifrostSummary } from "../lib/bifrost-report
 import { walkFiles, detectCommercialBinaryMagic } from "../lib/probes.mjs";
 import { inspectContainerIndex } from "../lib/container-index.mjs";
 import { classifyCrashLog } from "../lib/crash-classify.mjs";
+import { collectDeviceFingerprint } from "../lib/device-fingerprint.mjs";
+import { runScenario, validateScenario, scenarioSha256 } from "../lib/scenario.mjs";
+import { deriveExpectations, detectMediaAssets, evaluateBehavior } from "../lib/behavior.mjs";
+import { parseGfxinfoFramestats, parseFpsLog, evaluatePerfAdapter } from "../lib/perf-adapter.mjs";
 import { evidenceChecks, parseRequiredEvidence } from "../lib/evidence-integration.mjs";
 import { auditLinuxArm64PortMasterShell, detectSteamEmulatorArtifacts } from "../lib/tooling.mjs";
 import {
@@ -29,12 +33,21 @@ import {
  * performance or --require-perf is passed (SoC budgets do not apply to PC by
  * default). An opt-out reason keeps health.perf out of `required`.
  */
-function evaluateHealthLane({ samples, args, plan, checks, required, matrixUpdates, receiptName, perfRequired }) {
+function evaluateHealthLane({ samples, args, plan, checks, required, matrixUpdates, receiptName, perfRequired, projectDir = null, rawLog = "" }) {
   required.push("health.heartbeat");
-  const expectsAudio = !args["no-audio"];
-  const expectsVideo = Boolean(args["expects-video"]);
+  // v3.11.0: expectations derive from plan + detected media assets;
+  // flags may add, subtracting requires a recorded reason.
+  const expectations = deriveExpectations({
+    plan,
+    args,
+    detected: projectDir ? detectMediaAssets(projectDir) : { video: [], audio: [] },
+  });
+  const expectsAudio = expectations.expectsAudio;
+  const expectsVideo = expectations.expectsVideo;
   if (expectsAudio) required.push("health.audio");
-  if (expectsVideo) required.push("health.video");
+  if (expectsVideo) required.push("health.video", "health.gate-bypass");
+  if (expectsVideo && expectations.videoMinSeconds) required.push("health.video-duration");
+  if (expectations.violations.length || expectations.overrides.length) required.push("verify.expectation-override");
   const perfBudget =
     perfRequired || args["require-perf"] || plan?.performance
       ? resolvePerfBudget(PORTIFY_ROOT, plan, { p99MsMax: args["perf-p99-ms"], mode: args["perf-mode"] })
@@ -47,24 +60,118 @@ function evaluateHealthLane({ samples, args, plan, checks, required, matrixUpdat
   });
   checks.push(...hEval.checks);
   Object.assign(matrixUpdates, hEval.gateUpdates);
+  // Behavior evaluation after counters: a watchdog/skip bypass overrides
+  // any VIDEO pass the frame counters suggested.
+  const behavior = evaluateBehavior({ samples, rawLog, expectations });
+  checks.push(...behavior.checks);
+  Object.assign(matrixUpdates, behavior.gateUpdates);
   if (matrixUpdates.PERF) matrixUpdates.PERF.receipt = receiptName;
-  return hEval;
+  if (matrixUpdates.VIDEO) matrixUpdates.VIDEO.receipt = receiptName;
+  return { ...hEval, expectations, behavior };
+}
+
+
+/**
+ * Load + hash-lock-check + run a scenario file (v3.11.0). Pushes exactly
+ * one required check, verify.scenario; per-step detail rides in the
+ * receipt's scenario field. Invalid scenario = FAILED, never ignored.
+ */
+function executeScenarioFile({ args, projectDir, plan, checks, pkg, adbBin, deviceSerial, lane }) {
+  const scenarioPath = path.resolve(String(args.scenario));
+  let raw;
+  try {
+    raw = fs.readFileSync(scenarioPath, "utf8");
+  } catch (err) {
+    checks.push({ id: "verify.scenario", status: "fail", message: `Scenario file unreadable: ${err.message}` });
+    return null;
+  }
+  const sha = scenarioSha256(raw);
+  if (args["scenario-sha256"] && String(args["scenario-sha256"]).toLowerCase() !== sha) {
+    checks.push({
+      id: "verify.scenario",
+      status: "fail",
+      message: `Scenario hash-lock mismatch: file sha256=${sha} != --scenario-sha256 ${args["scenario-sha256"]} (holdout scenario was edited after lock)`,
+    });
+    return { id: null, passed: false, steps: [], gate_evidence: {}, sha256: sha };
+  }
+  let scenario;
+  try {
+    scenario = JSON.parse(raw);
+  } catch (err) {
+    checks.push({ id: "verify.scenario", status: "fail", message: `Scenario file is not valid JSON: ${err.message}` });
+    return null;
+  }
+  const validationErrors = validateScenario(scenario);
+  if (validationErrors.length) {
+    checks.push({ id: "verify.scenario", status: "fail", message: `Invalid scenario: ${validationErrors.join("; ")}` });
+    return { id: scenario.id || null, passed: false, steps: [], gate_evidence: {}, validation_errors: validationErrors, sha256: sha };
+  }
+  const execAdb = adbBin && deviceSerial
+    ? (adbArgs) => execAdbSync(adbBin, ["-s", deviceSerial, ...adbArgs], { stdio: ["ignore", "pipe", "pipe"], maxBuffer: EXEC_MAX_BUFFER }).toString()
+    : null;
+  const readLog = (tags) => {
+    if (!execAdb) return "";
+    try {
+      return execAdb(["logcat", "-d", "-s", ...tags]);
+    } catch {
+      return "";
+    }
+  };
+  const result = runScenario(scenario, {
+    execAdb,
+    pkg: pkg || plan?.packaging?.package_name,
+    assetRoot: args["scenario-assets"] ? path.resolve(String(args["scenario-assets"])) : projectDir,
+    sleepMs,
+    healthSamples: () => parseHealthLog(args["health-log"] && fs.existsSync(path.resolve(String(args["health-log"])))
+      ? fs.readFileSync(path.resolve(String(args["health-log"])), "utf8")
+      : readLog(["PortifyHealth"])),
+    traceLog: () => readLog(["PortifyTrace", "PortifyAsset", "PortifyHealth"]),
+    screenshot: () => {
+      if (args.shot && fs.existsSync(path.resolve(String(args.shot)))) return fs.readFileSync(path.resolve(String(args.shot)));
+      if (!execAdb) return null;
+      try {
+        return execAdbSync(adbBin, ["-s", deviceSerial, "exec-out", "screencap", "-p"], { maxBuffer: 64 * 1024 * 1024 });
+      } catch {
+        return null;
+      }
+    },
+  });
+  result.sha256 = sha;
+  result.lane = lane;
+  const failed = result.steps.find((st) => st.status === "fail");
+  checks.push({
+    id: "verify.scenario",
+    status: result.passed ? "pass" : "fail",
+    message: result.passed
+      ? `Scenario '${result.id}' passed ${result.steps.length}/${result.steps.length} steps (sha256 ${sha.slice(0, 12)}…); gate evidence: ${Object.entries(result.gate_evidence).filter(([, v]) => v).map(([k]) => k).join(", ") || "none"}`
+      : `Scenario '${result.id}' failed at step ${failed ? `${failed.index} (${failed.type})` : "?"}: ${failed ? failed.detail : "incomplete"}`,
+  });
+  return result;
 }
 
 function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, apkSha, gitCommit }) {
   const isAvd = lane === "avd";
   required.push("verify.adb-device", "verify.adb-package", "verify.adb-alive", "verify.adb-crash-buffer", "verify.adb-exit-info");
-  if (isAvd && plan?.packaging?.page_size_16kb !== false) {
+  // v3.11.0: 16 KB fail-closed for claimants. A project claiming
+  // page_size_16kb (the default) must prove it on a 16 KB runtime; a
+  // project that explicitly declines the claim gets an explicit
+  // "16 KB runtime unproven" label instead of a silent warn-pass.
+  const claims16kb = plan?.packaging?.page_size_16kb !== false;
+  if (isAvd && claims16kb) {
     required.push("verify.avd-16kb-page");
   }
   let deviceSerial = null;
   let tortureResults = undefined;
   let deviceGuard = undefined;
+  let deviceFingerprint = null;
+  let scenarioResult = null;
+  let behaviorSummary = null;
+  let perfAdapterSummary = null;
 
   const adbBin = resolveTool("adb");
   if (!adbBin) {
     checks.push({ id: "verify.adb-device", status: "fail", message: "adb not found in PATH or Android SDK platform-tools" });
-    return { deviceSerial, tortureResults };
+    return { deviceSerial, tortureResults, deviceFingerprint };
   }
 
   try {
@@ -75,7 +182,7 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
         status: isAvd && !args.serial ? "skip" : "fail",
         message: devSel.error,
       });
-      return { deviceSerial, tortureResults };
+      return { deviceSerial, tortureResults, deviceFingerprint };
     }
 
     deviceSerial = devSel.serial;
@@ -86,28 +193,44 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
       .trim();
     const pageSize = Number(pageSizeStr) || 0;
     const note = devSel.note ? ` (${devSel.note})` : "";
+    // v3.11.0 device fingerprint: structured provenance for the receipt
+    // and per-gate matrix entries (model/SDK/ABI/page/WebView/class).
+    deviceFingerprint = collectDeviceFingerprint(
+      (adbArgs) => execAdbSync(adbBin, ["-s", deviceSerial, ...adbArgs], { stdio: ["ignore", "pipe", "ignore"], maxBuffer: EXEC_MAX_BUFFER }).toString(),
+      { serial: deviceSerial, lane, pageSize }
+    );
     checks.push({
       id: "verify.adb-device",
       status: "pass",
-      message: `Connected ${isAvd ? "AVD" : "device"} ${deviceSerial}, PAGE_SIZE=${pageSizeStr}${note}`,
+      message: `Connected ${isAvd ? "AVD" : "device"} ${deviceSerial}, PAGE_SIZE=${pageSizeStr}${note}; fingerprint class=${deviceFingerprint.device_class} model=${deviceFingerprint.model || "unknown"} sdk=${deviceFingerprint.sdk ?? "unknown"} abi=${deviceFingerprint.abi || "unknown"} webview=${deviceFingerprint.webview_version || "unknown"}`,
     });
+    if (!isAvd && pageSize > 0 && pageSize < 16384 && claims16kb) {
+      checks.push({
+        id: "verify.device-16kb-page",
+        status: "warn",
+        message: `Physical device runs ${pageSize}-byte pages; this run does not prove 16 KB runtime safety for the page_size_16kb claim`,
+        repair_hint: "Re-run BOOT+PERF on a 16 KB-page device or AVD ps16k image to prove the claim.",
+      });
+    }
 
-    if (isAvd && plan?.packaging?.page_size_16kb !== false) {
+    if (isAvd) {
       checks.push({
         id: "verify.avd-16kb-page",
-        status: pageSize >= 16384 ? "pass" : "warn",
+        status: pageSize >= 16384 ? "pass" : claims16kb ? "fail" : "warn",
         message:
           pageSize >= 16384
             ? `AVD kernel confirmed running 16 KB page size (PAGE_SIZE=${pageSize})`
-            : `AVD is running ${pageSize || pageSizeStr}-byte pages; boot an Android 15+ 16 KB system image to prove 16 KB runtime safety`,
-        ...(pageSize < 16384 ? { repair_hint: "Select an Android 15/16/17 google_apis_ps16k arm64-v8a AVD image." } : {}),
+            : claims16kb
+              ? `AVD is running ${pageSize || pageSizeStr}-byte pages but the plan claims page_size_16kb; a 16 KB claim cannot stand on a 4 KB AVD (fail-closed, v3.11.0)`
+              : `AVD is running ${pageSize || pageSizeStr}-byte pages and the plan declines the 16 KB claim: 16 KB runtime unproven`,
+        ...(pageSize < 16384 ? { repair_hint: "Select an Android 15/16/17 google_apis_ps16k arm64-v8a AVD image, or set packaging.page_size_16kb=false with approved constraint relaxation." } : {}),
       });
     }
 
     const pkg = args.package || plan?.packaging?.package_name;
     if (!pkg) {
       checks.push({ id: "verify.adb-package", status: "fail", message: "Missing --package <pkg> and packaging.package_name in port-plan.json" });
-      return { deviceSerial, tortureResults };
+      return { deviceSerial, tortureResults, deviceFingerprint };
     }
 
     const pmOut = execAdbSync(adbBin, ["-s", deviceSerial, "shell", "pm", "path", pkg], {
@@ -119,7 +242,7 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
     const installApk = args.install === true ? args.apk : args.install;
     if (!pmOut.includes("package:") && !installApk) {
       checks.push({ id: "verify.adb-package", status: "fail", message: `Package '${pkg}' is not installed on ${deviceSerial}` });
-      return { deviceSerial, tortureResults };
+      return { deviceSerial, tortureResults, deviceFingerprint };
     }
     if (pmOut.includes("package:")) {
       checks.push({ id: "verify.adb-package", status: "pass", message: `Package '${pkg}' installed (${pmOut.split(/\r?\n/)[0]})` });
@@ -133,7 +256,7 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
     // daily-use device while another app is in front. Read-only lane
     // never clears logcat. --force-device bypasses explicitly for
     // dedicated devices/CI and is recorded in the receipt.
-    const intrusive = Boolean(args.launch || args.torture || args.capture || args.install || args.smoke || args.tap);
+    const intrusive = Boolean(args.launch || args.torture || args.capture || args.install || args.smoke || args.tap || args.scenario);
     if (!isAvd && intrusive) {
       required.push("verify.adb-foreground");
       let foreground = null;
@@ -148,7 +271,7 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
         } catch {}
       }
       const forceDevice = Boolean(args["force-device"]);
-      deviceGuard = { foreground_package: foreground, force_device: forceDevice, intrusive_actions: ["launch", "torture", "capture", "install", "smoke", "tap"].filter((a) => args[a]) };
+      deviceGuard = { foreground_package: foreground, force_device: forceDevice, intrusive_actions: ["launch", "torture", "capture", "install", "smoke", "tap", "scenario"].filter((a) => args[a]) };
       const blocked = !forceDevice && foreground !== pkg && !isLauncherPackage(foreground);
       if (blocked) {
         checks.push({
@@ -159,7 +282,7 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
             : "Could not determine the foreground app; refusing intrusive adb actions rather than guessing the device is free. No input was sent.",
           repair_hint: "Bring the target app or launcher to the front and re-run as one final batch, or pass --force-device on a dedicated device/CI (recorded in the receipt).",
         });
-        return { deviceSerial, tortureResults, deviceGuard };
+        return { deviceSerial, tortureResults, deviceGuard, deviceFingerprint };
       }
       checks.push({
         id: "verify.adb-foreground",
@@ -175,7 +298,7 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
       const installPath = path.resolve(String(installApk));
       if (!fs.existsSync(installPath)) {
         checks.push({ id: "verify.adb-install", status: "fail", message: `--install APK not found: ${installPath}` });
-        return { deviceSerial, tortureResults, deviceGuard };
+        return { deviceSerial, tortureResults, deviceGuard, deviceFingerprint };
       }
       try {
         const out = execAdbSync(adbBin, ["-s", deviceSerial, "install", "-r", installPath], {
@@ -183,13 +306,13 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
         }).toString();
         const ok = /Success/i.test(out);
         checks.push({ id: "verify.adb-install", status: ok ? "pass" : "fail", message: ok ? `Installed ${path.basename(installPath)} on ${deviceSerial}` : `adb install did not report Success: ${out.trim().slice(0, 200)}` });
-        if (!ok) return { deviceSerial, tortureResults, deviceGuard };
+        if (!ok) return { deviceSerial, tortureResults, deviceGuard, deviceFingerprint };
         if (!checks.some((c) => c.id === "verify.adb-package")) {
           checks.push({ id: "verify.adb-package", status: "pass", message: `Package '${pkg}' installed by smoke-boot install step` });
         }
       } catch (e) {
         checks.push({ id: "verify.adb-install", status: "fail", message: `adb install failed: ${e.message}` });
-        return { deviceSerial, tortureResults, deviceGuard };
+        return { deviceSerial, tortureResults, deviceGuard, deviceFingerprint };
       }
     }
 
@@ -259,11 +382,12 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
 
     // v3.10.1: classify known engine crash patterns from logcat.
     let crashClasses = [];
+    let fullLogOut = "";
     try {
-      const logOut = execAdbSync(adbBin, ["-s", deviceSerial, "logcat", "-d"], {
+      fullLogOut = execAdbSync(adbBin, ["-s", deviceSerial, "logcat", "-d"], {
         stdio: ["ignore", "pipe", "ignore"], maxBuffer: EXEC_MAX_BUFFER,
       }).toString();
-      crashClasses = classifyCrashLog(logOut);
+      crashClasses = classifyCrashLog(fullLogOut);
     } catch {}
     if (args.smoke) {
       required.push("verify.smoke-boot", "verify.crash-classification");
@@ -378,7 +502,7 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
     // v3.6.0 enforce: health + PERF are always evaluated on Android lanes;
     // a missing heartbeat is a failure, not a silent skip.
     const samples = parseHealthLog(healthRaw);
-    evaluateHealthLane({
+    const healthLane = evaluateHealthLane({
       samples,
       args,
       plan,
@@ -387,7 +511,60 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
       matrixUpdates,
       receiptName: `gate-verify-${lane}.json`,
       perfRequired: true,
+      projectDir,
+      rawLog: `${healthRaw}\n${fullLogOut}`,
     });
+    behaviorSummary = {
+      expectations: {
+        expects_video: healthLane.expectations.expectsVideo,
+        expects_audio: healthLane.expectations.expectsAudio,
+        video_min_seconds: healthLane.expectations.videoMinSeconds,
+        sources: healthLane.expectations.sources,
+        overrides: healthLane.expectations.overrides,
+      },
+      gate_bypass: healthLane.behavior.bypass,
+    };
+
+    // v3.11.0 compat-layer PERF adapter: measured evidence with
+    // provenance, or INCOMPLETE when N/A is claimed without one.
+    const adapterDecl = plan?.performance?.adapter || null;
+    const perfNaReason = typeof plan?.performance?.not_applicable_reason === "string"
+      ? plan.performance.not_applicable_reason.trim() : "";
+    if (adapterDecl) {
+      required.push("health.perf-adapter");
+      let evidence = null;
+      try {
+        if (adapterDecl.kind === "gfxinfo") {
+          const out = execAdbSync(adbBin, ["-s", deviceSerial, "shell", "dumpsys", "gfxinfo", pkg, "framestats"], {
+            stdio: ["ignore", "pipe", "ignore"], maxBuffer: EXEC_MAX_BUFFER,
+          }).toString();
+          evidence = parseGfxinfoFramestats(out);
+        } else if (adapterDecl.kind === "log-fps") {
+          const logPath = path.resolve(projectDir, String(args["perf-log"] || adapterDecl.log_file || ""));
+          evidence = parseFpsLog(fs.existsSync(logPath) ? fs.readFileSync(logPath, "utf8") : "");
+        }
+      } catch (err) {
+        evidence = { samples: 0, p99_ms: null, median_ms: null, provenance: `${adapterDecl.kind} adapter failed: ${err.message}` };
+      }
+      const budget = resolvePerfBudget(PORTIFY_ROOT, plan, { p99MsMax: args["perf-p99-ms"], mode: args["perf-mode"] });
+      const evaluated = evaluatePerfAdapter(evidence, { p99MsMax: budget.p99MsMax, minSamples: budget.minSamples });
+      checks.push(evaluated.check);
+      if (evaluated.gateUpdate) {
+        matrixUpdates.PERF = { ...evaluated.gateUpdate, receipt: `gate-verify-${lane}.json` };
+      }
+      perfAdapterSummary = { kind: adapterDecl.kind, ...evidence };
+    } else if (plan?.selected_path === "compat-layer" && perfNaReason) {
+      required.push("health.perf-adapter");
+      checks.push({
+        id: "health.perf-adapter",
+        status: "warn",
+        message: `compat-layer PERF not_applicable_reason ("${perfNaReason}") without a declared performance.adapter (gfxinfo|log-fps) or health emitter: INCOMPLETE, not a free pass (v3.11.0)`,
+        repair_hint: "Declare performance.adapter in port-plan.json or emit PortifyHealth from the shell; N/A alone no longer closes PERF for compat-layer.",
+      });
+      // Do not let the N/A write a PERF gate that looks resolved.
+      delete matrixUpdates.PERF;
+      perfAdapterSummary = { kind: null, provenance: "none declared; compat-layer N/A without adapter" };
+    }
 
     const stubDebt = parseStubDebt(healthRaw);
     if (stubDebt.total_stub_calls > 0 || stubDebt.total_fallback_calls > 0) {
@@ -440,12 +617,37 @@ function runAndroidDeviceLane({ lane, args, projectDir, plan, checks, required, 
       }
     }
 
-    updateMatrix(projectDir, plan?.game_id || "unknown", matrixUpdates, { repoCommit: gitCommit, apkSha256: apkSha });
+    // v3.11.0 scenario runner: declarative runtime steps with per-step
+    // receipt; INPUT/LIFECYCLE/VIDEO/VISUAL evidence comes from asserted
+    // behavior, not from input merely sent or a single screenshot.
+    if (args.scenario) {
+      required.push("verify.scenario");
+      scenarioResult = executeScenarioFile({ args, projectDir, plan, checks, pkg, adbBin, deviceSerial, lane });
+      if (scenarioResult?.gate_evidence?.input) {
+        matrixUpdates.INPUT = { status: "pass", reason: `scenario '${scenarioResult.id}': input followed by asserted state`, receipt: `gate-verify-${lane}.json` };
+      }
+      if (scenarioResult?.gate_evidence?.lifecycle) {
+        matrixUpdates.LIFECYCLE = { status: "pass", reason: `scenario '${scenarioResult.id}': save loaded after force-stop/relaunch`, receipt: `gate-verify-${lane}.json` };
+      }
+      if (scenarioResult?.gate_evidence?.video) {
+        matrixUpdates.VIDEO = { status: "pass", reason: `scenario '${scenarioResult.id}': video_frames advanced over asserted duration`, receipt: `gate-verify-${lane}.json` };
+      }
+      if (scenarioResult?.gate_evidence?.visual && !matrixUpdates.VISUAL) {
+        matrixUpdates.VISUAL = { status: "pass", reason: `scenario '${scenarioResult.id}': asserted frame non-blank`, receipt: `gate-verify-${lane}.json` };
+      }
+    }
+
+    updateMatrix(projectDir, plan?.game_id || "unknown", matrixUpdates, {
+      repoCommit: gitCommit,
+      apkSha256: apkSha,
+      deviceClass: deviceFingerprint?.device_class || "unknown",
+      fingerprintSha256: deviceFingerprint?.fingerprint_sha256 || null,
+    });
   } catch (err) {
     checks.push({ id: "verify.adb-device", status: "fail", message: err.message });
   }
 
-  return { deviceSerial, tortureResults, deviceGuard };
+  return { deviceSerial, tortureResults, deviceGuard, deviceFingerprint, scenarioResult, behaviorSummary, perfAdapterSummary };
 }
 
 function runPcLane({ args, projectDir, plan, checks, required, gitCommit }) {
@@ -536,6 +738,8 @@ function runPcLane({ args, projectDir, plan, checks, required, gitCommit }) {
       matrixUpdates,
       receiptName: "gate-verify-pc.json",
       perfRequired: false,
+      projectDir,
+      rawLog: combinedLog,
     });
   }
 
@@ -595,6 +799,10 @@ export function cmdVerify(args) {
   let deviceSerial = null;
   let tortureResults = undefined;
   let deviceGuard = undefined;
+  let deviceFingerprint = null;
+  let scenarioResult = null;
+  let behaviorSummary = null;
+  let perfAdapterSummary = null;
 
   if (lane === "headless") {
     const isAndroidTarget = plan && (plan.target_platform === "android-arm64" || plan.target_platform === "android-armv7-legacy");
@@ -705,6 +913,24 @@ export function cmdVerify(args) {
       } else if (hasV7a && hasV8a) {
         checks.push({ id: "verify.arm32-only-libs", status: "pass", message: "APK ships both armeabi-v7a and arm64-v8a native libs" });
       }
+    }
+
+    // v3.11.0: dex-only shell marker. No native libs at all means arm64
+    // native runtime was never exercised; label it instead of letting a
+    // dex-only APK look arm64-proven. Warn only: WebView shells are a
+    // legitimate shape, the label is the honesty.
+    if (apkEntries && plan?.target_platform === "android-arm64") {
+      const nativeLibs = apkEntries.filter((e) => /^lib\/.+\.so$/i.test(e.name));
+      const arm64Libs = nativeLibs.filter((e) => /^lib\/arm64-v8a\/.+\.so$/i.test(e.name));
+      checks.push({
+        id: "verify.arm64-runtime",
+        status: arm64Libs.length > 0 ? "pass" : "warn",
+        message: arm64Libs.length > 0
+          ? `APK ships ${arm64Libs.length} arm64-v8a native lib(s); arm64 runtime still requires a device/AVD lane to prove loading`
+          : nativeLibs.length === 0
+            ? "dex-only: arm64 native runtime untested (APK ships no .so; WebView/dex shell only)"
+            : "APK ships native libs but none for arm64-v8a: arm64 native runtime untested",
+      });
     }
 
     // v3.0.0 recomp-progress.json validation (if present in project)
@@ -1060,6 +1286,10 @@ export function cmdVerify(args) {
     deviceSerial = adbRes.deviceSerial;
     tortureResults = adbRes.tortureResults;
     deviceGuard = adbRes.deviceGuard;
+    deviceFingerprint = adbRes.deviceFingerprint || null;
+    scenarioResult = adbRes.scenarioResult || null;
+    behaviorSummary = adbRes.behaviorSummary || null;
+    perfAdapterSummary = adbRes.perfAdapterSummary || null;
   } else if (lane === "pc") {
     runPcLane({ args, projectDir, plan, checks, required, gitCommit: gitInfo.commit });
   } else if (lane === "parity") {
@@ -1114,12 +1344,20 @@ export function cmdVerify(args) {
               receipt: "gate-verify-parity.json",
             },
           },
-          { repoCommit: gitInfo.commit, apkSha256: apkSha }
+          { repoCommit: gitInfo.commit, apkSha256: apkSha, deviceClass: "headless" }
         );
       } catch (err) {
         checks.push({ id: "verify.parity-block-ssim", status: "fail", message: `Parity comparison failed: ${err.message}` });
       }
     }
+  }
+
+  if (lane === "headless" && args.scenario) {
+    // Headless scenario: local steps only (asset transport against the
+    // import result, schema/hash-lock). Device steps fail by name;
+    // nothing here proves boot.
+    required.push("verify.scenario");
+    scenarioResult = executeScenarioFile({ args, projectDir, plan, checks, pkg: plan?.packaging?.package_name, adbBin: null, deviceSerial: null, lane });
   }
 
   if (lane === "headless" && args["require-perf"]) {
@@ -1137,9 +1375,11 @@ export function cmdVerify(args) {
       matrixUpdates,
       receiptName: "gate-verify-headless.json",
       perfRequired: true,
+      projectDir,
+      rawLog: healthRaw,
     });
     if (Object.keys(matrixUpdates).length > 0) {
-      updateMatrix(projectDir, plan?.game_id || "unknown", matrixUpdates, { repoCommit: gitInfo.commit, apkSha256: apkSha });
+      updateMatrix(projectDir, plan?.game_id || "unknown", matrixUpdates, { repoCommit: gitInfo.commit, apkSha256: apkSha, deviceClass: "headless" });
     }
   }
 
@@ -1232,10 +1472,14 @@ export function cmdVerify(args) {
     apk_sha256: apkSha,
     boot,
     device_serial: deviceSerial,
+    ...(deviceFingerprint ? { device_fingerprint: deviceFingerprint, device_class: deviceFingerprint.device_class } : {}),
     ...(bifrostSummary ? { bifrost_report: bifrostSummary } : {}),
     evidence_summary: evidence.summary,
     ...(tortureResults ? { torture_results: tortureResults } : {}),
     ...(deviceGuard ? { device_guard: deviceGuard } : {}),
+    ...(scenarioResult ? { scenario: scenarioResult } : {}),
+    ...(behaviorSummary ? { behavior: behaviorSummary } : {}),
+    ...(perfAdapterSummary ? { perf_adapter: perfAdapterSummary } : {}),
     result,
     passed: result === "PASSED",
     required_checks: required,

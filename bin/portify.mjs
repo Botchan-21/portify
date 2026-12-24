@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * portify CLI (v3.10.1)
+ * portify CLI (v3.11.0)
  * Deterministic, schema-validated gated game porting pipeline:
  *   init | doctor | runtime | validate | verify | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | re | report | paths | frontier | oracle | sandbox | verifier
  *
@@ -41,6 +41,8 @@ import { cmdFrontier } from "../commands/frontier.mjs";
 import { cmdOracle, cmdSandbox, cmdVerifier, cmdClaims, cmdPromote, cmdMemory, cmdBench, cmdMigrate } from "../commands/oracle.mjs";
 import { cmdEvidence } from "../commands/evidence.mjs";
 import { cmdTools } from "../commands/tools.mjs";
+import { cmdTemplate } from "../commands/template.mjs";
+import { cmdCheckpoint } from "../commands/checkpoint.mjs";
 
 export { overall, parseArgs } from "../commands/_shared.mjs";
 export { inspectExitInfo } from "../lib/adb.mjs";
@@ -52,18 +54,18 @@ function printHelp() {
 
 Usage:
   portify init            --dir <ports/game-id> --id <game-id> [--from windows-x64] [--to android-arm64|android-armv7-legacy|windows-x64|linux-x64|linux-arm64|macos-arm64|web-wasm|ios-arm64] [--path static-recomp|decomp-reimpl|engine-runtime-swap|engine-rebuild|embedded-emulator|lazy-jit-hybrid|direct-isa-shim|hybrid-recomp-emu|compat-layer|managed-vm-relocation|oracle-guided-reimpl|guest-os-virtualization|remote-stream|pivot-delta] [--mode decoupled-shell|bundled-standalone] [--template rpgmv|godot4|godot3|mkxpz|gamemaker|fna|love2d|renpy|portmaster|recomp-byor] [--input-mode direct-touch|trackpad-cursor|hybrid|virtual-gamepad|gesture-only]
-  portify doctor          --project <dir> [--source <game-dir-or-console-image>] [--bifrost-report <device-report.json>] [--tier tier-1gb-handheld|tier-2gb-entry|tier-4gb-mid|tier-8gb-flagship]
+  portify doctor          --project <dir> [--source <game-dir-or-console-image>] [--bifrost-report <device-report.json>] [--tier tier-1gb-handheld|tier-2gb-entry|tier-4gb-mid|tier-8gb-flagship] [--bundle <file>]
   portify runtime         <list|match> [--project <dir>] [--source <game-dir>] [--to <target>] [--engine <name>]
   portify validate        --project <dir>
   portify publish-check   --project <dir> [--dir <staging-dir>]  (shell-only staging check; never pushes)
-  portify verify          --project <dir> [--lane headless|adb|avd|pc|parity] [--shell-dir <dir>] [--so-dir <dir>] [--apk <file.apk>] [--bin <exe>] [--package <pkg>] [--serial <id>] [--launch] [--torture] [--force-device] [--wait <sec>] [--health-log <file>] [--shot <img.png>] [--ref-shot <ref.png>] [--port-shot <port.png>] [--auto-crop-bars] [--out-diff <diff.png>] [--bifrost-report <device-report.json>] [--expect-gpu <gpu-name-substring>]
+  portify verify          --project <dir> [--lane headless|adb|avd|pc|parity] [--scenario <scenario.json>] [--scenario-assets <dir>] [--scenario-sha256 <hex>] [--expects-video] [--no-video --expectation-reason "..."] [--shell-dir <dir>] [--so-dir <dir>] [--apk <file.apk>] [--bin <exe>] [--package <pkg>] [--serial <id>] [--launch] [--torture] [--force-device] [--wait <sec>] [--health-log <file>] [--shot <img.png>] [--ref-shot <ref.png>] [--port-shot <port.png>] [--auto-crop-bars] [--out-diff <diff.png>] [--bifrost-report <device-report.json>] [--expect-gpu <gpu-name-substring>]
   portify shader-audit    --project <dir> [--dir <shader_dump_or_overrides>] [--no-glslang]
   portify cook            --project <dir> --source <game-assets-dir> [--out <cooked-dir>] [--profile tier-4gb-mid] [--dry-run]
   portify recipe          --project <dir> [--source <game-dir-or-image>] [--out <recipegame.json>] [--profile tier-4gb-mid] [--web-url <url>]
   portify export-controls --project <dir> --format gptokeyb2 [--out <portname.ini>]
   portify visual          --project <dir> --shot <img.png> [--prev-shot <img.png>] [--checkpoint <id>] [--expects-motion]
   portify diverge         --project <dir> --ref-dir <ref_frames/> --port-dir <port_frames/> [--auto-crop-bars]
-  portify matrix          --project <dir> [--set <GATE=pass|fail|not_run|not_applicable>] [--reason "..."] [--signoff --reviewer "Name"]
+  portify matrix          --project <dir> [--set <GATE=pass|fail|not_run|not_applicable>] [--reason "..."] [--device-class physical|avd|headless|unknown] [--signoff --reviewer "Name"]
   portify loc             <init|extract|verify> --project <dir> [--from ja] [--to en|id] [--engine rpgmv --source <game-dir>]
   portify patch-check     --project <dir> [--patches-dir patches]
   portify patch           create --apk <final.apk> --entries <dir> --out <bundle-dir> | apply --bundle <dir> --apk <final.apk> --out <patched.apk>
@@ -79,7 +81,7 @@ Usage:
   portify frontier        calibrate --project <dir> [--json]
   portify frontier        log --project <dir> --resolve <seq> --result confirmed|refuted|inconclusive --observed "..." [--lesson "..."]
   portify oracle          <add|lock|run|list> --project <dir> --id O-<name> [--kind command|file-contains|receipt-check|frame-diff|trace-diff] [--reference <path>] [--width N] [--height N] [--tolerance N] [--max-diff-ratio R] [--argv '["node","check.mjs"]'] [--file <path>] [--pattern <regex>] [--receipt <path>] [--check-id <id>] [--files a,b] [--hidden]
-  portify claims          lint --project <dir> [--json]
+  portify claims          lint --project <dir> [--json] | lint --templates [--json]
   portify promote         candidates --project <dir> [--json]
   portify promote         apply --project <dir> --experiment <n> --to memory|pattern --approved-by <name>
   portify memory          <list|search> [--query "..."] [--path-family <family>] [--json]
@@ -96,6 +98,9 @@ Usage:
   portify verifier        run --project <dir> --id O-<name>   (signed oracle verdict)
   portify verifier        <sign-receipt|verify-receipt> --project <dir> --receipt receipts/<gate>.json
   portify verifier        checkpoint --project <dir>
+  portify template        conformance --template rpgmv-webview [--project <dir>] [--lane headless|avd|adb] [--package <pkg>] [--force-device] [--import-receipt <file>]
+  portify checkpoint      request --project <dir> --hypothesis "..." [--artifact <file>]  (local only; one frozen hash, one query)
+  portify checkpoint      verify --project <dir> --id <checkpoint-id>
 `);
 }
 
@@ -211,6 +216,12 @@ if (isMain) {
       break;
     case "publish-check":
       cmdPublishCheck(args);
+      break;
+    case "template":
+      cmdTemplate(args);
+      break;
+    case "checkpoint":
+      cmdCheckpoint(args);
       break;
     default:
       printHelp();

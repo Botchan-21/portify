@@ -40,13 +40,20 @@
       "host-provided"
     ]
   },
-  "description": "Single source of truth for portify porting path families, modifiers, axes, and maturity. Docs, schema enums, and CLI path validation must agree with this registry; portify selftest fails on drift.",
+  "description": "Single source of truth for portify porting path families, modifiers, axes, and maturity. Docs, schema enums, and CLI path validation must agree with this registry; portify selftest fails on drift. Each path also carries code_origin_compat verdicts (pass/warn/fail per profile code_origin); doctor derives its code-origin check from this registry, never from a hand-kept list.",
   "paths": [
     {
       "axes": {
         "execution": "aot-translate",
         "provenance": "binary-only",
         "services": "hle-reimplemented"
+      },
+      "code_origin_compat": {
+        "binary_only": "pass",
+        "clean_room_reimpl": "warn",
+        "decompiled": "pass",
+        "source": "warn",
+        "static_recomp": "pass"
       },
       "cost_model": {
         "per_game_polish": "high",
@@ -89,6 +96,13 @@
         "provenance": "decomp-available",
         "services": "native-new"
       },
+      "code_origin_compat": {
+        "binary_only": "warn",
+        "clean_room_reimpl": "pass",
+        "decompiled": "pass",
+        "source": "pass",
+        "static_recomp": "warn"
+      },
       "cost_model": {
         "per_game_polish": "medium",
         "time_to_first_boot": "high"
@@ -130,6 +144,13 @@
         "provenance": "binary-only",
         "services": "stub-shim"
       },
+      "code_origin_compat": {
+        "binary_only": "pass",
+        "clean_room_reimpl": "warn",
+        "decompiled": "pass",
+        "source": "pass",
+        "static_recomp": "warn"
+      },
       "cost_model": {
         "per_game_polish": "medium",
         "time_to_first_boot": "low"
@@ -169,6 +190,13 @@
         "provenance": "source-available",
         "services": "native-new"
       },
+      "code_origin_compat": {
+        "binary_only": "fail",
+        "clean_room_reimpl": "pass",
+        "decompiled": "warn",
+        "source": "pass",
+        "static_recomp": "fail"
+      },
       "cost_model": {
         "per_game_polish": "medium",
         "time_to_first_boot": "medium"
@@ -205,6 +233,13 @@
         "execution": "interpreted-emulated",
         "provenance": "binary-only",
         "services": "lle-emulated-core"
+      },
+      "code_origin_compat": {
+        "binary_only": "pass",
+        "clean_room_reimpl": "warn",
+        "decompiled": "warn",
+        "source": "warn",
+        "static_recomp": "warn"
       },
       "cost_model": {
         "per_game_polish": "medium",
@@ -245,6 +280,13 @@
         "provenance": "binary-only",
         "services": "api-translation"
       },
+      "code_origin_compat": {
+        "binary_only": "pass",
+        "clean_room_reimpl": "warn",
+        "decompiled": "warn",
+        "source": "warn",
+        "static_recomp": "pass"
+      },
       "cost_model": {
         "per_game_polish": "high",
         "time_to_first_boot": "medium"
@@ -281,6 +323,13 @@
         "execution": "native-same-isa",
         "provenance": "binary-only",
         "services": "stub-shim"
+      },
+      "code_origin_compat": {
+        "binary_only": "pass",
+        "clean_room_reimpl": "warn",
+        "decompiled": "warn",
+        "source": "warn",
+        "static_recomp": "pass"
       },
       "cost_model": {
         "per_game_polish": "high",
@@ -321,6 +370,13 @@
         "provenance": "binary-only",
         "services": "lle-emulated-core"
       },
+      "code_origin_compat": {
+        "binary_only": "pass",
+        "clean_room_reimpl": "warn",
+        "decompiled": "warn",
+        "source": "warn",
+        "static_recomp": "pass"
+      },
       "cost_model": {
         "per_game_polish": "high",
         "time_to_first_boot": "medium"
@@ -360,6 +416,13 @@
         "execution": "dynarec-translate",
         "provenance": "binary-only",
         "services": "api-translation"
+      },
+      "code_origin_compat": {
+        "binary_only": "pass",
+        "clean_room_reimpl": "warn",
+        "decompiled": "warn",
+        "source": "warn",
+        "static_recomp": "warn"
       },
       "cost_model": {
         "per_game_polish": "high",
@@ -404,6 +467,13 @@
         "provenance": "binary-only",
         "services": "stub-shim"
       },
+      "code_origin_compat": {
+        "binary_only": "warn",
+        "clean_room_reimpl": "warn",
+        "decompiled": "pass",
+        "source": "pass",
+        "static_recomp": "warn"
+      },
       "cost_model": {
         "per_game_polish": "medium",
         "time_to_first_boot": "medium"
@@ -443,6 +513,13 @@
         "provenance": "clean-room",
         "services": "native-new"
       },
+      "code_origin_compat": {
+        "binary_only": "warn",
+        "clean_room_reimpl": "pass",
+        "decompiled": "warn",
+        "source": "warn",
+        "static_recomp": "warn"
+      },
       "cost_model": {
         "per_game_polish": "high",
         "time_to_first_boot": "high"
@@ -478,6 +555,13 @@
         "provenance": "binary-only",
         "services": "host-provided"
       },
+      "code_origin_compat": {
+        "binary_only": "pass",
+        "clean_room_reimpl": "warn",
+        "decompiled": "warn",
+        "source": "warn",
+        "static_recomp": "warn"
+      },
       "cost_model": {
         "per_game_polish": "high",
         "time_to_first_boot": "high"
@@ -511,6 +595,13 @@
         "execution": "remote-host",
         "provenance": "binary-only",
         "services": "host-provided"
+      },
+      "code_origin_compat": {
+        "binary_only": "warn",
+        "clean_room_reimpl": "warn",
+        "decompiled": "warn",
+        "source": "warn",
+        "static_recomp": "warn"
       },
       "cost_model": {
         "per_game_polish": "low",
@@ -548,6 +639,13 @@
         "execution": "source-rebuild",
         "provenance": "source-available",
         "services": "native-new"
+      },
+      "code_origin_compat": {
+        "binary_only": "warn",
+        "clean_room_reimpl": "warn",
+        "decompiled": "warn",
+        "source": "warn",
+        "static_recomp": "warn"
       },
       "cost_model": {
         "per_game_polish": "medium",

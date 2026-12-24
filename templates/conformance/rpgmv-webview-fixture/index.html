@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portify Conformance Fixture</title>
+<style>html,body{margin:0;background:#101418;color:#e8eef4;font-family:sans-serif}canvas{display:block;margin:16px auto;background:#000}#state{text-align:center}</style>
+</head>
+<body>
+<div id="state">title</div>
+<canvas id="game" width="320" height="240"></canvas>
+<video id="probe" src="movies/probe.mp4" width="64" height="64" muted playsinline preload="auto"></video>
+<!-- Copy portify-rpgmv-shim.js from templates/shells/rpgmv-webview/ beside
+     this file when deploying the fixture into a shell. The shim must load
+     before fixture.js so the health emitter and storage bridge install. -->
+<script src="portify-rpgmv-shim.js"></script>
+<script src="fixture.js"></script>
+</body>
+</html>

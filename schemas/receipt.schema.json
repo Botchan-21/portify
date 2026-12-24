@@ -47,7 +47,9 @@
         "evidence",
         "tools",
         "publish-check",
-        "patch"
+        "patch",
+        "template-conformance",
+        "checkpoint"
       ]
     },
     "lane": {
@@ -58,7 +60,8 @@
         "adb",
         "avd",
         "pc",
-        "parity"
+        "parity",
+        "import"
       ]
     },
     "timestamp": {
@@ -391,6 +394,47 @@
       "items": {
         "type": "string"
       }
+    },
+    "device_fingerprint": {
+      "description": "Structured device provenance (v3.11.0): device_class physical|avd|headless|unknown, model, sdk, abi, page_size, webview_version, fingerprint_sha256. Serial-free."
+    },
+    "device_class": {
+      "description": "Device class of this run (v3.11.0)."
+    },
+    "scenario": {
+      "description": "Scenario runner per-step receipt (v3.11.0)."
+    },
+    "behavior": {
+      "description": "Behavior-gate evidence summary (v3.11.0): expectations, overrides, GATE_BYPASS hits."
+    },
+    "perf_adapter": {
+      "description": "Compat-layer PERF adapter evidence with provenance (v3.11.0)."
+    },
+    "class_profiles": {
+      "description": "Class profile inspections (doctor)."
+    },
+    "asset_risk_checklist": {
+      "description": "Asset-risk VIDEO/PERF checklist (doctor)."
+    },
+    "result_label": {
+      "description": "Human verdict label when it differs from result (e.g. headless runtime-untested)."
+    },
+    "boot": {
+      "description": "Boot evidence status: tested|untested|failed."
+    },
+    "device_guard": {
+      "description": "Foreground guard record for intrusive adb actions."
+    },
+    "template": {
+      "type": "string",
+      "description": "Shell template id (template conformance receipts)."
+    },
+    "imported_digest_sha256": {
+      "type": "string",
+      "description": "Digest of an imported conformance receipt, verified before import."
+    },
+    "checkpoint_request": {
+      "type": "object"
     }
   }
 }

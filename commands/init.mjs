@@ -249,6 +249,7 @@ export function cmdInit(args) {
 
   const plan = {
     schema_version: "1.0",
+    portify_version: VERSION,
     game_id: id,
     game_title: id,
     source_platform: from,

@@ -5,13 +5,14 @@ import { validateProjectContracts } from "../lib/schema.mjs";
 import { matchFailurePatterns } from "../lib/matrix.mjs";
 import { walkFiles, scanSourceGameDir } from "../lib/probes.mjs";
 import { matchRuntimeForDetection, evaluateFootprintAgainstTiers, computeFeasibilityScores } from "../lib/runtime.mjs";
-import { PORTIFY_ROOT, overall, exitCodeForResult, writeReceipt, tokenizeName, printSummary } from "./_shared.mjs";
-import { loadPathRegistry } from "../lib/paths.mjs";
+import { PORTIFY_ROOT, VERSION, overall, exitCodeForResult, writeReceipt, tokenizeName, printSummary } from "./_shared.mjs";
+import { loadPathRegistry, codeOriginVerdict, livingPathsForCodeOrigin } from "../lib/paths.mjs";
 import { blockersFromChecks, validateBlockers, deriveFeasibility, rankPaths } from "../lib/frontier.mjs";
 import { loadBifrostReport, describeBifrostSummary } from "../lib/bifrost-report.mjs";
 import { evidenceChecks, parseRequiredEvidence, attachEvidenceRefs } from "../lib/evidence-integration.mjs";
 import { inspectClassProfilesForSource } from "../lib/class-profiles.mjs";
 import { analyzeAssetRisk } from "../lib/asset-risk.mjs";
+import { buildDoctorBundle } from "../lib/redact.mjs";
 
 export function cmdDoctor(args) {
   const projectDir = path.resolve(args.project || ".");
@@ -19,30 +20,41 @@ export function cmdDoctor(args) {
   let conditional = false;
 
   if (profile && plan) {
-    if (profile.game.code_origin === "binary_only" && plan.selected_path === "decomp-reimpl") {
+    // v3.11.0: verdict comes from patterns/path-registry.json
+    // (code_origin_compat), the single source of truth. The old
+    // hand-written whitelist rejected compat-layer on binary_only while
+    // its own error message suggested compat-layer.
+    const registry = loadPathRegistry(PORTIFY_ROOT);
+    const origin = profile.game.code_origin;
+    const { verdict } = codeOriginVerdict(registry, plan.selected_path, origin);
+    if (verdict === "fail") {
+      conditional = true;
+      const living = livingPathsForCodeOrigin(registry, origin);
+      checks.push({
+        id: "doctor.code-origin",
+        status: "fail",
+        message:
+          `code_origin is '${origin}' and selected_path '${plan.selected_path}' has no known route from that origin (registry verdict: fail); this is FRONTIER, not proven impossible. ` +
+          `Run \`portify paths rank\` and switch selected_path to a living family for '${origin}' (registry pass: ${living.join(", ") || "none"}).`,
+      });
+    } else if (verdict === "warn") {
       conditional = true;
       checks.push({
         id: "doctor.code-origin",
         status: "warn",
         message:
-          "code_origin is 'binary_only' with path 'decomp-reimpl' — valid for clean-room engine reimplementation (consider setting code_origin: 'clean_room_reimpl' once engine scaffold exists).",
-      });
-    } else if (
-      profile.game.code_origin === "binary_only" &&
-      !["embedded-emulator", "static-recomp", "engine-runtime-swap"].includes(plan.selected_path)
-    ) {
-      conditional = true;
-      checks.push({
-        id: "doctor.code-origin",
-        status: "fail",
-        message:
-          "code_origin is 'binary_only' and the selected path has no known route from binary only; this is FRONTIER, not proven impossible. Run `portify paths rank` and switch selected_path to a living family (for example 'embedded-emulator', 'static-recomp', 'engine-runtime-swap', 'compat-layer', or 'decomp-reimpl' clean-room).",
+          `code_origin '${origin}' with path '${plan.selected_path}' has a route with a named caveat (registry verdict: warn)` +
+          (origin === "binary_only" && plan.selected_path === "decomp-reimpl"
+            ? " — valid for clean-room engine reimplementation (consider setting code_origin: 'clean_room_reimpl' once engine scaffold exists)."
+            : plan.selected_path === "remote-stream"
+              ? " — remote-stream is not a port and cannot claim PLAYABLE_OK from streamed frames."
+              : " — name the caveat in the plan before claiming feasibility."),
       });
     } else {
       checks.push({
         id: "doctor.code-origin",
         status: "pass",
-        message: `code_origin '${profile.game.code_origin}' compatible with path '${plan.selected_path}'`,
+        message: `code_origin '${origin}' compatible with path '${plan.selected_path}' (registry verdict: pass)`,
       });
     }
 
@@ -468,7 +480,7 @@ export function cmdDoctor(args) {
       : "requires_cooker=false (Direct Import ready: standard ZIP/web/RPGMV/Ren'Py assets can stream directly on-device)",
   });
 
-  const blockers = blockersFromChecks(checks);
+  let blockers = blockersFromChecks(checks);
   const blockerErrors = validateBlockers(blockers);
   if (blockerErrors.length > 0) {
     checks.push({
@@ -488,13 +500,72 @@ export function cmdDoctor(args) {
   for (const profile of classProfiles) {
     const needsConditional = profile.profile_id === "n64-static-recomp" ? !profile.ready_for_static_recomp
       : profile.profile_id === "electron-asar" ? profile.native_addons.length > 0
-      : profile.native_boundaries.length > 0;
+      : profile.profile_id === "win32-compat-layer" ? Boolean(profile.graphics_api || profile.anti_tamper?.length)
+      : (profile.native_boundaries || []).length > 0;
     if (needsConditional) conditional = true;
     checks.push({
       id: `doctor.class-profile.${profile.profile_id}`,
       status: needsConditional ? "warn" : "pass",
       message: `${profile.profile_id} detected (${profile.maturity}); unknowns: ${profile.unknowns.join("; ")}`,
     });
+  }
+  // v3.11.0 Win32 compat feasibility: proven game need (PE imports) vs
+  // proven device capability (Bifrost report GPU / declared SoC tier).
+  // This may only lower the verdict; a Bifrost report still never raises
+  // feasibility (3.8.0 rule), and import evidence is not runtime proof.
+  const win32Profile = classProfiles.find((p) => p.profile_id === "win32-compat-layer");
+  if (win32Profile) {
+    let tierLabel = "";
+    try {
+      const tiers = JSON.parse(fs.readFileSync(path.join(PORTIFY_ROOT, "patterns", "soc-tiers.json"), "utf8")).tiers;
+      const tierId = args.tier || plan?.performance?.target_tier || null;
+      tierLabel = tiers.find((t) => t.id === tierId)?.label || "";
+    } catch {}
+    const deviceEvidence = [bifrostSummary?.gpu_name || "", tierLabel].join(" ");
+    const knownMaliG5 = /Mali-G5[0-9]/i.test(deviceEvidence);
+    const api = win32Profile.graphics_api;
+    if (api === "d3d12" && knownMaliG5) {
+      conditional = true;
+      checks.push({
+        id: "doctor.win32-compat-dx12",
+        status: "fail",
+        message: `Win32 compat blocker at doctor time: ${win32Profile.executable} imports d3d12.dll (${win32Profile.feature_level_implied}) but the proven target device class (${deviceEvidence.trim()}) has no DirectX 12 route through Wine/Box64/VKD3D on Mali-G5x — this is the blocker field ports otherwise discover on the phone. FRONTIER, not proven impossible for every layer/device.`,
+        repair_hint: "Target a device/layer with proven DX12-class support, find a d3d11 renderer path in the game, or record a Frontier experiment; do not plan a playable claim on this GPU class.",
+      });
+    } else if (api === "d3d12") {
+      conditional = true;
+      checks.push({
+        id: "doctor.win32-compat-dx12",
+        status: "warn",
+        message: `Win32 compat: ${win32Profile.executable} imports d3d12.dll (${win32Profile.feature_level_implied}); no proven target-GPU capability supplied (pass --bifrost-report or --tier), so DX12 feasibility is unproven, not feasible.`,
+        repair_hint: "Supply a Bifrost device report or declared SoC tier so doctor can compare need vs capability before device time.",
+      });
+    } else if (api === "d3d11" || api === "d3d10" || api === "d3d9") {
+      conditional = true;
+      checks.push({
+        id: "doctor.win32-compat-graphics",
+        status: "warn",
+        message: `Win32 compat: ${win32Profile.executable} imports ${api} (${win32Profile.feature_level_implied}); CONDITIONAL via DXVK translation over Vulkan — descriptor-indexing and feature support on the target Mali/Adreno driver remain device-proven only, and dynamic loading can still reach other APIs.`,
+        repair_hint: "Plan DXVK + a device descriptor-indexing probe early; PERF needs a declared adapter (performance.adapter) or health emitter.",
+      });
+    } else if (api) {
+      conditional = true;
+      checks.push({
+        id: "doctor.win32-compat-graphics",
+        status: "warn",
+        message: `Win32 compat: ${win32Profile.executable} imports ${api} (${win32Profile.feature_level_implied}); translation/driver capability on the target device is unproven.`,
+      });
+    }
+    if (win32Profile.anti_tamper?.length) {
+      conditional = true;
+      checks.push({
+        id: "doctor.win32-compat-anti-tamper",
+        status: "warn",
+        message: `Win32 compat anti-tamper/platform markers in ${win32Profile.executable}: ${win32Profile.anti_tamper.join("; ")}. Compat layers routinely fail here; a lawful DRM-free build is the clean route.`,
+      });
+    }
+    // Blockers recomputed so the DX12 check becomes a Frontier blocker.
+    blockers = blockersFromChecks(checks);
   }
   const feasibility = deriveFeasibility(blockers, { conditional });
   const rankedPaths = rankPaths(loadPathRegistry(PORTIFY_ROOT), {
@@ -555,5 +626,14 @@ export function cmdDoctor(args) {
   });
 
   printSummary("doctor", receipt, outPath);
+  if (args.bundle !== undefined) {
+    const bundlePath = args.bundle === true
+      ? path.join(projectDir, "receipts", "doctor-bundle.json")
+      : path.resolve(String(args.bundle));
+    const bundle = buildDoctorBundle({ receipt, projectDir, version: VERSION });
+    fs.mkdirSync(path.dirname(bundlePath), { recursive: true });
+    fs.writeFileSync(bundlePath, JSON.stringify(bundle, null, 2) + "\n", "utf8");
+    console.log(`Doctor bundle (redacted, review before sharing): ${bundlePath}`);
+  }
   process.exitCode = exitCodeForResult(result);
 }

@@ -4,7 +4,7 @@
   "tiers": [
     {
       "id": "tier-1gb-handheld",
-      "label": "Tier 1 — 1 GB Budget Handheld (RK3326 / Allwinner H700, Mali-G31 MP2)",
+      "label": "Tier 1 \u2014 1 GB Budget Handheld (RK3326 / Allwinner H700, Mali-G31 MP2)",
       "ram_mb": 1024,
       "texture_budget_mb": 128,
       "max_texture_dim": 1024,
@@ -23,7 +23,7 @@
     },
     {
       "id": "tier-2gb-entry",
-      "label": "Tier 2 — 2 GB Entry Handheld/Phone (RK3566 Mali-G52 / A133P PowerVR GE8300)",
+      "label": "Tier 2 \u2014 2 GB Entry Handheld/Phone (RK3566 Mali-G52 / A133P PowerVR GE8300)",
       "ram_mb": 2048,
       "texture_budget_mb": 256,
       "max_texture_dim": 2048,
@@ -43,7 +43,7 @@
     },
     {
       "id": "tier-4gb-mid",
-      "label": "Tier 3 — 4 GB Mid-Range Android/Handheld (Adreno 610 / Mali-G57 / Snapdragon 662)",
+      "label": "Tier 3 \u2014 4 GB Mid-Range Android/Handheld (Adreno 610 / Mali-G57 / Snapdragon 662)",
       "ram_mb": 4096,
       "texture_budget_mb": 384,
       "max_texture_dim": 2048,
@@ -62,7 +62,7 @@
     },
     {
       "id": "tier-8gb-flagship",
-      "label": "Tier 4 — 8+ GB Modern Flagship (Snapdragon 865–8 Elite Adreno / Xclipse / RK3588)",
+      "label": "Tier 4 \u2014 8+ GB Modern Flagship (Snapdragon 865\u20138 Elite Adreno / Xclipse / RK3588)",
       "ram_mb": 8192,
       "texture_budget_mb": 768,
       "max_texture_dim": 4096,
@@ -79,5 +79,18 @@
         "provisional": true
       }
     }
-  ]
+  ],
+  "calibration_entries": [],
+  "calibration_format": {
+    "description": "Provenance-bound calibration entries (v3.11.0). Budgets stay provisional until reviewed physical-device entries exist; recording an entry never flips provisional automatically. Validated by lib/soc-calibration.mjs.",
+    "required_fields": [
+      "tier_id",
+      "device_model",
+      "device_class (physical)",
+      "fingerprint_sha256",
+      "receipt_digest_sha256",
+      "measured_p99_ms",
+      "measured_at"
+    ]
+  }
 }

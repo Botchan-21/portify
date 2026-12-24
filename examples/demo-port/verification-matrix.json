@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.1",
+  "schema_version": "1.2",
   "game_id": "demo-action-rpg",
   "updated_at": "2026-12-17T10:01:49.597Z",
   "repo_commit": "1dbc07f",
@@ -11,7 +11,9 @@
       "receipt": "gate-verify-adb.json",
       "updated_at": "2026-12-17T10:01:49.597Z",
       "repo_commit": "1dbc07f",
-      "apk_sha256": null
+      "apk_sha256": null,
+      "device_class": "unknown",
+      "fingerprint_sha256": null
     },
     "VISUAL": {
       "status": "not_run",
@@ -19,7 +21,9 @@
       "receipt": null,
       "updated_at": null,
       "repo_commit": null,
-      "apk_sha256": null
+      "apk_sha256": null,
+      "device_class": "unknown",
+      "fingerprint_sha256": null
     },
     "INPUT": {
       "status": "not_run",
@@ -27,7 +31,9 @@
       "receipt": null,
       "updated_at": null,
       "repo_commit": null,
-      "apk_sha256": null
+      "apk_sha256": null,
+      "device_class": "unknown",
+      "fingerprint_sha256": null
     },
     "AUDIO": {
       "status": "not_run",
@@ -35,7 +41,9 @@
       "receipt": null,
       "updated_at": null,
       "repo_commit": null,
-      "apk_sha256": null
+      "apk_sha256": null,
+      "device_class": "unknown",
+      "fingerprint_sha256": null
     },
     "VIDEO": {
       "status": "not_run",
@@ -43,7 +51,9 @@
       "receipt": null,
       "updated_at": null,
       "repo_commit": null,
-      "apk_sha256": null
+      "apk_sha256": null,
+      "device_class": "unknown",
+      "fingerprint_sha256": null
     },
     "LIFECYCLE": {
       "status": "not_run",
@@ -51,7 +61,9 @@
       "receipt": null,
       "updated_at": null,
       "repo_commit": null,
-      "apk_sha256": null
+      "apk_sha256": null,
+      "device_class": "unknown",
+      "fingerprint_sha256": null
     },
     "PARITY": {
       "status": "not_run",
@@ -59,7 +71,9 @@
       "receipt": null,
       "updated_at": null,
       "repo_commit": null,
-      "apk_sha256": null
+      "apk_sha256": null,
+      "device_class": "unknown",
+      "fingerprint_sha256": null
     },
     "SOAK": {
       "status": "not_run",
@@ -67,7 +81,9 @@
       "receipt": null,
       "updated_at": null,
       "repo_commit": null,
-      "apk_sha256": null
+      "apk_sha256": null,
+      "device_class": "unknown",
+      "fingerprint_sha256": null
     },
     "PERF": {
       "status": "not_run",
@@ -75,7 +91,9 @@
       "receipt": null,
       "updated_at": null,
       "repo_commit": null,
-      "apk_sha256": null
+      "apk_sha256": null,
+      "device_class": "unknown",
+      "fingerprint_sha256": null
     }
   },
   "human_signoff": {
@@ -86,5 +104,7 @@
     "repo_commit": "",
     "apk_sha256": null
   },
-  "playable_ok": false
+  "playable_ok": false,
+  "migrated_at": "2026-12-24T09:58:11.620Z",
+  "migrated_from": "1.1"
 }
