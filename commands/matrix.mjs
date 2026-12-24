@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { readJsonSafe } from "../lib/schema.mjs";
-import { MATRIX_GATES, VALID_GATE_STATUSES, updateMatrix, annotateMatrixStaleness } from "../lib/matrix.mjs";
+import { MATRIX_GATES, VALID_GATE_STATUSES, updateMatrix, annotateMatrixStaleness, playableProvenanceProblems } from "../lib/matrix.mjs";
 import { sha256File, getGitInfo, isCommitStaleForProject } from "./_shared.mjs";
 
 export function cmdMatrix(args) {
@@ -22,7 +22,12 @@ export function cmdMatrix(args) {
       console.error('Setting a gate to \'not_applicable\' requires --reason "..."');
       process.exit(2);
     }
-    updates[g] = { status: st, reason: args.reason || "Updated via portify matrix" };
+    const deviceClass = args["device-class"] || "unknown";
+    if (!["physical", "avd", "headless", "unknown"].includes(deviceClass)) {
+      console.error(`Invalid --device-class '${deviceClass}'. Valid: physical, avd, headless, unknown. Manual gate updates default to unknown; claiming physical is a human attestation recorded with the gate.`);
+      process.exit(2);
+    }
+    updates[g] = { status: st, reason: args.reason || "Updated via portify matrix", device_class: deviceClass };
   }
   const { matrixPath, matrix } = updateMatrix(projectDir, plan?.game_id || "unknown", updates, {
     repoCommit: currentGit.commit,
@@ -59,7 +64,7 @@ export function cmdMatrix(args) {
   for (const g of MATRIX_GATES) {
     const e = liveMatrix.gates[g];
     const label = `${e.status.toUpperCase()}${e.stale ? " (STALE)" : ""}`;
-    console.log(`  ${g.padEnd(10)} : ${label.padEnd(18)} ${e.reason ? `- ${e.reason}` : ""}`);
+    console.log(`  ${g.padEnd(10)} : ${label.padEnd(18)} [${e.device_class || "unknown"}] ${e.reason ? `- ${e.reason}` : ""}`);
   }
   console.log(
     `  SIGNOFF    : ${
@@ -69,5 +74,8 @@ export function cmdMatrix(args) {
     }`
   );
   console.log(`  PLAYABLE   : ${liveMatrix.playable_ok ? "PLAYABLE_OK" : "NOT PLAYABLE YET"}`);
+  for (const problem of playableProvenanceProblems(liveMatrix)) {
+    console.log(`  PROVENANCE : ${problem}`);
+  }
   console.log(`  File       : ${matrixPath}\n`);
 }

@@ -164,6 +164,31 @@
       "tool_ids": [
         "compat-layer-tools"
       ]
+    },
+    {
+      "id": "win32-compat-layer",
+      "title": "Win32 x64 compat layer (Wine/Box64/VKD3D-class)",
+      "maturity": "experimental",
+      "path_families": [
+        "compat-layer",
+        "lazy-jit-hybrid"
+      ],
+      "required_evidence": [
+        "pe-import-inventory",
+        "graphics-api-vs-device-capability",
+        "perf-adapter-or-health-emitter",
+        "real-pilot"
+      ],
+      "unknowns": [
+        "Import table is not runtime behavior: dynamic LoadLibrary can reach APIs the imports do not name",
+        "No real Win32 pilot has passed class gates; maturity stays experimental"
+      ],
+      "prerequisites": [
+        "pe-import-probe"
+      ],
+      "tool_ids": [
+        "portify-probe"
+      ]
     }
   ]
 }

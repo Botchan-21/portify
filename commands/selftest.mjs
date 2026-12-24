@@ -13,7 +13,7 @@ import { inspectGameMakerArchive, detectPsPkg, isPsLicenseName } from "../lib/pr
 import { auditShaderDir } from "../lib/tooling.mjs";
 import { normalizeCrlfBuffer } from "../templates/cooker/cook-manifest.mjs";
 import { VERSION, PORTIFY_ROOT } from "./_shared.mjs";
-import { loadPathRegistry, validatePathRegistry, checkPathConsistency, familyIds, modifierIds } from "../lib/paths.mjs";
+import { loadPathRegistry, validatePathRegistry, checkPathConsistency, familyIds, modifierIds, codeOriginVerdict } from "../lib/paths.mjs";
 import { blockersFromChecks, validateBlockers, deriveFeasibility, rankPaths, normalizeFeasibility } from "../lib/frontier.mjs";
 import { defaultBudget, governExperiment, verifyLedger, entryHash } from "../lib/frontier-ledger.mjs";
 import { addOracle, lockOracle, runOracle, verifyOracleIntegrity, loadOracles, getOracle, confirmationGate } from "../lib/oracle.mjs";
@@ -21,7 +21,11 @@ import { defaultSandboxPolicy, validateSandboxPolicy } from "../lib/sandbox.mjs"
 import { detectBackend, buildSandboxCommand } from "../lib/sandbox-backend.mjs";
 import { runEscapeTest, gateStatus, policyHash } from "../lib/sandbox-escape.mjs";
 import { initVerifier, loadVerifier, signVerdict, verifyVerdictSignature } from "../lib/verifier.mjs";
-import { lintClaims } from "../lib/claims.mjs";
+import { lintClaims, lintTemplateClaims } from "../lib/claims.mjs";
+import { detectGateBypass } from "../lib/behavior.mjs";
+import { validateScenario } from "../lib/scenario.mjs";
+import { validateCalibrationEntry, validateCalibrationEntries } from "../lib/soc-calibration.mjs";
+import { inspectPeImports } from "../lib/pe-probe.mjs";
 import { promotionCandidates, applyPromotion } from "../lib/promote.mjs";
 import { addMemoryEntry, searchMemory, validateMemoryEntry } from "../lib/memory.mjs";
 import { validateBifrostDeviceReport, summarizeBifrostReport } from "../lib/bifrost-report.mjs";
@@ -1061,6 +1065,157 @@ export function cmdSelftest() {
     });
   } finally {
     fs.rmSync(ciTmp, { recursive: true, force: true });
+  }
+
+  // 54. Sabotage: doctor code-origin verdicts come from the registry and
+  // a registry missing a verdict is drift, not a silent pass (v3.11.0)
+  {
+    const registry = loadPathRegistry(PORTIFY_ROOT);
+    const drifted = structuredClone(registry);
+    delete drifted.paths[0].code_origin_compat.binary_only;
+    results.push({
+      id: "sabotage.code-origin-registry",
+      pass:
+        codeOriginVerdict(registry, "compat-layer", "binary_only").verdict === "pass" &&
+        codeOriginVerdict(registry, "engine-rebuild", "binary_only").verdict === "fail" &&
+        codeOriginVerdict(registry, "no-such-path", "binary_only").verdict === "fail" &&
+        validatePathRegistry(registry).length === 0 &&
+        validatePathRegistry(drifted).length > 0,
+      detail: "compat-layer/binary_only passes, engine-rebuild/binary_only fails, unknown path fails closed, missing verdict is registry drift",
+    });
+  }
+
+  // 55. Sabotage: playable_ok needs BOOT+PERF physical provenance;
+  // AVD-only or legacy-unknown provenance lapses it (v3.11.0)
+  {
+    const build = (bootClass, perfClass) => {
+      const m = createDefaultMatrix("selftest", "untracked");
+      for (const g of MATRIX_GATES) {
+        m.gates[g] = { ...m.gates[g], status: "pass", reason: "selftest", device_class: "avd" };
+      }
+      m.gates.BOOT.device_class = bootClass;
+      m.gates.PERF.device_class = perfClass;
+      m.human_signoff = { ...m.human_signoff, approved: true, reviewer: "selftest" };
+      return m;
+    };
+    const legacy = build("physical", "physical");
+    delete legacy.gates.BOOT.device_class;
+    results.push({
+      id: "sabotage.playable-provenance",
+      pass:
+        recomputePlayableOk(build("avd", "avd")) === false &&
+        recomputePlayableOk(build("physical", "avd")) === false &&
+        recomputePlayableOk(build("physical", "physical")) === true &&
+        recomputePlayableOk(legacy) === false,
+      detail: "all-gates-pass + signoff is not playable on AVD BOOT/PERF or legacy unknown provenance; physical BOOT+PERF is",
+    });
+  }
+
+  // 56. Sabotage: watchdog/GATE_BYPASS log evidence is detected, clean
+  // playback log is not flagged (v3.11.0)
+  results.push({
+    id: "sabotage.gate-bypass-detection",
+    pass:
+      detectGateBypass("VideoPlayer watchdog: skipping video, releasing gate").length > 0 &&
+      detectGateBypass("GATE_BYPASS video_skipped=1").length > 0 &&
+      detectGateBypass("PortifyHealth state=gameplay video_frames=120").length === 0,
+    detail: "watchdog skip and GATE_BYPASS marker detected; clean health log untouched",
+  });
+
+  // 57. Sabotage: scenario schema rejects unknown steps, accepts a
+  // minimal valid scenario (v3.11.0)
+  results.push({
+    id: "sabotage.scenario-validation",
+    pass:
+      validateScenario({ schema_version: "1.0", id: "x", steps: [{ type: "teleport" }] }).length > 0 &&
+      validateScenario({ schema_version: "1.0", id: "x", steps: [{ type: "launch" }, { type: "assert_state", state: "title" }] }).length === 0,
+    detail: "unknown step type is a schema error, never silently ignored",
+  });
+
+  // 58. Sabotage: repo template READMEs carry no unmarked strong claims
+  // (v3.11.0 claims lint over templates)
+  {
+    const findings = lintTemplateClaims(PORTIFY_ROOT);
+    results.push({
+      id: "sabotage.template-claims-lint",
+      pass: findings.length === 0,
+      detail: findings.length === 0
+        ? "every strong template claim carries [test:<id>] or UNVERIFIED"
+        : `unmarked template claims: ${findings.map((f) => `${f.file}:${f.line}`).join(", ")}`,
+    });
+  }
+
+  // 59. Sabotage: SoC calibration entries without provenance are
+  // rejected, a provenance-bound entry validates, budgets stay
+  // provisional (v3.11.0 format only, no invented numbers)
+  {
+    const tiersData = JSON.parse(fs.readFileSync(path.join(PORTIFY_ROOT, "patterns", "soc-tiers.json"), "utf8"));
+    const valid = {
+      tier_id: tiersData.tiers[0].id,
+      device_model: "Selftest Phone",
+      device_class: "physical",
+      fingerprint_sha256: "a".repeat(64),
+      receipt_digest_sha256: "b".repeat(64),
+      measured_p99_ms: 16.7,
+      measured_at: "2026-12-24T00:00:00.000Z",
+    };
+    results.push({
+      id: "sabotage.soc-calibration-format",
+      pass:
+        validateCalibrationEntries(tiersData).length === 0 &&
+        validateCalibrationEntry({ tier_id: valid.tier_id, measured_p99_ms: 10 }, tiersData.tiers).length > 0 &&
+        validateCalibrationEntry({ ...valid, device_class: "avd" }, tiersData.tiers).length > 0 &&
+        validateCalibrationEntry(valid, tiersData.tiers).length === 0 &&
+        tiersData.tiers.every((t) => t.perf_budget?.provisional === true),
+      detail: "anecdote/AVD calibration rejected, physical provenance-bound entry accepted, all tier budgets remain provisional",
+    });
+  }
+
+  // 60. Sabotage: PE import probe reads a synthetic d3d11 import and
+  // refuses non-PE input (v3.11.0 Win32 compat profile)
+  {
+    const peTmp = fs.mkdtempSync(path.join(os.tmpdir(), "portify-selftest-pe-"));
+    try {
+      const peOff = 0x80, optSize = 240, rdataRva = 0x2000, rdataOff = 0x400;
+      const buf = Buffer.alloc(0x800);
+      buf.write("MZ", 0, "ascii");
+      buf.writeUInt32LE(peOff, 60);
+      buf.write("PE\0\0", peOff, "ascii");
+      buf.writeUInt16LE(0x8664, peOff + 4);
+      buf.writeUInt16LE(2, peOff + 6);
+      buf.writeUInt16LE(optSize, peOff + 20);
+      const optOff = peOff + 24;
+      buf.writeUInt16LE(0x20b, optOff);
+      buf.writeUInt32LE(16, optOff + 108);
+      buf.writeUInt32LE(rdataRva, optOff + 112 + 8);
+      buf.writeUInt32LE(40, optOff + 112 + 12);
+      [".text", ".rdata"].forEach((name, i) => {
+        const sOff = peOff + 24 + optSize + i * 40;
+        buf.write(name, sOff, "ascii");
+        buf.writeUInt32LE(0x1000, sOff + 8);
+        buf.writeUInt32LE(i === 0 ? 0x1000 : rdataRva, sOff + 12);
+        buf.writeUInt32LE(0x400, sOff + 16);
+        buf.writeUInt32LE(i === 0 ? 0x200 : rdataOff, sOff + 20);
+      });
+      buf.writeUInt32LE(rdataRva + 40, rdataOff + 12);
+      buf.write("d3d11.dll\0", rdataOff + 40, "ascii");
+      const exePath = path.join(peTmp, "game.exe");
+      fs.writeFileSync(exePath, buf);
+      const probe = inspectPeImports(exePath);
+      const notPePath = path.join(peTmp, "notpe.exe");
+      fs.writeFileSync(notPePath, "plain text, not a PE");
+      results.push({
+        id: "sabotage.pe-import-probe",
+        pass:
+          probe?.arch === "x64" &&
+          probe?.graphics_api === "d3d11" &&
+          probe?.imports?.some((i) => /d3d11\.dll/i.test(i)) &&
+          inspectPeImports(notPePath) === null,
+        detail: "synthetic PE32+ d3d11 import inventoried as x64/d3d11; non-PE refused",
+      });
+    } finally {
+      fs.rmSync(peTmp, { recursive: true, force: true });
+    }
   }
 
   const allPassed = results.every((r) => r.pass);

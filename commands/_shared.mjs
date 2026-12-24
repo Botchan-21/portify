@@ -10,7 +10,7 @@ import { validateReceiptObject } from "../lib/schema.mjs";
 export const __filename = fileURLToPath(import.meta.url);
 export const __dirname = path.dirname(__filename);
 export const PORTIFY_ROOT = path.resolve(__dirname, "..");
-export const VERSION = "3.10.1";
+export const VERSION = "3.11.0";
 export const IS_WIN = process.platform === "win32";
 export const EXEC_MAX_BUFFER = 32 * 1024 * 1024;
 export const VALID_LANES = ["headless", "adb", "avd", "pc", "parity"];
@@ -324,9 +324,10 @@ export function tokenizeName(str) {
 export function printSummary(label, receipt, outPath) {
   console.log(`\n=== portify ${label} (v${receipt.portify_version || VERSION}) ===`);
   if (receipt.feasibility) console.log(`Feasibility : ${receipt.feasibility.toUpperCase()}`);
-  const resultLabel = receipt.result === "PASSED" && receipt.boot === "untested"
-    ? "PASSED (headless; boot untested)"
-    : receipt.result || (receipt.passed ? "PASSED" : "FAILED");
+  const resultLabel = receipt.result_label
+    || (receipt.result === "PASSED" && receipt.boot === "untested"
+      ? "PASSED (headless; boot untested)"
+      : receipt.result || (receipt.passed ? "PASSED" : "FAILED"));
   console.log(`Result      : ${resultLabel}`);
   for (const c of receipt.checks) {
     const icon = c.status === "pass" ? "[PASS]" : c.status === "warn" ? "[WARN]" : c.status === "skip" ? "[SKIP]" : "[FAIL]";

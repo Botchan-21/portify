@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { readJsonSafe } from "../lib/schema.mjs";
-import { createDefaultMatrix, annotateMatrixStaleness } from "../lib/matrix.mjs";
+import { createDefaultMatrix, annotateMatrixStaleness, playableProvenanceProblems } from "../lib/matrix.mjs";
 import { PORTIFY_ROOT, VERSION, getGitInfo, isCommitStaleForProject, computeReceiptDigest } from "./_shared.mjs";
 import { summarizeEvidenceStore } from "../lib/evidence.mjs";
 
@@ -82,6 +82,7 @@ export function cmdReport(args) {
     matrix,
     localization,
     unmeasured_gates: unmeasuredGates,
+    provenance_problems: playableProvenanceProblems(matrix),
     matched_patterns: matchedPatterns,
     evidence_summary: summarizeEvidenceStore(projectDir),
     receipts,

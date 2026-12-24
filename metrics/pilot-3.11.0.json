@@ -1,0 +1,58 @@
+{
+  "baseline": {
+    "base_version": "3.10.1",
+    "npm_test": {
+      "passed": 110,
+      "total": 110
+    },
+    "replay": {
+      "passed": 25,
+      "total": 25
+    },
+    "selftest": {
+      "passed": 53,
+      "total": 53
+    }
+  },
+  "final": {
+    "npm_test": {
+      "passed": 120,
+      "total": 120
+    },
+    "replay": {
+      "passed": 25,
+      "total": 25
+    },
+    "sabotage_contracts": "10 v3.11.0 contracts verified red on 3.10.1 (phase 0), green after their phases",
+    "selftest": {
+      "passed": 60,
+      "total": 60
+    }
+  },
+  "limits": [
+    "Physical/AVD template conformance is UNMEASURED: headless fixture checks, synthetic shim harness, and mock-adb scenario tests do not prove WebView runtime; no AVD conformance CI job was added because it could not be proven to run, digest-verified receipt import is the shipped path",
+    "RPGMV health emitter and storage bridge are synthetic-harness proven only; real-device pilot UNMEASURED",
+    "Video preload/decode through virtual-https vs loopback is unresolved until the first device conformance receipt; the fixture trailing-moov MP4 exists to decide it",
+    "Scenario runner proves the written steps only; same-state INPUT evidence proves expected state after input, not causal transition",
+    "Device fingerprint classification can be unknown; manual matrix --device-class physical is attestation, not measurement",
+    "PE import probe is feasibility evidence, not runtime behavior: dynamic LoadLibrary and feature-level negotiation are unproven; Win32 compat pilot UNMEASURED, profile experimental",
+    "PERF adapters measure SurfaceFlinger-presented (gfxinfo) or derived (log-fps) frames, not internal frame time; SoC tier budgets remain provisional, calibration format only, no numbers invented",
+    "Checkpoint requests are local-only (hash-chained ledger, optional verifier signature); no external service, quota, identity, or anti-abuse",
+    "CI android-tools job script proven locally (red without Java, green with JDK 21 against a local SDK); GitHub runner execution is unproven until PR CI runs",
+    "No BETA/STABLE claim; SOAK stays manual; playable_ok still requires explicit human signoff plus BOOT+PERF physical provenance"
+  ],
+  "pilot_outcome_metrics": {
+    "ci_android_tools_github_runner": "UNMEASURED",
+    "perf_adapter_real_device": "UNMEASURED",
+    "rpgmv_health_emitter_real_device": "UNMEASURED",
+    "rpgmv_storage_bridge_real_device": "UNMEASURED",
+    "scenario_runner_real_game": "UNMEASURED",
+    "soc_tier_calibration": "UNMEASURED",
+    "template_conformance_avd": "UNMEASURED",
+    "template_conformance_physical": "UNMEASURED",
+    "video_transport_virtual_https_vs_loopback": "UNMEASURED",
+    "win32_compat_real_pilot": "UNMEASURED"
+  },
+  "release": "3.11.0",
+  "schema_version": "1.0"
+}

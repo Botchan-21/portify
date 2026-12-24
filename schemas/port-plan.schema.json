@@ -108,9 +108,29 @@
         "p99_ms_max": { "type": "number", "exclusiveMinimum": 0, "description": "Maximum allowed median frame_p99_ms across gameplay heartbeats." },
         "min_samples": { "type": "integer", "minimum": 1, "description": "Minimum gameplay heartbeats required before the PERF gate can pass." },
         "mode": { "type": "string", "enum": ["enforce", "warn"], "description": "enforce (default) fails verification over budget or without telemetry; warn only downgrades to an INCOMPLETE receipt and never writes PERF pass." },
-        "not_applicable_reason": { "type": "string", "pattern": "\\S", "description": "Written reason the PERF gate does not apply to this title; blank reasons are rejected." }
+        "not_applicable_reason": { "type": "string", "pattern": "\\S", "description": "Written reason the PERF gate does not apply to this title; blank reasons are rejected." },
+        "adapter": {
+          "type": "object",
+          "description": "Compat-layer PERF adapter (v3.11.0): measured frame evidence when the shell emits no PortifyHealth. gfxinfo measures SurfaceFlinger-presented frames, log-fps parses declared FPS log lines; provenance is recorded in the receipt and is not equated with emitter frame_p99_ms. compat-layer + not_applicable_reason without an adapter is INCOMPLETE.",
+          "required": ["kind"],
+          "properties": {
+            "kind": { "type": "string", "enum": ["gfxinfo", "log-fps"] },
+            "log_file": { "type": "string", "description": "FPS log file for kind=log-fps (absolute or project-relative)." }
+          }
+        }
       }
     },
+    "runtime_expectations": {
+      "type": "object",
+      "description": "Behavior expectations for verify (v3.11.0). Declared here (or detected from media assets in the project) so VIDEO/AUDIO gates do not depend on the porter remembering a flag. Flags may add an expectation; subtracting one requires --expectation-reason recorded in the receipt.",
+      "properties": {
+        "expects_video": { "type": "boolean" },
+        "expects_audio": { "type": "boolean" },
+        "video_min_seconds": { "type": "number", "exclusiveMinimum": 0, "description": "Minimum decoded video duration the VIDEO gate must cover (video_frames delta at nominal 30fps, or scenario assert_video)." }
+      }
+    },
+    "min_portify_version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$", "description": "Minimum Portify CLI version this project requires (v3.11.0); validate fails clearly on an older CLI." },
+    "portify_version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$", "description": "Portify version that created/last stamped this plan; validate warns listing gates that changed since." },
     "localization": {
       "type": "object",
       "description": "Localization declaration (v3.10.0). Without it validate/verify are INCOMPLETE: 'not translated' cannot be distinguished from 'translation skipped'. not_applicable requires a written reason; an existing localization.json is still fully enforced.",

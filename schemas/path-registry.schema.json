@@ -212,6 +212,24 @@
           "playbook": {
             "type": "string",
             "minLength": 1
+          },
+          "code_origin_compat": {
+            "type": "object",
+            "description": "Doctor code-origin verdict per port-profile code_origin (v3.11.0): pass = known route, warn = route with a named caveat, fail = no known route. Single source of truth; doctor must not keep a hand-written list.",
+            "required": [
+              "source",
+              "decompiled",
+              "clean_room_reimpl",
+              "static_recomp",
+              "binary_only"
+            ],
+            "properties": {
+              "source": { "type": "string", "enum": ["pass", "warn", "fail"] },
+              "decompiled": { "type": "string", "enum": ["pass", "warn", "fail"] },
+              "clean_room_reimpl": { "type": "string", "enum": ["pass", "warn", "fail"] },
+              "static_recomp": { "type": "string", "enum": ["pass", "warn", "fail"] },
+              "binary_only": { "type": "string", "enum": ["pass", "warn", "fail"] }
+            }
           }
         }
       }

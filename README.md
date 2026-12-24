@@ -1,8 +1,10 @@
-# portify (v3.10.1)
+# portify (v3.11.0)
 
 **Gated, schema-validated AI Agent Skill and deterministic CLI pipeline for cross-platform game porting** — spanning Console → Android, Console → PC, PC → Android, and chained pivots (e.g., Console → PC → Android or Mobile → PC).
 
-> **New in v3.10.1 — Container-index & boot honesty (patch):** `verify.container-index` required in headless (ZIP local/central/CRC, Godot sparsepck staleness, Ren'Py `.rpa`-in-APK refusal), headless Android without `--apk` is INCOMPLETE and labeled `PASSED (headless; boot untested)`, smoke-boot `--install --smoke` with engine crash classification, dialogue-scale localization chunks + coverage gate (schema 1.2, Ren'Py/Godot extractors), `portify patch` bundles, asset-risk VIDEO/PERF checklist. Breaking verdicts are deliberate; real-device pilots UNMEASURED. See `references/container-index.md`.
+> **New in v3.11.0 — Runtime conformance & device truth:** declarative scenario runner (`verify --scenario`, hash-locked, per-step receipt) for import/input/save/video/asset-transport; device fingerprint + per-gate provenance (matrix 1.2; `playable_ok` needs BOOT+PERF on a physical device, legacy provenance = unknown); behavior gates derive video/audio expectations from plan/assets and watchdog `GATE_BYPASS` fails VIDEO; 16 KB claim fail-closed on a 4 KB AVD, dex-only APK labeled arm64-runtime-untested; rpgmv-webview shim emits the `PortifyHealth` telemetry its verify lane requires; template conformance with an own legal HTML5 fixture + digest-verified receipt import (headless pass labeled runtime-untested; AVD/physical UNMEASURED) and template claims lint; Win32 compat-layer class profile with PE import probe (d3d12 on Mali-G5x is a doctor-time Frontier blocker) and gfxinfo/log-fps PERF adapters (compat-layer PERF N/A without adapter = INCOMPLETE); doctor code-origin verdicts derive from the path registry; redacted `doctor --bundle`, validate min-version/gate-drift, local checkpoint requests. Breaking verdicts are deliberate. See `references/runtime-conformance.md`.
+>
+> **v3.10.1 — Container-index & boot honesty (patch):** `verify.container-index` required in headless (ZIP local/central/CRC, Godot sparsepck staleness, Ren'Py `.rpa`-in-APK refusal), headless Android without `--apk` is INCOMPLETE and labeled `PASSED (headless; boot untested)`, smoke-boot `--install --smoke` with engine crash classification, dialogue-scale localization chunks + coverage gate (schema 1.2, Ren'Py/Godot extractors), `portify patch` bundles, asset-risk VIDEO/PERF checklist. Breaking verdicts are deliberate; real-device pilots UNMEASURED. See `references/container-index.md`.
 >
 > **v3.10.0 — Field-proven enforcement:** localization declaration + shared gate in validate/verify/loc (signoff, passes, and per-pass context evidence required), RPGMV loc extractor with honest font metrics, doctor NW.js `require` scan + storage bridge, floating joystick template, state-aware ADB foreground guard, shell-only `publish-check`, version-drift warnings, and the DEP0190 Windows shim fix. Breaking verdicts: projects that passed through these gaps become INCOMPLETE/FAILED until declaration, signoff, and evidence exist. See `references/field-enforcement.md`.
 >
@@ -104,7 +106,7 @@ portify/
 │   ├── port-profile.schema.json    # Facts + evidence per layer, assumptions, pivot history
 │   ├── controls.schema.json        # Action-based state stack, dp safe-area, TAK/FSM inspired
 │   ├── checkpoints.schema.json     # Named visual & parity checkpoints with crop, masks, expects_motion
-│   ├── matrix.schema.json          # 9-Gate Verification Matrix (BOOT..PERF, schema 1.1) + human_signoff
+│   ├── matrix.schema.json          # 9-Gate Verification Matrix (BOOT..PERF, schema 1.2 provenance) + human_signoff
 │   ├── localization.schema.json    # 3-Pass localization entries, pixel box metrics, glossary, SHA-256 staleness
 │   ├── recipegame.schema.json      # Portable zero-asset conversion recipe for portify-pack browser PWA
 │   └── receipt.schema.json         # Cryptographic gate receipts

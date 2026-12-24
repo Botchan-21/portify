@@ -1,6 +1,7 @@
 /** `portify oracle add|lock|run|list` and `portify sandbox policy|audit` */
 import fs from "node:fs";
 import path from "node:path";
+import { PORTIFY_ROOT } from "./_shared.mjs";
 import { frontierDir } from "../lib/frontier-ledger.mjs";
 import {
   loadOracles,
@@ -28,7 +29,7 @@ import {
   signLedgerCheckpoint,
 } from "../lib/verifier.mjs";
 import { loadFrontierState } from "../lib/frontier-ledger.mjs";
-import { lintClaims } from "../lib/claims.mjs";
+import { lintClaims, lintTemplateClaims } from "../lib/claims.mjs";
 import { promotionCandidates, applyPromotion } from "../lib/promote.mjs";
 import { addMemoryEntry, loadMemoryEntries, searchMemory, retractMemoryEntry, memoryDir, memoryHealth } from "../lib/memory.mjs";
 import { runBench } from "../lib/bench.mjs";
@@ -371,7 +372,9 @@ export function cmdClaims(args) {
     console.error(`Unknown claims subcommand '${sub}'. Valid subcommands: lint`);
     process.exit(2);
   }
-  const { findings, support } = lintClaims(projectDir);
+  const { findings, support } = args.templates
+    ? { findings: lintTemplateClaims(PORTIFY_ROOT), support: { verify_result: null, human_signoff: false } }
+    : lintClaims(projectDir);
   if (args.json) {
     console.log(JSON.stringify({ findings, support }, null, 2));
   } else if (findings.length === 0) {

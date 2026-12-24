@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://portify.dev/schemas/matrix.schema.json",
   "title": "Portify 9-Gate Verification Matrix",
-  "description": "Independent verification gates bound to commit & APK digests, including the PERF frame-time gate (schema 1.1, v3.6.0). PLAYABLE_OK requires every applicable gate to pass, remain non-stale, AND have explicit human_signoff. Legacy 1.0 matrices without PERF are read as PERF not_run and lose playable_ok until PERF passes or is not_applicable with a reason.",
+  "description": "Independent verification gates bound to commit & APK digests, including the PERF frame-time gate (1.1, v3.6.0) and per-gate device provenance (schema 1.2, v3.11.0). PLAYABLE_OK requires every applicable gate to pass, remain non-stale, BOOT+PERF passes to carry physical-device provenance, AND explicit human_signoff. Legacy matrices without provenance are read as device_class unknown (never physical) and lose playable_ok until BOOT+PERF are re-proven on a phone; legacy 1.0 matrices without PERF read PERF as not_run.",
   "type": "object",
   "required": [
     "schema_version",
@@ -14,7 +14,7 @@
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "1.1"
+      "const": "1.2"
     },
     "game_id": {
       "type": "string",
@@ -107,7 +107,10 @@
     },
     "playable_ok": {
       "type": "boolean",
-      "description": "True ONLY when all non-N/A gates are 'pass', non-stale against current commit/APK, AND human_signoff.approved === true."
+      "description": "True ONLY when all non-N/A gates are 'pass', non-stale against current commit/APK, BOOT+PERF passes carry device_class 'physical' (v3.11.0), AND human_signoff.approved === true."
+    },
+    "migrated_from": {
+      "type": "string"
     }
   },
   "$defs": {
@@ -151,6 +154,22 @@
             "string",
             "null"
           ]
+        },
+        "device_class": {
+          "enum": [
+            "physical",
+            "avd",
+            "headless",
+            "unknown"
+          ],
+          "description": "Provenance of the run that produced this gate evidence (v3.11.0). Legacy entries without it are unknown, never physical."
+        },
+        "fingerprint_sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Device fingerprint hash of the producing run (serial excluded), or null."
         }
       }
     }

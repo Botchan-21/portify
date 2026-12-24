@@ -91,7 +91,10 @@ class VirtualHttpsVfsIntercept(
         }
 
         val target = resolveFile(url.encodedPath ?: "/")
-            ?: return WebResourceResponse("text/plain", "utf-8", 404, "Not Found", corsHeaders, ByteArrayInputStream(ByteArray(0)))
+        if (target == null) {
+            Log.i("PortifyAsset", "path=${url.encodedPath ?: "/"} status=404 mime=text/plain bytes=0")
+            return WebResourceResponse("text/plain", "utf-8", 404, "Not Found", corsHeaders, ByteArrayInputStream(ByteArray(0)))
+        }
 
         val totalLen = target.length()
         val mime = guessMime(target.name)
@@ -107,11 +110,13 @@ class VirtualHttpsVfsIntercept(
             corsHeaders["Content-Range"] = "bytes ${range.start}-${range.endInclusive}/$totalLen"
             corsHeaders["Content-Length"] = chunkLen.toString()
             val stream = if (method == "HEAD") ByteArrayInputStream(ByteArray(0)) else BoundedFileInputStream(target, range.start, chunkLen)
+            Log.i("PortifyAsset", "path=${url.encodedPath ?: "/"} status=206 mime=$mime bytes=$chunkLen total=$totalLen")
             return WebResourceResponse(mime, null, 206, "Partial Content", corsHeaders, stream)
         }
 
         corsHeaders["Content-Length"] = totalLen.toString()
         val stream = if (method == "HEAD" || totalLen == 0L) ByteArrayInputStream(ByteArray(0)) else BoundedFileInputStream(target, 0L, totalLen)
+        Log.i("PortifyAsset", "path=${url.encodedPath ?: "/"} status=200 mime=$mime bytes=$totalLen total=$totalLen")
         return WebResourceResponse(mime, null, 200, "OK", corsHeaders, stream)
     }
 
