@@ -32,6 +32,9 @@ jobs:
       - name: Run deterministic corpus replay & offline HTML check
         run: npm run replay
 
+      - name: Run ICM catalog structure gate
+        run: npm run check:structure
+      
       - name: Smoke test demo-port contracts & dashboard
         run: |
           node bin/portify.mjs doctor --project examples/demo-port

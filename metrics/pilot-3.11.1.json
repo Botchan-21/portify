@@ -1,0 +1,50 @@
+{
+  "baseline": {
+    "base_version": "3.11.0",
+    "npm_test": {
+      "passed": 120,
+      "total": 120
+    },
+    "replay": {
+      "passed": 25,
+      "total": 25
+    },
+    "selftest": {
+      "passed": 60,
+      "total": 60
+    },
+    "structure_gate": "did not exist; written red first it reported 35 problems against the 3.11.0 tree (11 missing catalog/contract files, RECOVERY-CT.md dead at root, 14 of 27 playbooks missing from llms.txt, 9 dispatched CLI commands unlisted)"
+  },
+  "final": {
+    "npm_test": {
+      "passed": 121,
+      "total": 121
+    },
+    "phase_c_splits": "test monolith 4607 lines -> 8 domain suites + helpers (largest 786, 121/121 test names preserved); commands/verify.mjs 1492 -> 276 orchestration + 5 lane modules; lib/probes.mjs 1378 -> 20-line facade + 7 family modules (21-name public surface identical); commands/oracle.mjs 548/eight verbs -> one module per verb",
+    "replay": {
+      "passed": 25,
+      "total": 25
+    },
+    "selftest": {
+      "passed": 60,
+      "total": 60
+    },
+    "structure_gate": "PASS (27 playbooks, 41 command modules, 58 lib modules, 26 contracts/registries, 11 shells, 35 CLI commands, 9 test files cataloged; catalog links resolve); also wired into CI and the regression suite"
+  },
+  "limits": [
+    "Cold-agent orientation benefit is UNMEASURED: the walk test was performed by the authoring agent against its own catalog, not by a fresh agent in a real session",
+    "Map card line citations are verified against 859bfd4 (v3.11.0 tree) and can drift as cited files change; the structure gate proves catalog completeness and link resolution, not citation freshness",
+    "Prose duplication across README/CHANGELOG/playbooks is assigned a home in map/CONTEXT.md but not machine-proven summary-sized",
+    "No runtime path moved and no CLI behavior changed by design; installed-skill and existing-project compatibility is argued from unchanged paths/contracts, not from a field install test",
+    "examples/demo-port receipts remain frozen at portify 3.0.0; a fresh doctor run on the demo now returns conditional (pivot-delta + decompiled code-origin warn) where the frozen receipt says feasible \u2014 observed during this patch, left as labeled leftover fixture, not silently refreshed",
+    "CI execution of the new structure-gate step is UNMEASURED until the branch runs on GitHub; local gate is green on this machine only",
+    "Phase C is verbatim code motion plus import rewiring; equivalence evidence is the unchanged 121-test suite + selftest + replay passing, not a formal equivalence proof. Split test files run as parallel node --test processes; a future test that assumes suite-wide sequencing or shared temp state could flake in ways the monolith hid"
+  ],
+  "pilot_outcome_metrics": {
+    "ci_structure_gate_github_runner": "UNMEASURED",
+    "cold_agent_orientation": "UNMEASURED",
+    "map_citation_drift_over_time": "UNMEASURED"
+  },
+  "release": "3.11.1",
+  "schema_version": "1.0"
+}

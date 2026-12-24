@@ -10,7 +10,7 @@ import { validateReceiptObject } from "../lib/schema.mjs";
 export const __filename = fileURLToPath(import.meta.url);
 export const __dirname = path.dirname(__filename);
 export const PORTIFY_ROOT = path.resolve(__dirname, "..");
-export const VERSION = "3.11.0";
+export const VERSION = "3.11.1";
 export const IS_WIN = process.platform === "win32";
 export const EXEC_MAX_BUFFER = 32 * 1024 * 1024;
 export const VALID_LANES = ["headless", "adb", "avd", "pc", "parity"];
@@ -338,4 +338,14 @@ export function printSummary(label, receipt, outPath) {
   }
   console.log(`Receipt     : ${outPath}`);
   console.log(`SHA-256     : ${receipt.digest_sha256.slice(0, 16)}...\n`);
+}
+
+/**
+ * Print a list of errors and exit 1. Shared by the verbs split out of the
+ * old commands/oracle.mjs (v3.11.1 Phase C); the "Oracle error" prefix is
+ * historical and preserved so CLI output does not change in a refactor.
+ */
+export function failWithErrors(errors) {
+  console.error(`Oracle error:\n  - ${errors.join("\n  - ")}`);
+  process.exit(1);
 }

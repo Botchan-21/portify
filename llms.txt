@@ -2,29 +2,52 @@
 > Zero-dependency Node.js ESM CLI, JSON schemas, modular porting playbooks, 9-gate verification matrix (incl. PERF frame-time gate), sabotage selftest, and offline single-file HTML dashboard.
 
 ## Core Docs
-- SKILL.md: Canonical AI Agent execution protocol & 6 non-negotiable invariants
-- AGENTS.md: Multi-agent repository conventions & required CI checks
+- AGENTS.md: Entry catalog — task routing, non-negotiable rules, required checks
+- CONTEXT.md: Repo map in one screen (skill + CLI + catalog layer, universes, status)
+- SKILL.md: Canonical AI Agent execution protocol & 9 non-negotiable invariants
 - SPEC.md: Full technical specification
 - docs/TUTORIAL.md: End-to-end tutorial & copy-paste AI agent prompt
-- REFERENCES.md: Reference repositories & architectural lineage
+- REFERENCES.md: Reference repositories & architectural lineage (essay; not the references/ playbook shelf)
+- map/AGENTS.md: System map — object/process cards and change-impact index for editors
+- references/CONTEXT.md: Playbook shelf catalog (which playbook for which decision; load one, not all)
+- commands/CONTEXT.md: CLI verb modules contract
+- lib/CONTEXT.md: Runtime logic modules contract
+- test/CONTEXT.md: Sabotage-first test contract
 
 ## Modular Playbooks (Load On Demand)
 - references/paths.md: 13 path families + 1 modifier (static-recomp, decomp-reimpl, engine-runtime-swap, engine-rebuild, embedded-emulator, lazy-jit-hybrid, direct-isa-shim, hybrid-recomp-emu, compat-layer, managed-vm-relocation, oracle-guided-reimpl, guest-os-virtualization, remote-stream, pivot-delta); registry: patterns/path-registry.json
+- references/compat-layer.md: Wine/Box64/VKD3D compatibility-layer path
+- references/oracle-guided-reimpl.md: Clean-room reimplementation steered by a locked oracle
 - references/console-static-recomp.md: 5-step black-screen diagnosis, VRAM RTT, TEXENV, PMF, Stub Debt, Parity, PGO, Ordered Patches
+- references/lazy-jit-and-direct-shim.md: Lazy JIT hybrid & direct ISA shim paths
+- references/frontier.md: Frontier Mode — blockers, hash-chained experiment ledger, governor, dossier
+- references/sandbox-backends.md: Containment backends unlocking Frontier L3+ (WSL2 distro / linux-userns / honest none)
 - references/lifecycle-pal-vfs.md: SDL3 PAL, surface state machine, atomic/rolling saves, Hang Watchdog, Tombstone Harvester, Driver Auto-Rollback, StorageManager Volumes
 - references/asset-shader-pipeline.md: Asset Cooker, ASTC/ETC2/KTX2, SPIR-V, Unity shader fallback
+- references/cooker-recipes.md: Per-engine cooker recipes (cook vs ship loose)
 - references/lazy-streaming.md: Fixed GPU byte budget LRU (no Android 14+ onTrimMemory), SPSC audio ring, video streaming
-- references/localization-3pass.md: 3-Pass localization engine (portify loc), VWF/FreeType, pixel metrics
 - references/logic-to-control.md: 4-stage verified hooks, PortifyTrace, pointer lift-loss isolation, dual-source gyro
 - references/stubbing-kit.md: PC-to-Android SDK stubbing (Godot, Unity, RPG Maker MV/MZ, RGSS3)
-- references/testing-lanes.md: Multi-lane testing & 8-point torture checklist
+- references/container-index.md: ZIP/PCK/RPA container-index honesty; headless-passed builds that force-closed on device
+- references/testing-lanes.md: Multi-lane testing & torture checklist
 - references/performance.md: PERF frame-time gate (enforce by default), frame_p99_ms telemetry, tier budgets, opt-out rules
-- references/auditable-tools.md: Pinned tool registry, auditable runner, optional REA adapter, class profiles
-- references/evidence-trust.md: Computed T0/T1/T2 evidence trust, negative-claim completeness, structured Evidence IDs
 - references/runtime-conformance.md: Scenario runner, device fingerprint/per-gate provenance (BOOT+PERF physical for playable_ok), behavior gates/GATE_BYPASS, template conformance + receipt import, Win32 PE probe/PERF adapters, doctor bundle, local checkpoint (v3.11.0)
+- references/evidence-trust.md: Computed T0/T1/T2 evidence trust, negative-claim completeness, structured Evidence IDs
+- references/auditable-tools.md: Pinned tool registry, auditable runner, optional REA adapter, class profiles
+- references/bifrost-report.md: Bifrost device reports as doctor/verify evidence (never raises feasibility)
+- references/proof.md: Current proof state & honest boundaries of the Frontier machinery
+- references/frontier-bench.md: Frontier Bench synthetic scenarios & scoring
+- references/localization-3pass.md: 3-Pass localization engine (portify loc), VWF/FreeType, pixel metrics
+- references/field-enforcement.md: Gates added because field ports passed checks they should have failed
+- references/publishing.md: Shell-only publication staging; what may leave the machine in a public repo
+- references/memory.md: Cross-port memory tiers & human-approved promotion (never automatic)
+- references/dogfood-3.4.0.md: Historical v3.4.0 dogfood friction log (provenance, not current rules)
 
 ## CLI Commands
-- portify init | doctor | runtime | validate | verify | evidence | tools | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | patch | template | checkpoint | claims | selftest | trace | pivot | report | paths
+- portify init | doctor | runtime | validate | verify | evidence | tools | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | patch | template | checkpoint | claims | selftest | trace | pivot | report | paths | frontier | oracle | sandbox | verifier | promote | memory | bench | migrate | re | publish-check
+
+## Checks
+- npm test | npm run selftest | npm run replay | npm run check:structure (catalog drift gate: every playbook/module/command cataloged, catalog links resolve)
 
 ## Companion Browser Pack Converter
 - Live PWA: https://botchan-21.github.io/portify-pack/

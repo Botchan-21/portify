@@ -1,3 +1,7 @@
+# Archived session note — v3.0.0 upgrade (historical, not current rules)
+
+> Archived from the repo root in v3.11.1 (ICM restructure). This was a compaction-recovery note for the completed v2.2.0 → v3.0.0 upgrade. It describes no current behavior; current routing is `../../AGENTS.md`, current protocol is `../../SKILL.md`. Kept for provenance only.
+
 [COMPACTION-RECOVERY]
 Route: upgrade-v3-0-0 | workflow=fase1→fase2→fase3→verify | primary=schema engineering / reverse engineering
 Active target: C:\Users\dafic\portify
