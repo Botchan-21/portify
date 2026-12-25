@@ -517,6 +517,18 @@ test("DolRecomp CLI validates standalone DOL and inventories GameCube/Wii codege
       fs.writeFileSync(path.join(path.dirname(stem), "chunks", "chunk_0.c"), "void chunk_0(void) {}\\n");
       console.log(JSON.stringify(args));
     `);
+    // Symlinked parent (macOS /var -> /private/var tmpdirs) canonicalizes
+    // instead of refusing; CI macos proved the refusal broke every run.
+    if (process.platform !== "win32") {
+      const linkParent = path.join(root, "link-parent");
+      fs.symlinkSync(project, linkParent, "dir");
+      const viaLink = adapter.runDolRecomp({
+        capability: "gamecube-static-recomp-codegen", inputPath: dolPath,
+        outputPath: path.join(linkParent, "gc-output-via-link"),
+        executable: fake, projectDir: project,
+      });
+      assert.equal(viaLink.ok, true, (viaLink.reasons || []).join("; "));
+    }
     const outputRoot = path.join(project, "gc-output");
     let res = runCli([
       "tools", "run", "--tool", "dolrecomp", "--capability", "gamecube-static-recomp-codegen",
@@ -991,7 +1003,7 @@ test("v3.12.0 XenonRecomp analyse/codegen contracts close upstream exit-0 traps"
     assert.match(adapter.inspectXenonConfig(missingAddr).errors.join("; "), /restgprlr_14_address/);
 
     const absolute = path.join(work, "absolute.toml");
-    fs.writeFileSync(absolute, `[main]\nfile_path = "${path.join(work, "game.xex")}"\nout_directory_path = "out"\n${addresses}\n`);
+    fs.writeFileSync(absolute, `[main]\nfile_path = ${JSON.stringify(path.join(work, "game.xex"))}\nout_directory_path = "out"\n${addresses}\n`);
     assert.match(adapter.inspectXenonConfig(absolute).errors.join("; "), /must be relative/);
 
     const patched = path.join(work, "patched.toml");
@@ -1054,8 +1066,9 @@ test("v3.12.0 Ghidra headless export validates CSV, JDK probe, and stale-output 
       console.log("headless done");
     `);
     // Probe honors the caller's PATH: fake java visible only when PATH says so.
-    assert.equal(adapter.probeJava({ PATH: path.join(root, "bin") }).major, 25);
-    assert.equal(adapter.probeJava({ PATH: path.join(root, "empty-bin") }).found, false);
+    const probeEnv = { PATH: path.join(root, "bin"), PATHEXT: process.env.PATHEXT || ".COM;.EXE;.BAT;.CMD", SystemRoot: process.env.SystemRoot };
+    assert.equal(adapter.probeJava(probeEnv).major, 25);
+    assert.equal(adapter.probeJava({ ...probeEnv, PATH: path.join(root, "empty-bin") }).found, false);
     const env = { ...process.env, PORTIFY_JAVA_EXECUTABLE: fakeJava };
     const result = adapter.runGhidraHeadlessExport({
       inputPath: binaryPath, outputPath: path.join(project, "export.csv"),
