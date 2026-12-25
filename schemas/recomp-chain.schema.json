@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portify.dev/schemas/recomp-chain.schema.json",
+  "title": "Portify downstream recomp evidence chain",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["schema_version", "kind", "capability", "platform", "codegen_ref", "stages"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "kind": { "type": "string", "const": "recomp-chain-evidence" },
+    "capability": { "type": "string", "minLength": 1 },
+    "platform": { "type": "string", "minLength": 1 },
+    "level_claimed": { "type": "string" },
+    "codegen_ref": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["run_id", "input_sha256", "output_inventory_sha256", "trust_level"],
+      "properties": {
+        "run_id": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "tool_id": { "type": "string" },
+        "tool_pin": { "type": "string" },
+        "input_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "output_inventory_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "trust_level": { "type": "string", "enum": ["T1", "T2"] }
+      }
+    },
+    "runtime": { "type": "object", "additionalProperties": true },
+    "host": { "type": "object", "additionalProperties": true },
+    "stages": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["L3_host_build", "L4_boot", "L5_parity", "L6_perf"],
+      "properties": {
+        "L3_host_build": { "$ref": "#/$defs/stage" },
+        "L4_boot": { "$ref": "#/$defs/stage" },
+        "L5_parity": { "$ref": "#/$defs/stage" },
+        "L6_perf": { "$ref": "#/$defs/stage" }
+      }
+    },
+    "limitations": { "type": "array", "items": { "type": "string" } },
+    "unknowns": { "type": "array", "items": { "type": "string" } }
+  },
+  "$defs": {
+    "stage": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["status"],
+      "properties": {
+        "status": { "type": "string", "enum": ["measured", "blocked_proven", "unmeasured", "not_applicable"] }
+      }
+    }
+  }
+}

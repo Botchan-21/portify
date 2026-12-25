@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "portify Recompilation Ecosystem Catalog",
-  "description": "Structured catalog of static recompilers, runtimes, binary formats, GPU backends, and reference emulators across 20+ platforms distilled from 135-repo research (v3.0.0). Maturity describes Portify's evidence (planned|experimental|beta|stable|frontier), not upstream project popularity; integration describes Portify wiring (catalogued|preflight|runnable|integrated|pilot-verified). N64, GameCube/Wii (DOL+REL), Wii U (RPX), PS2, and Xbox 360 have runnable codegen adapters (DolRecomp synthetic real-tool pilot measured 2026-12-25; the rest fixture-tested); every other platform is catalogued and non-runnable through Portify.",
+  "description": "Structured catalog of static recompilers, runtimes, binary formats, GPU backends, and reference emulators across 20+ platforms distilled from 135-repo research (v3.0.0). Maturity describes Portify's evidence (planned|experimental|beta|stable|frontier), not upstream project popularity; integration describes Portify wiring (catalogued|preflight|runnable|integrated|pilot-verified). N64, GameCube/Wii (DOL+REL), Wii U (RPX), PS2, and Xbox 360 have pilot-verified codegen adapters (real-tool homebrew pilots measured 2026-12-25, recorded per capability in metrics/pilot-3.12.1.json; maturity stays experimental and runtime/boot/parity/PERF claims stay bounded by that ledger); every other platform is catalogued and non-runnable through Portify.",
   "schema_version": "1.0",
   "platforms": [
     {
@@ -118,8 +118,10 @@
       "reference_emulator": "N64Recomp + RT64 / MAME",
       "recompilers": ["N64Recomp", "BanjoRecomp-Android", "Tooie-Recompiled", "ZeldaWWHDRecomp"],
       "maturity": "experimental",
-      "integration": "runnable",
-      "maturity_basis": "Runnable codegen adapter, synthetic-fixture tested; real-tool/build/runtime pilot UNMEASURED"
+      "integration": "pilot-verified",
+      "pilot_capabilities": ["n64-static-recomp-codegen"],
+      "pilot_evidence": ["metrics/pilot-3.12.1.json#n64-static-recomp-codegen"],
+      "maturity_basis": "Pilot-verified codegen: N64Recomp built from pin, ELF and symbols+ROM modes measured on self-written MIT homebrew with relocatable overlay (metrics/pilot-3.12.1.json); not an external title, no RSP/TLB, runtime/boot/parity/PERF UNMEASURED"
     },
     {
       "id": "gc_wii",
@@ -131,8 +133,10 @@
       "reference_emulator": "DolRecomp / RecompCore / Dolphin",
       "recompilers": ["DolRecomp", "RecompCore", "WiiCompiled", "BrawlRecompiled-Android", "3dWorldRecomp"],
       "maturity": "experimental",
-      "integration": "runnable",
-      "maturity_basis": "Runnable DOL + REL single/batch codegen adapter; real tool built from pin and synthetic GC DOL/REL codegen measured 2026-12-25, Wii layout UNMEASURED (title-database fallback rejected); no homebrew/title, runtime, boot, parity, or PERF evidence"
+      "integration": "pilot-verified",
+      "pilot_capabilities": ["gamecube-static-recomp-codegen", "wii-static-recomp-codegen", "gamecube-rel-codegen", "wii-rel-codegen"],
+      "pilot_evidence": ["metrics/pilot-3.12.1.json#gamecube-static-recomp-codegen", "metrics/pilot-3.12.1.json#wii-static-recomp-codegen", "metrics/pilot-3.12.1.json#gamecube-rel-codegen", "metrics/pilot-3.12.1.json#wii-rel-codegen"],
+      "maturity_basis": "Pilot-verified codegen: DolRecomp built from pin, GC DOL (Swiss), Wii DOL (Priiloader, PHB001_generated layout proven) and GC/Wii REL measured on lawful homebrew (metrics/pilot-3.12.1.json); REL input self-built, Wii title ID operator-declared, runtime/boot/parity/PERF UNMEASURED"
     },
     {
       "id": "wii_u",
@@ -144,8 +148,10 @@
       "reference_emulator": "Cemu",
       "recompilers": ["CafeOS+GX2→Vulkan"],
       "maturity": "experimental",
-      "integration": "runnable",
-      "maturity_basis": "Runnable early RPX codegen adapter (espresso CPU, ET_RPL validation); synthetic RPX codegen with real tool built from pin measured 2026-12-25; upstream calls Wii U support early/WIP, no CafeOS/GX2 runtime, boot, parity, or PERF evidence"
+      "integration": "pilot-verified",
+      "pilot_capabilities": ["wiiu-rpx-codegen"],
+      "pilot_evidence": ["metrics/pilot-3.12.1.json#wiiu-rpx-codegen"],
+      "maturity_basis": "Pilot-verified early RPX codegen: DolRecomp built from pin measured on Koopair/Bloopair homebrew RPX, 0 unknown instructions (metrics/pilot-3.12.1.json); upstream Wii U support is early/WIP, no CafeOS/GX2 runtime, boot, parity, or PERF evidence"
     },
     {
       "id": "switch",
@@ -210,8 +216,10 @@
       "reference_emulator": "PS2Recomp / PCSX2",
       "recompilers": ["PS2Recomp", "parasite-eve-pc", "fighters-megamix-recomp"],
       "maturity": "experimental",
-      "integration": "runnable",
-      "maturity_basis": "Runnable codegen adapter, synthetic-fixture tested; real-tool/build/runtime pilot UNMEASURED"
+      "integration": "pilot-verified",
+      "pilot_capabilities": ["ps2-static-recomp-codegen", "ps2-elf-analyzer-fallback"],
+      "pilot_evidence": ["metrics/pilot-3.12.1.json#ps2-static-recomp-codegen", "metrics/pilot-3.12.1.json#ps2-elf-analyzer-fallback"],
+      "maturity_basis": "Pilot-verified codegen + analyzer: PS2Recomp/ps2_analyzer built from pin measured on PS2Grid.elf (408/525 recompiled, 117 stubs), plus L3 host-build-with-stubs and L4-smoke chain evidence (metrics/pilot-3.12.1.json); license unverified, frame was a placeholder, parity/PERF UNMEASURED"
     },
     {
       "id": "psp",
@@ -289,8 +297,10 @@
       "reference_emulator": "Xenia",
       "recompilers": ["XenonRecomp", "ReXGlue SDK", "borderlands-2-android-recomp", "cod4-recomp"],
       "maturity": "experimental",
-      "integration": "runnable",
-      "maturity_basis": "Runnable XenonAnalyse jump-table + XenonRecomp codegen adapters, fixture-tested against upstream exit-0/config traps; no real-tool pilot, no runtime upstream (exceptions unsupported, MMIO unimplemented), boot/parity/PERF UNMEASURED"
+      "integration": "pilot-verified",
+      "pilot_capabilities": ["xbox360-jump-table-analyse", "xbox360-static-recomp-codegen"],
+      "pilot_evidence": ["metrics/pilot-3.12.1.json#xbox360-jump-table-analyse", "metrics/pilot-3.12.1.json#xbox360-static-recomp-codegen"],
+      "maturity_basis": "Pilot-verified analyse + codegen: XenonAnalyse/XenonRecomp built from pin measured on a self-built unencrypted homebrew XEX (metrics/pilot-3.12.1.json); third-party candidates encrypted and not decrypted, 573 unrecognized instructions, no runtime upstream, boot/parity/PERF UNMEASURED"
     },
     {
       "id": "dos_arcade",

@@ -548,6 +548,18 @@ test("DolRecomp CLI validates standalone DOL and inventories GameCube/Wii codege
       schema.loadSchema(path.resolve(__dirname, ".."), "dolrecomp-output.schema.json")
     ), []);
 
+    // Wii without database/titles.txt is refused before the tool runs:
+    // upstream would silently fall back to GameCube/titleless mode.
+    res = runCli([
+      "tools", "run", "--tool", "dolrecomp", "--capability", "wii-static-recomp-codegen",
+      "--input", dolPath, "--output", path.join(project, "wii-no-titles"), "--title-id", "suke01",
+      "--executable", fake, "--project", project, "--json",
+    ]);
+    assert.equal(res.status, 1, res.stdout + res.stderr);
+    assert.match(JSON.parse(res.stdout).reasons.join("; "), /database\/titles\.txt/);
+
+    fs.mkdirSync(path.join(project, "database"), { recursive: true });
+    fs.writeFileSync(path.join(project, "database", "titles.txt"), "SUKE01 = Fixture (operator-authored)\n");
     const wiiOutput = path.join(project, "wii-output");
     res = runCli([
       "tools", "run", "--tool", "dolrecomp", "--capability", "wii-static-recomp-codegen",
@@ -558,6 +570,11 @@ test("DolRecomp CLI validates standalone DOL and inventories GameCube/Wii codege
     result = JSON.parse(res.stdout);
     assert.equal(result.ok, true);
     assert.ok(result.run.argv.includes("SUKE01"), "Wii title ID is normalized to uppercase");
+    const titlesInput = result.run.additional_inputs.find((i) => i.role === "wii-titles-database");
+    assert.ok(titlesInput, "Wii titles database is hash-bound as an additional input");
+    assert.match(titlesInput.sha256, /^[0-9a-f]{64}$/);
+    assert.equal(titlesInput.unchanged, true);
+    assert.match(result.limitations.join("; "), /operator-declared/);
 
     res = runCli([
       "tools", "run", "--tool", "dolrecomp", "--capability", "wii-static-recomp-codegen",
@@ -606,6 +623,14 @@ test("PS2Recomp CLI validates PS2 ELF/Ghidra map and hashes generated C++", asyn
     const duplicateMap = path.join(root, "duplicate-functions.csv");
     fs.writeFileSync(duplicateMap, "Name,Start,End,Size\nsame,0x1000,0x1020,32\nsame,0x1020,0x1040,32\n");
     assert.match(ps2Adapter.inspectPs2GhidraMap(duplicateMap, elfPath).errors.join("; "), /duplicate function name/i);
+    // Same-named statics disambiguated by the export script (name@0xADDR,
+    // the real PS2Grid __sbprintf shape) are valid; identical ranges are not.
+    const disambiguatedMap = path.join(root, "disambiguated-functions.csv");
+    fs.writeFileSync(disambiguatedMap, "Name,Start,End,Size\n__sbprintf@0x1000,0x1000,0x1020,32\n__sbprintf@0x1020,0x1020,0x1040,32\n");
+    assert.equal(ps2Adapter.inspectPs2GhidraMap(disambiguatedMap, elfPath).valid, true);
+    const duplicateRangeMap = path.join(root, "duplicate-range.csv");
+    fs.writeFileSync(duplicateRangeMap, "Name,Start,End,Size\nfirst@0x1000,0x1000,0x1020,32\nsecond@0x1000,0x1000,0x1020,32\n");
+    assert.match(ps2Adapter.inspectPs2GhidraMap(duplicateRangeMap, elfPath).errors.join("; "), /duplicate range|overlap/i);
     const outputDir = path.join(root, "generated");
     fs.mkdirSync(outputDir);
     const config = path.join(root, "ps2recomp.toml");
@@ -661,7 +686,9 @@ test("PS2Recomp CLI validates PS2 ELF/Ghidra map and hashes generated C++", asyn
       import path from "node:path";
       const [input, output] = process.argv.slice(2);
       if (!input || !output || !fs.existsSync(input)) process.exit(2);
-      fs.writeFileSync(output, "[general]\\ninput = " + JSON.stringify(input) + "\\noutput = " + JSON.stringify(path.join(process.cwd(), "generated-by-analyzer")) + "\\n");
+      // Upstream ps2_analyzer writes ghidra_output = "" for the absent
+      // optional map; the adapter must treat that as absent, not invalid.
+      fs.writeFileSync(output, "[general]\\ninput = " + JSON.stringify(input) + "\\noutput = " + JSON.stringify(path.join(process.cwd(), "generated-by-analyzer")) + "\\nghidra_output = \\"\\"\\n");
     `);
     res = runCli([
       "tools", "run", "--tool", "ps2x-analyzer", "--capability", "ps2-elf-analyzer-fallback",
@@ -939,6 +966,8 @@ test("v3.12.0 DolRecomp REL batch, RPX, and Wii title-database fallback gate", a
       }
       console.error("database/titles.txt is missing; using GameCube mode.");
     `);
+    fs.mkdirSync(path.join(project, "database"), { recursive: true });
+    fs.writeFileSync(path.join(project, "database", "titles.txt"), "SYNTH1 = Fixture (operator-authored)\n");
     const fallback = adapter.runDolRecomp({
       capability: "wii-rel-codegen", inputPath: relDir,
       outputPath: path.join(project, "rel-wii-fallback"), titleId: "SYNTH1",
@@ -1049,7 +1078,12 @@ test("v3.12.0 Ghidra headless export validates CSV, JDK probe, and stale-output 
     assert.match(adapter.inspectGhidraExportCsv(csvPath).errors.join("; "), /Size must equal/);
     fs.writeFileSync(csvPath, "Name,Start,End,Size\n");
     assert.match(adapter.inspectGhidraExportCsv(csvPath).errors.join("; "), /at least one function/);
+    fs.writeFileSync(csvPath, "Name,Start,End,Size\n__sbprintf@0x1000,0x1000,0x1020,32\n__sbprintf@0x1020,0x1020,0x1040,32\n");
+    assert.equal(adapter.inspectGhidraExportCsv(csvPath).valid, true, "disambiguated duplicate statics are valid");
+    fs.writeFileSync(csvPath, "Name,Start,End,Size\n__sbprintf,0x1000,0x1020,32\n__sbprintf,0x1020,0x1040,32\n");
+    assert.match(adapter.inspectGhidraExportCsv(csvPath).errors.join("; "), /duplicate function name/);
     assert.match(adapter.GHIDRA_EXPORT_SCRIPT, /getFunctions\(true\)/);
+    assert.match(adapter.GHIDRA_EXPORT_SCRIPT, /nameCounts/, "export script disambiguates duplicate names deterministically");
     assert.doesNotMatch(adapter.GHIDRA_EXPORT_SCRIPT, /ask(File|Choice|String)/);
 
     const fakeJava = installFakeTool(path.join(root, "bin"), "java", `
@@ -1061,6 +1095,8 @@ test("v3.12.0 Ghidra headless export validates CSV, JDK probe, and stale-output 
       const scriptIdx = args.indexOf("-postScript");
       const output = args[scriptIdx + 2];
       if (!args.includes("-deleteProject")) { console.error("missing -deleteProject"); process.exit(1); }
+      // Real analyzeHeadless aborts when the project parent dir is missing.
+      if (!fs.existsSync(args[0]) || !fs.statSync(args[0]).isDirectory()) { console.error("Directory not found: " + args[0]); process.exit(1); }
       fs.writeFileSync(args[scriptIdx + 3], "portify-export-complete\\n");
       fs.writeFileSync(output, "Name,Start,End,Size\\nFUN_80003000,0x80003000,0x80003040,64\\n");
       console.log("headless done");
@@ -1191,4 +1227,239 @@ test("v3.12.0 audit regressions: trust ceiling, false-PASS outputs, and maturity
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("v3.12.1 pilot ledger: L2 references gate pilot-verified claims per capability", async () => {
+  const pilot = await import("../lib/pilot-evidence.mjs");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-pilot-ledger-"));
+  try {
+    fs.mkdirSync(path.join(root, "metrics"), { recursive: true });
+    const measured = {
+      capability: "gamecube-static-recomp-codegen",
+      status: "MEASURED",
+      level: "L2",
+      run_id: "a".repeat(64),
+      input_sha256: "b".repeat(64),
+      tool_executable_sha256: "c".repeat(64),
+      input_provenance: "open-source homebrew fixture record",
+      tool_provenance: "built from pinned commit",
+      verdict: "pass",
+      limitations: ["codegen only"],
+    };
+    const ledger = {
+      schema_version: "1.0",
+      release: "3.12.1",
+      capabilities: [
+        measured,
+        { capability: "wii-static-recomp-codegen", status: "UNMEASURED", level: "L0", limitations: ["layout unmeasured"] },
+        { capability: "xbox360-static-recomp-codegen", status: "BLOCKED_PROVEN", level: "L0", blocker: "no lawful XEX", blocker_evidence: ["search record"], limitations: [] },
+      ],
+    };
+    fs.writeFileSync(path.join(root, "metrics", "pilot-3.12.1.json"), JSON.stringify(ledger));
+    assert.deepEqual(pilot.validatePilotLedger(ledger), []);
+    assert.deepEqual(
+      pilot.validatePilotEvidenceRef("metrics/pilot-3.12.1.json#gamecube-static-recomp-codegen", { root }),
+      [],
+    );
+    assert.match(
+      pilot.validatePilotEvidenceRef("metrics/pilot-3.12.1.json#wii-static-recomp-codegen", { root }).join("; "),
+      /UNMEASURED/,
+    );
+    assert.match(
+      pilot.validatePilotEvidenceRef("metrics/pilot-3.12.1.json#xbox360-static-recomp-codegen", { root }).join("; "),
+      /BLOCKED_PROVEN/,
+    );
+    // One measured capability cannot raise a two-capability platform.
+    const errors = pilot.validateRegistryPilotEvidence(
+      [{
+        id: "gc_wii",
+        maturity: "experimental",
+        integration: "pilot-verified",
+        capabilities: ["gamecube-static-recomp-codegen", "wii-static-recomp-codegen"],
+        pilot_evidence: ["metrics/pilot-3.12.1.json#gamecube-static-recomp-codegen"],
+      }],
+      { root, kind: "platform" },
+    );
+    assert.match(errors.join("; "), /does not cover capability wii-static-recomp-codegen/);
+    // Synthetic L1 evidence is recorded honestly but cannot satisfy L2.
+    ledger.capabilities[0] = { ...measured, level: "L1" };
+    fs.writeFileSync(path.join(root, "metrics", "pilot-3.12.1.json"), JSON.stringify(ledger));
+    assert.match(
+      pilot.validatePilotEvidenceRef("metrics/pilot-3.12.1.json#gamecube-static-recomp-codegen", { root }).join("; "),
+      /below required L2/,
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v3.12.1 recomp chain: downstream level is computed, stale and overclaimed stages fail", async () => {
+  const chainLib = await import("../lib/recomp-chain.mjs");
+  const runId = "a".repeat(64);
+  const inventory = "b".repeat(64);
+  const toolRun = {
+    run_id: runId,
+    trust_level: "T1",
+    failure: null,
+    input: { sha256: "c".repeat(64) },
+    output_inventory: { valid: true, inventory_sha256: inventory },
+  };
+  const chain = {
+    schema_version: "1.0",
+    kind: "recomp-chain-evidence",
+    capability: "ps2-static-recomp-codegen",
+    platform: "ps2",
+    codegen_ref: {
+      run_id: runId,
+      tool_id: "ps2recomp",
+      input_sha256: "c".repeat(64),
+      output_inventory_sha256: inventory,
+      trust_level: "T1",
+    },
+    runtime: {
+      name: "ps2xRuntime",
+      commit: "d21b8ac6cdb50e76e9f5417619cc07d5b4b4dac9",
+      dependencies: [{ name: "raylib", requested: "5.5", resolved_commit: "d".repeat(40) }],
+      hybrid: { emulator_fallback: false, interpreted_components: [], hle_components: ["GS/VU stubs"] },
+    },
+    host: { class: "host", os: "linux", arch: "x86_64" },
+    stages: {
+      L3_host_build: {
+        status: "measured",
+        label: "host-build-with-stubs",
+        generated_inventory_sha256: inventory,
+        executable: { name: "ps2EntryRunner", sha256: "e".repeat(64), size_bytes: 123 },
+        stub_count: 2,
+        unresolved_symbol_count: 0,
+        limitations: ["GS/VU stubs"],
+      },
+      L4_boot: {
+        status: "measured",
+        kind: "smoke",
+        milestone: "guest entry + homebrew marker log",
+        milestone_declared_before_run: true,
+        runs: 3,
+        runs_reached: 3,
+        exit_classification: "clean",
+        log_sha256: "f".repeat(64),
+      },
+      L5_parity: { status: "unmeasured" },
+      L6_perf: { status: "unmeasured" },
+    },
+    limitations: ["smoke only"],
+    unknowns: ["visual parity"],
+  };
+  assert.deepEqual(chainLib.validateRecompChain(chain, { toolRun }), {
+    valid: true,
+    errors: [],
+    level: "L4-smoke",
+  });
+
+  const stale = structuredClone(chain);
+  stale.stages.L3_host_build.generated_inventory_sha256 = "0".repeat(64);
+  assert.match(chainLib.validateRecompChain(stale, { toolRun }).errors.join("; "), /stale/);
+
+  const hiddenStubs = structuredClone(chain);
+  hiddenStubs.stages.L3_host_build.label = "host-build";
+  assert.match(chainLib.validateRecompChain(hiddenStubs, { toolRun }).errors.join("; "), /host-build-with-stubs/);
+
+  const perfOverclaim = structuredClone(chain);
+  perfOverclaim.stages.L6_perf = {
+    status: "measured",
+    workload: "homebrew loop",
+    samples: 600,
+    frame_p50_ms: 8,
+    frame_p95_ms: 12,
+    frame_p99_ms: 20,
+    claims_android_perf: true,
+  };
+  assert.match(chainLib.validateRecompChain(perfOverclaim, { toolRun }).errors.join("; "), /cannot claim Android PERF/);
+
+  const t0 = structuredClone(toolRun);
+  t0.trust_level = "T0";
+  assert.match(chainLib.validateRecompChain(chain, { toolRun: t0 }).errors.join("; "), /not chainable/);
+});
+
+test("v3.12.1 audit regressions: pilot enforcement lives in registry validation, not only selftest", async () => {
+  const pilot = await import("../lib/pilot-evidence.mjs");
+  const chainLib = await import("../lib/recomp-chain.mjs");
+  const toolRegistry = await import("../lib/tool-registry.mjs");
+  const paths = await import("../lib/paths.mjs");
+  const root = path.resolve(__dirname, "..");
+
+  // Free-form / malformed pilot_evidence is rejected by the shared shape
+  // check every registry validator uses.
+  assert.equal(pilot.hasPilotEvidenceRefs("trust me"), false);
+  assert.equal(pilot.hasPilotEvidenceRefs([{}]), false);
+  assert.equal(pilot.hasPilotEvidenceRefs([]), false);
+  assert.equal(pilot.hasPilotEvidenceRefs(["metrics/pilot-3.12.1.json#gamecube-static-recomp-codegen"]), true);
+  assert.ok(paths.validateMaturityClaims(
+    [{ id: "x", maturity: "stable", pilot_evidence: [{}] }], "tool").length > 0);
+  assert.ok(paths.validateMaturityClaims(
+    [{ id: "x", integration: "pilot-verified", pilot_evidence: "trust me" }], "platform").length > 0);
+
+  // Runtime registry validation resolves refs against the ledger: a ref to
+  // a capability record that does not exist is a registry error, and
+  // beta/stable cannot ride on an L2 codegen record.
+  const registry = toolRegistry.loadToolRegistry(root);
+  assert.deepEqual(toolRegistry.validateToolRegistry(registry), []);
+  const drifted = structuredClone(registry);
+  drifted.tools.find((t) => t.id === "dolrecomp").pilot_evidence = ["metrics/pilot-3.12.1.json#no-such-capability"];
+  assert.ok(toolRegistry.validateToolRegistry(drifted).some((e) => /pilot_evidence/.test(e)));
+  assert.ok(pilot.validateRegistryPilotEvidence(
+    [{ id: "x", maturity: "stable", capabilities: ["gamecube-static-recomp-codegen"],
+       pilot_evidence: ["metrics/pilot-3.12.1.json#gamecube-static-recomp-codegen"] }],
+    { root, kind: "tool" }).some((e) => /below required L4/.test(e)));
+  assert.ok(pilot.validateRegistryPilotEvidence(
+    [{ id: "x", maturity: "beta", capabilities: ["gamecube-static-recomp-codegen"],
+       pilot_evidence: ["metrics/pilot-3.12.1.json#gamecube-static-recomp-codegen"] }],
+    { root, kind: "tool" }).some((e) => /below required L3/.test(e)));
+
+  // Runtime slice claims in the ledger are validated, not free-form.
+  assert.ok(pilot.validatePilotLedger({
+    schema_version: "1.0", release: "3.12.1", capabilities: [],
+    runtime_evidence: [{ slice: "perf", status: "MEASURED", level: "L6", limitations: ["fabricated"] }],
+  }).length > 0);
+  assert.ok(pilot.validatePilotLedger({
+    schema_version: "1.0", release: "3.12.1", capabilities: [],
+    runtime_evidence: [{ slice: "runtime-boot", status: "MEASURED", level: "L4", milestone: "x",
+      runs: 3, runs_reached: 1, log_sha256: "a".repeat(64), exit_classification: "clean",
+      limitations: ["partial"] }],
+  }).some((e) => /every run/.test(e)));
+
+  // Chain: stubs cannot hide behind a count mismatch, trust cannot be
+  // raised by the reference, and an unverified skeleton computes no level.
+  const runId = "a".repeat(64);
+  const inventory = "b".repeat(64);
+  const toolRun = {
+    run_id: runId, tool_id: "ps2recomp", capability: "ps2-static-recomp-codegen",
+    trust_level: "T1", failure: null, input: { sha256: "c".repeat(64) },
+    output_inventory: { valid: true, inventory_sha256: inventory },
+  };
+  const chain = {
+    schema_version: "1.0", kind: "recomp-chain-evidence",
+    capability: "ps2-static-recomp-codegen", platform: "ps2",
+    codegen_ref: { run_id: runId, tool_id: "ps2recomp", input_sha256: "c".repeat(64),
+      output_inventory_sha256: inventory, trust_level: "T1" },
+    runtime: { name: "ps2xRuntime", commit: "d21b8ac6", dependencies: [], hybrid: { emulator_fallback: false } },
+    host: { class: "host" },
+    stages: {
+      L3_host_build: { status: "measured", label: "host-build", generated_inventory_sha256: inventory,
+        executable: { name: "runner", sha256: "e".repeat(64) }, stub_count: 0,
+        unresolved_symbol_count: 0, stubs: Array.from({ length: 117 }, (_, i) => ({ name: `stub_${i}` })) },
+      L4_boot: { status: "unmeasured" }, L5_parity: { status: "unmeasured" }, L6_perf: { status: "unmeasured" },
+    },
+    limitations: ["x"], unknowns: [],
+  };
+  assert.match(chainLib.validateRecompChain(chain, { toolRun }).errors.join("; "), /stub inventory lists 117/);
+  const trustRaised = structuredClone(chain);
+  trustRaised.stages.L3_host_build = { status: "unmeasured" };
+  trustRaised.codegen_ref.trust_level = "T2";
+  assert.match(chainLib.validateRecompChain(trustRaised, { toolRun }).errors.join("; "), /cannot raise trust/);
+  const skeleton = structuredClone(chain);
+  skeleton.stages.L3_host_build = { status: "unmeasured" };
+  assert.equal(chainLib.validateRecompChain(skeleton).level, "unverified");
+  const nested = structuredClone(skeleton);
+  nested.stages.L4_boot = { status: "unmeasured", playable_ok: true };
+  assert.match(chainLib.validateRecompChain(nested, { toolRun }).errors.join("; "), /must not carry stages\.L4_boot\.playable_ok/);
 });

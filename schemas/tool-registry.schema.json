@@ -252,6 +252,26 @@
                 "type": "string"
               }
             }
+          },
+          "integration": {
+            "type": "string",
+            "enum": [
+              "catalogued",
+              "preflight",
+              "runnable",
+              "integrated",
+              "pilot-verified"
+            ]
+          },
+          "pilot_evidence": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^metrics/pilot-[0-9]+\\.[0-9]+\\.[0-9]+\\.json#[a-z0-9-]+$"
+            }
+          },
+          "maturity_basis": {
+            "type": "string"
           }
         }
       }

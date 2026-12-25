@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "registry_version": "3.12.0",
+  "registry_version": "3.12.1",
   "tools": [
     {
       "id": "rea",
@@ -241,7 +241,12 @@
       "source": {
         "url": "https://github.com/N64Recomp/N64Recomp",
         "checked_at": "2026-12-25"
-      }
+      },
+      "integration": "pilot-verified",
+      "pilot_evidence": [
+        "metrics/pilot-3.12.1.json#n64-static-recomp-codegen"
+      ],
+      "maturity_basis": "Pilot-verified integration: real tool built from pin, ELF and symbols+ROM codegen measured on self-written MIT homebrew (metrics/pilot-3.12.1.json); maturity stays experimental, runtime/boot/parity/PERF UNMEASURED"
     },
     {
       "id": "ghidra",
@@ -314,7 +319,12 @@
       "source": {
         "url": "https://github.com/NationalSecurityAgency/ghidra",
         "checked_at": "2026-12-25"
-      }
+      },
+      "integration": "pilot-verified",
+      "pilot_evidence": [
+        "metrics/pilot-3.12.1.json#ghidra-headless-function-export"
+      ],
+      "maturity_basis": "Pilot-verified integration for headless function export only: official Ghidra 12.2 + JDK 25 measured on PS2Grid.elf against its symtab oracle (metrics/pilot-3.12.1.json); pin is a development commit and was not built, maturity stays experimental"
     },
     {
       "id": "ps2recomp",
@@ -368,7 +378,12 @@
       "source": {
         "url": "https://github.com/ran-j/PS2Recomp",
         "checked_at": "2026-12-25"
-      }
+      },
+      "integration": "pilot-verified",
+      "pilot_evidence": [
+        "metrics/pilot-3.12.1.json#ps2-static-recomp-codegen"
+      ],
+      "maturity_basis": "Pilot-verified integration: real tool built from pin, codegen measured on PS2Grid.elf (408/525 recompiled, 117 stubs) plus L3 host-build-with-stubs and L4-smoke chain evidence (metrics/pilot-3.12.1.json); license unverified, maturity stays experimental, parity/PERF UNMEASURED"
     },
     {
       "id": "ps2x-analyzer",
@@ -423,7 +438,12 @@
       "source": {
         "url": "https://github.com/ran-j/PS2Recomp",
         "checked_at": "2026-12-25"
-      }
+      },
+      "integration": "pilot-verified",
+      "pilot_evidence": [
+        "metrics/pilot-3.12.1.json#ps2-elf-analyzer-fallback"
+      ],
+      "maturity_basis": "Pilot-verified integration: analyzer built from pin measured on PS2Grid.elf, config accepted as-is including ghidra_output = \"\" (metrics/pilot-3.12.1.json); license unverified, maturity stays experimental"
     },
     {
       "id": "dolrecomp",
@@ -541,7 +561,16 @@
       "source": {
         "url": "https://github.com/ExpansionPak/DolRecomp",
         "checked_at": "2026-12-25"
-      }
+      },
+      "integration": "pilot-verified",
+      "pilot_evidence": [
+        "metrics/pilot-3.12.1.json#gamecube-static-recomp-codegen",
+        "metrics/pilot-3.12.1.json#wii-static-recomp-codegen",
+        "metrics/pilot-3.12.1.json#gamecube-rel-codegen",
+        "metrics/pilot-3.12.1.json#wii-rel-codegen",
+        "metrics/pilot-3.12.1.json#wiiu-rpx-codegen"
+      ],
+      "maturity_basis": "Pilot-verified integration: real tool built from pin, GC/Wii DOL + REL + Wii U RPX codegen measured on lawful homebrew (metrics/pilot-3.12.1.json); REL input self-built and Wii title ID operator-declared, maturity stays experimental, runtime/boot/parity/PERF UNMEASURED"
     },
     {
       "id": "xenonrecomp",
@@ -609,7 +638,13 @@
       "source": {
         "url": "https://github.com/hedge-dev/XenonRecomp",
         "checked_at": "2026-12-25"
-      }
+      },
+      "integration": "pilot-verified",
+      "pilot_evidence": [
+        "metrics/pilot-3.12.1.json#xbox360-jump-table-analyse",
+        "metrics/pilot-3.12.1.json#xbox360-static-recomp-codegen"
+      ],
+      "maturity_basis": "Pilot-verified integration: analyse + codegen built from pin measured on a self-built unencrypted homebrew XEX (metrics/pilot-3.12.1.json); third-party XEX candidates were encrypted and not decrypted, 573 unrecognized instructions on the clang-built input, maturity stays experimental"
     },
     {
       "id": "ndsrecomp",

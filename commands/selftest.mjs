@@ -31,6 +31,7 @@ import { addMemoryEntry, searchMemory, validateMemoryEntry } from "../lib/memory
 import { validateBifrostDeviceReport, summarizeBifrostReport } from "../lib/bifrost-report.mjs";
 import { assessEvidenceBundle, hashArtifact } from "../lib/evidence.mjs";
 import { loadToolRegistry, validateToolRegistry, resolveToolCapability } from "../lib/tool-registry.mjs";
+import { validatePilotLedger, validateRegistryPilotEvidence } from "../lib/pilot-evidence.mjs";
 import { loadClassProfiles, validateClassProfiles, inspectN64Target } from "../lib/class-profiles.mjs";
 import { inspectZipIndex } from "../lib/container-index.mjs";
 import { classifyCrashLog } from "../lib/crash-classify.mjs";
@@ -1087,8 +1088,50 @@ export function cmdSelftest() {
         validateMaturityClaims(JSON.parse(fs.readFileSync(path.join(PORTIFY_ROOT, "patterns", "recomp-ecosystem.json"), "utf8")).platforms, "platform").length === 0 &&
         validateMaturityClaims([{ id: "sabotage", maturity: "stable" }], "platform").length > 0 &&
         validateMaturityClaims([{ id: "sabotage", maturity: "proven" }], "runtime").length > 0 &&
-        validateMaturityClaims([{ id: "sabotage", integration: "pilot-verified" }], "tool").length > 0,
-      detail: "compat-layer/binary_only passes, engine-rebuild/binary_only fails, unknown path fails closed, missing verdict is registry drift, maturity claims enforced across registries",
+        validateMaturityClaims([{ id: "sabotage", integration: "pilot-verified" }], "tool").length > 0 &&
+        // Pilot claims must resolve to per-capability L2+ ledger records;
+        // a free-form string or an UNMEASURED record cannot raise a claim.
+        validatePilotLedger(JSON.parse(fs.readFileSync(path.join(PORTIFY_ROOT, "metrics", "pilot-3.12.1.json"), "utf8"))).length === 0 &&
+        validateRegistryPilotEvidence(
+          [{ id: "sabotage", maturity: "experimental", integration: "pilot-verified", capabilities: ["gamecube-static-recomp-codegen"], pilot_evidence: "trust me" }],
+          { root: PORTIFY_ROOT, kind: "tool" },
+        ).length > 0 &&
+        validateRegistryPilotEvidence(
+          [{ id: "sabotage", maturity: "experimental", integration: "pilot-verified", capabilities: ["gamecube-static-recomp-codegen", "wii-static-recomp-codegen"], pilot_evidence: ["metrics/pilot-3.12.1.json#gamecube-static-recomp-codegen"] }],
+          { root: PORTIFY_ROOT, kind: "platform" },
+        ).length > 0 &&
+        validateRegistryPilotEvidence(loadToolRegistry(PORTIFY_ROOT).tools, { root: PORTIFY_ROOT, kind: "tool" }).length === 0 &&
+        validateRegistryPilotEvidence(
+          JSON.parse(fs.readFileSync(path.join(PORTIFY_ROOT, "patterns", "recomp-ecosystem.json"), "utf8")).platforms,
+          { root: PORTIFY_ROOT, kind: "platform", capabilitiesFor: (entry) => entry.pilot_capabilities || [] },
+        ).length === 0 &&
+        // Platform pilot scope is pinned here, not self-declared: shrinking
+        // pilot_capabilities to dodge a capability is registry drift.
+        (() => {
+          const expected = {
+            n64: ["n64-static-recomp-codegen"],
+            gc_wii: ["gamecube-static-recomp-codegen", "wii-static-recomp-codegen", "gamecube-rel-codegen", "wii-rel-codegen"],
+            wii_u: ["wiiu-rpx-codegen"],
+            ps2: ["ps2-static-recomp-codegen", "ps2-elf-analyzer-fallback"],
+            xbox360: ["xbox360-jump-table-analyse", "xbox360-static-recomp-codegen"],
+          };
+          const platforms = JSON.parse(fs.readFileSync(path.join(PORTIFY_ROOT, "patterns", "recomp-ecosystem.json"), "utf8")).platforms;
+          return Object.entries(expected).every(([id, caps]) => {
+            const entry = platforms.find((p) => p.id === id);
+            return entry && JSON.stringify(entry.pilot_capabilities) === JSON.stringify(caps);
+          });
+        })() &&
+        // beta/stable cannot ride on L2 codegen refs; runtime slice claims
+        // in the ledger are validated, not free-form.
+        validateRegistryPilotEvidence(
+          [{ id: "sabotage", maturity: "stable", capabilities: ["gamecube-static-recomp-codegen"], pilot_evidence: ["metrics/pilot-3.12.1.json#gamecube-static-recomp-codegen"] }],
+          { root: PORTIFY_ROOT, kind: "tool" },
+        ).length > 0 &&
+        validatePilotLedger({
+          schema_version: "1.0", release: "3.12.1", capabilities: [],
+          runtime_evidence: [{ slice: "perf", status: "MEASURED", level: "L6", limitations: ["fabricated"] }],
+        }).length > 0,
+      detail: "compat-layer/binary_only passes, engine-rebuild/binary_only fails, unknown path fails closed, missing verdict is registry drift, maturity/pilot claims enforced across registries with per-capability ledger refs",
     });
   }
 

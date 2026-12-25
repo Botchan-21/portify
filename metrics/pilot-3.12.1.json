@@ -1,0 +1,259 @@
+{
+  "schema_version": "1.0",
+  "release": "3.12.1",
+  "baseline": {
+    "base_version": "3.12.0",
+    "base_commit": "ee94fef",
+    "ci_addendum": "GitHub CI on PR #15 completed 8/8 green after metrics/pilot-3.12.0.json was written; that file is retained as the historical pre-CI record."
+  },
+  "evidence_levels": {
+    "L0": "fixture/fake executable",
+    "L1": "real tool, synthetic input",
+    "L2": "real tool, lawful homebrew/title input",
+    "L3": "host build/link",
+    "L4": "runtime smoke/boot milestone",
+    "L5": "bounded parity against declared oracle",
+    "L6": "bounded PERF under declared conditions"
+  },
+  "capabilities": [
+    {
+      "capability": "gamecube-static-recomp-codegen",
+      "status": "MEASURED",
+      "level": "L2",
+      "verdict": "pass",
+      "run_id": "b3f3888adee17356fe1aa6fbfda2ccc419410719499f4d91aad51d0bb9bfebf2",
+      "input_sha256": "e8adee1d588bf1bf9e7023a329661399ff6da1b5298f5fa8665498603d53419f",
+      "tool_executable_sha256": "8f08b9852b41feeb395c71d2a9e69f7d8fdf063da091159d98eed5687371075b",
+      "input_provenance": "Swiss r2191 homebrew DOL from emukidid/swiss-gc v0.7.1 release archive (GPL-2.0); archive sha256 c2c081168fa0c38958498f341b49a41f2ebd44890ad6e241b4cb0f886bb19317.",
+      "tool_provenance": "DolRecomp built locally from pinned commit 02e27aca1c408cfcb2a4079a3a5b5ab3ae39d340 (tomlc17 8d3766dd), upstream ctest 20/20, executable sha256 recorded; GPL-3.0-or-later per-file coverage unproven, local pilot only.",
+      "output_inventory_sha256": "1f323edaa10e24c3745c665d6ee8eae068f25d23bac2619de7eea200d30b9f57",
+      "limitations": [
+        "Decoded text is small (3,424 instructions; most of the DOL is compressed payload/data) and upstream warns it may patch executable memory at runtime (SMC). A self-built MIT homebrew DOL run supports this record.",
+        "Codegen only: generated C compiled per-file on host but did not link without the upstream runtime; runtime/boot/parity/PERF UNMEASURED."
+      ]
+    },
+    {
+      "capability": "wii-static-recomp-codegen",
+      "status": "MEASURED",
+      "level": "L2",
+      "verdict": "pass",
+      "run_id": "fdca217b643278efe2648fa3748d8fbdd7045ff4d000ab4a44a627d5d9779262",
+      "input_sha256": "f10f780a02ef9ff5b08c2665bebe81aa53961f80959ef3b67ec87eb4bc221d43",
+      "tool_executable_sha256": "8f08b9852b41feeb395c71d2a9e69f7d8fdf063da091159d98eed5687371075b",
+      "input_provenance": "Priiloader 0.10.0 boot.dol from DacoTaco/priiloader release archive (GPL-2.0); archive sha256 312881836bc62ae55d496a9caef987d19493f635e26079bc60ecde08a2a31c1d. Operator-authored database/titles.txt sha256 ef2751aa9e1dc9995e667e71e621a35942dcde771d8ffe6167b9e2981786e7fb (not GameTDB).",
+      "tool_provenance": "DolRecomp built locally from pinned commit 02e27aca1c408cfcb2a4079a3a5b5ab3ae39d340 (tomlc17 8d3766dd), upstream ctest 20/20, executable sha256 recorded; GPL-3.0-or-later per-file coverage unproven, local pilot only.",
+      "output_inventory_sha256": "7f509c78168e0e8a77acac7c63ab915b18ca3e6f5ffbb10c579dc4450072b189",
+      "limitations": [
+        "PHB001_generated layout proven, but the title ID is operator-declared: upstream only checks titles.txt existence and uses content for a display-name lookup, so identity is not verified. This pilot receipt predates the adapter hash-binding titles.txt as an additional input; the file hash is recorded here and in the pilot report.",
+        "32,342 of 136,256 instructions in text[1] decoded as unknown; codegen inventory is valid but semantic coverage is not proven. Runtime/boot/parity/PERF UNMEASURED."
+      ]
+    },
+    {
+      "capability": "gamecube-rel-codegen",
+      "status": "MEASURED",
+      "level": "L2",
+      "verdict": "pass",
+      "run_id": "9db0705a443815683dac75294b32cd4fcd556e337348a8494a9fd0bbfd8398e1",
+      "input_sha256": "35ff7c322e0b49fcecb58fc3adbf9f107423217c5c5316815991d135891e68a3",
+      "tool_executable_sha256": "8f08b9852b41feeb395c71d2a9e69f7d8fdf063da091159d98eed5687371075b",
+      "input_provenance": "Self-built two-module REL homebrew folder (MIT sources written for this pilot; module_a.rel sha256 1d95e3bd57c318af1c5652279e8cbe123560000de220de5a926e698bc3b8df4d, module_b.rel sha256 8ff10ffcff5c782f2707b3f6c8bf6d43982495a40fa9094fa8ffa3e604c6faf0), cross-module and host imports, 36/39 relocations applied, 0 unknown instructions.",
+      "tool_provenance": "DolRecomp built locally from pinned commit 02e27aca1c408cfcb2a4079a3a5b5ab3ae39d340 (tomlc17 8d3766dd), upstream ctest 20/20, executable sha256 recorded; GPL-3.0-or-later per-file coverage unproven, local pilot only.",
+      "output_inventory_sha256": "412cd66eeae9b23116a6626213d38c53482e4420c40126e612d4491c48f609c6",
+      "limitations": [
+        "Weakest Dol evidence: REL input is small self-built homebrew, not a third-party REL; host import addresses are a link convention, not addresses from a real title.",
+        "Generated C compiled per-file on host; no link/runtime/boot/parity/PERF evidence.",
+        "input_sha256 is the adapter folder hash of the two-module REL directory, not a single-file hash; per-module hashes are in input_provenance."
+      ]
+    },
+    {
+      "capability": "wii-rel-codegen",
+      "status": "MEASURED",
+      "level": "L2",
+      "verdict": "pass",
+      "run_id": "fec82480fc8549c3102fe28f6bd634a8f410a74f8ead5a19caad0e0734b10b99",
+      "input_sha256": "35ff7c322e0b49fcecb58fc3adbf9f107423217c5c5316815991d135891e68a3",
+      "tool_executable_sha256": "8f08b9852b41feeb395c71d2a9e69f7d8fdf063da091159d98eed5687371075b",
+      "input_provenance": "Self-built two-module REL homebrew folder (MIT sources written for this pilot; module_a.rel sha256 1d95e3bd57c318af1c5652279e8cbe123560000de220de5a926e698bc3b8df4d, module_b.rel sha256 8ff10ffcff5c782f2707b3f6c8bf6d43982495a40fa9094fa8ffa3e604c6faf0), cross-module and host imports, 36/39 relocations applied, 0 unknown instructions. Operator-authored database/titles.txt sha256 ef2751aa9e1dc9995e667e71e621a35942dcde771d8ffe6167b9e2981786e7fb (not GameTDB).",
+      "tool_provenance": "DolRecomp built locally from pinned commit 02e27aca1c408cfcb2a4079a3a5b5ab3ae39d340 (tomlc17 8d3766dd), upstream ctest 20/20, executable sha256 recorded; GPL-3.0-or-later per-file coverage unproven, local pilot only.",
+      "output_inventory_sha256": "080b554007a1e9e08f12e25acb018018b46835f23e6dea48b98feaf0c7f501fc",
+      "limitations": [
+        "Same self-built REL limitation as gamecube-rel-codegen; PHB001_generated/rels layout proven but title ID is operator-declared and identity is not verified. This pilot receipt predates adapter hash-binding of titles.txt.",
+        "No link/runtime/boot/parity/PERF evidence.",
+        "input_sha256 is the adapter folder hash of the two-module REL directory, not a single-file hash; per-module hashes are in input_provenance."
+      ]
+    },
+    {
+      "capability": "wiiu-rpx-codegen",
+      "status": "MEASURED",
+      "level": "L2",
+      "verdict": "pass",
+      "run_id": "dfc4ff49505cd274672fa88c926cee3462128f50ccd48ff50962bfe4a48c8a12",
+      "input_sha256": "1362e302334ae6a88a39dd63d68e90e2f1d94385cb012779b469788a3add9cb9",
+      "tool_executable_sha256": "8f08b9852b41feeb395c71d2a9e69f7d8fdf063da091159d98eed5687371075b",
+      "input_provenance": "Koopair.rpx from GaryOderNichts/Bloopair v1.1.0 release archive (GPL-2.0); archive sha256 21e301b960fb8c1213fd1eb80b1f08098b783e7ac842c51c3f8929e73f291e5c. Second input 30_bloopair.rpx sha256 5d777a1d487e7911bd9a9424f7efbb417ceea385eec060239f7d336ad67ac95b also measured.",
+      "tool_provenance": "DolRecomp built locally from pinned commit 02e27aca1c408cfcb2a4079a3a5b5ab3ae39d340 (tomlc17 8d3766dd), upstream ctest 20/20, executable sha256 recorded; GPL-3.0-or-later per-file coverage unproven, local pilot only.",
+      "output_inventory_sha256": "31b73968731f71cabcb2636cbda20fafba589547395c23156036036a45ec6ecb",
+      "limitations": [
+        "872,865 instructions decoded with 0 unknown; output amplifies ~80x input bytes (2.8 MB to 223 MB) and exhausted a 512 MiB tmpfs before succeeding, an operational limit with no adapter disk preflight yet.",
+        "Codegen only: no CafeOS/GX2 runtime, boot, parity, or PERF evidence."
+      ]
+    },
+    {
+      "capability": "n64-static-recomp-codegen",
+      "status": "MEASURED",
+      "level": "L2",
+      "verdict": "pass",
+      "run_id": "3f36e24e9b02df6bf6ff80ef79d793ce08d926a514afc7fe45a9dca9c83182a2",
+      "input_sha256": "447e39143c399595950bb1448407223da7a90cb9e25668141806ed90225f56db",
+      "tool_executable_sha256": "eb81b5063f9e4cd8028619f1ba5ff41f29800f0027dc1b433f5d2117475b33f4",
+      "input_provenance": "Self-written MIT multi-module N64 homebrew (physics/AI/relocatable overlay, 12 functions) built for this pilot; ELF and big-endian ROM sha256 733b63e981e20b9121f9968bee398711bcaaba8a4c0ddf4bcddeb1931b7cf022 from the same link. Symbols+ROM mode measured separately: run 5a85bebaf91f963fe7ec78eb2c01d71830bdb1750da33599322a2ee84a9ad9ad (symbols-mode inventory hash truncated in the pilot report; the ELF-mode record above carries the full inventory hash).",
+      "tool_provenance": "N64Recomp built locally from pinned commit 598ce2080004a5672d604dceadbda436045307b7 with five pinned submodules (MIT/BSD-style); upstream ships no ctest suite (ctest -N = 0), so no upstream-test claim.",
+      "output_inventory_sha256": "605c8184913aab11d6213a6c259a80c0210ce1ff6e44387ce438936439035401",
+      "limitations": [
+        "Input is small self-written homebrew, not an external title; boot area is minimal (not a boot chain) and there is no RSP microcode or TLB coverage.",
+        "Direct jal from .text into a relocatable overlay is rejected upstream (resolve_jal excludes relocatable-section candidates except same-section); the pilot uses function-pointer dispatch (LOOKUP_FUNC), the supported overlay pattern. Portify does not preflight-warn this pattern yet.",
+        "Symbols mode carries no cross-section HI16/LO16 overlay relocations, so its relocation evidence is weaker than ELF mode. Generated C compiled object-only against upstream recomp.h; get_function remains undefined and recomp_overlays.inl needs the external librecomp runtime. Runtime/boot/parity/PERF UNMEASURED."
+      ]
+    },
+    {
+      "capability": "ps2-static-recomp-codegen",
+      "status": "MEASURED",
+      "level": "L2",
+      "verdict": "pass",
+      "run_id": "e09c2a89d2724615cf58123f13fb93c2f58714d32c9f70cc3454d7a949986f5c",
+      "input_sha256": "e1e500a9778f99e9921a14fa550bb572d6d3cb824fa4fdc4fbdda728e588e29d",
+      "tool_executable_sha256": "dfa7e0b226481fc15712a66f77ee3f3607a2abd2178efddd1304e65d6a620414",
+      "input_provenance": "PS2Grid.elf v1.4, PS2 CRT Test Suite homebrew (MIT) from the official GitHub release, sha256 e1e500a9778f99e9921a14fa550bb572d6d3cb824fa4fdc4fbdda728e588e29d matching the release digest; ELF32 MIPS R5900, 238800 bytes, full symtab with 518 sized FUNC symbols as oracle. Release binary, not rebuilt by the pilot; binary-to-source correspondence not re-proven. Config sha256 97bdfd4a0716d556a47f22eabb102656f91ffb7a3c9dedd606c4e9a6908ebc0f derived from the analyzer config; Ghidra map sha256 afe4b1804d3ebff08efa7dc01e3ead41ffcba57653aa0e554e49b475e4e3305c (one duplicate name disambiguated by hand in this run; the fixed export script now disambiguates both occurrences and that CSV validates through the importer). Analyzer-only variant also passed.",
+      "tool_provenance": "Built locally from PS2Recomp pinned commit d21b8ac6cdb50e76e9f5417619cc07d5b4b4dac9 with FetchContent dependencies cloned shallow at the exact upstream tags (ELFIO 8ae6cec5, toml11 be08ba2b, fmt 407c905e, libdwarf 2e088b98, rabbitizer d5804fa4, nlohmann/json 9cca280a). License remains unverified (LicenseRef-GPL-3.0); local pilot only, binary and generated output not redistributed.",
+      "output_inventory_sha256": "99cb55d1d180dd68b2576dff4b914fdabe88e5ecb9407fc122b5e61be369ba5b",
+      "limitations": [
+        "408 of 525 functions recompiled, 117 stubs (22%), 0 skipped/decode failures; 15818 additional entrypoints and 56 indirect JR/JALR fallback promotions (26910 entries) mean indirect control flow is substantially fallback-driven.",
+        "Codegen only: GS/VU/IOP/DMA/timing behavior, host link, boot, parity, and PERF are not proven by this record; the runtime slice is recorded separately.",
+        "Generated output is not redistributed while the upstream license is unverified."
+      ]
+    },
+    {
+      "capability": "ps2-elf-analyzer-fallback",
+      "status": "MEASURED",
+      "level": "L2",
+      "verdict": "pass",
+      "run_id": "b578e9a16745f9ec3145cdcfde6f7541917ab18ae8b3c32f379ef856e0356912",
+      "input_sha256": "e1e500a9778f99e9921a14fa550bb572d6d3cb824fa4fdc4fbdda728e588e29d",
+      "tool_executable_sha256": "de35e7d188daaf9ba8a63adf97b276bcafee749d23d6c5d55598bdfdfa2d2dcc",
+      "input_provenance": "PS2Grid.elf v1.4, PS2 CRT Test Suite homebrew (MIT) from the official GitHub release, sha256 e1e500a9778f99e9921a14fa550bb572d6d3cb824fa4fdc4fbdda728e588e29d matching the release digest; ELF32 MIPS R5900, 238800 bytes, full symtab with 518 sized FUNC symbols as oracle. Release binary, not rebuilt by the pilot; binary-to-source correspondence not re-proven.",
+      "tool_provenance": "Built locally from PS2Recomp pinned commit d21b8ac6cdb50e76e9f5417619cc07d5b4b4dac9 with FetchContent dependencies cloned shallow at the exact upstream tags (ELFIO 8ae6cec5, toml11 be08ba2b, fmt 407c905e, libdwarf 2e088b98, rabbitizer d5804fa4, nlohmann/json 9cca280a). License remains unverified (LicenseRef-GPL-3.0); local pilot only, binary and generated output not redistributed.",
+      "output_inventory_sha256": "1594545205cad76f24d054c7179d47817e0f21752c3e559680f8b3aacb3c1171",
+      "limitations": [
+        "525 functions, 783 symbols, 17 sections extracted; config carries 117 stubs, 27 MMIO entries, 2 jump tables; deterministic after workdir-path normalization.",
+        "Clean rerun after the adapter learned to treat upstream ghidra_output = \"\" as absent passed T1 as-is; config sha256 f89c53b83fa14ac22d98a6cce8ba1b8d10a3e2cd8ae44594bae5dffaf13e25d3.",
+        "Analyzer output is a starting config, not proof of runtime behavior; stub/MMIO classification quality beyond this homebrew ELF is UNMEASURED."
+      ]
+    },
+    {
+      "capability": "ghidra-headless-function-export",
+      "status": "MEASURED",
+      "level": "L2",
+      "verdict": "pass",
+      "run_id": "189391548aa6e990cfa9dbeb65af18a64e49b80f42e2a48f50b6046be49ee676",
+      "input_sha256": "e1e500a9778f99e9921a14fa550bb572d6d3cb824fa4fdc4fbdda728e588e29d",
+      "tool_executable_sha256": "a59a302c3bf61767fc142bcb594db226529787a15623e72197a4305c789b9970",
+      "input_provenance": "PS2Grid.elf v1.4, PS2 CRT Test Suite homebrew (MIT) from the official GitHub release, sha256 e1e500a9778f99e9921a14fa550bb572d6d3cb824fa4fdc4fbdda728e588e29d matching the release digest; ELF32 MIPS R5900, 238800 bytes, full symtab with 518 sized FUNC symbols as oracle. Release binary, not rebuilt by the pilot; binary-to-source correspondence not re-proven.",
+      "tool_provenance": "Official Ghidra 12.2 PUBLIC release (zip sha256 2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67, matching the published release hash) with Eclipse Temurin JDK 25.0.5.1 (sha256 760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0). Deviation stated plainly: this is the 12.2 release, not a build of the pinned development commit c5dfd33d; pin correspondence is not claimed.",
+      "output_inventory_sha256": "81e17dbdbbbaa32a3deb002d0a2e359a809e140cdef4bf39efa658942fbcab71",
+      "limitations": [
+        "525 functions exported with completeness sentinel; oracle check found 518/518 symtab names+addresses plus 7 extras, but body sizes matched only 292/518 (End=Start+body is a CSV convention, not contiguity proof).",
+        "Clean rerun after adapter fixes (project directory creation, duplicate-name disambiguation name@0xADDR for the real __sbprintf pair) passed T1 without any shim; exported CSV sha256 0b29c31b662b150404df4ba46af1dadbb2e6fb6a9b2c180a2fa90e539aca1b58 and validates through the PS2 Ghidra-map importer bound to the same ELF hash. CSV import binds the hash of the ELF supplied to Portify; it does not prove which ELF a GUI session loaded.",
+        "Symbol-bearing homebrew ELF only; stripped/retail analysis quality UNMEASURED. Function export only; symbols/references/relocations/unresolved-import exports remain deferred. JDK probe rejects <21 but does not prove exact Ghidra/JDK pairing."
+      ]
+    },
+    {
+      "capability": "xbox360-jump-table-analyse",
+      "status": "MEASURED",
+      "level": "L2",
+      "verdict": "pass",
+      "run_id": "229d1465c1149750bec0d9024419eccc9040cf619f81fb6c43ebce1cb670dada",
+      "input_sha256": "b9fb7e2182d1fd2af7cfe23e23e89657f5185c2ef693115a2eed9a91e609a5fc",
+      "tool_executable_sha256": "0f0e30b3a61691aaf76d05fdb84eaee0c1f244336e42ae541a5ffb0ba05bbaeb",
+      "input_provenance": "Self-built unencrypted homebrew XEX (encryption 0, no kernel imports, never executed) packed locally from Lua 5.4.7 (MIT) plus operator-written shim/entry/rest-save/dispatch code compiled clang PPC32; XEX sha256 b9fb7e2182d1fd2af7cfe23e23e89657f5185c2ef693115a2eed9a91e609a5fc. Verified third-party homebrew candidates (Snes360 Enhanced 0.40, FCE360 Enhanced 0.8.10, FreeMyXe 1.2.1) were all XEX_ENCRYPTION_NORMAL and were not run, because running them would require decryption. Packing used a local XexTool build with no license in its repo; local /tmp use only, not redistributed.",
+      "tool_provenance": "XenonAnalyse/XenonRecomp built locally from pinned commit ddd128bcca99fe8bfbb99bea583c972351fa6ace (MIT verified); executable identity proven by usage strings and hash, wrong-binary sabotage refused both directions.",
+      "output_inventory_sha256": "ee14e6b19ff2349179ef939001480113e1816c4819189702138360f9aabda2b5",
+      "limitations": [
+        "One real jump table measured (base 0x82010008, 64 labels) only after the dispatch was written in the MSVC lis/addi/rlwinm/lwzx/mtctr/bctr pattern; a clang-generated switch produced a valid zero-table result first, so analyse coverage is pattern-dependent.",
+        "Input is self-built, not a third-party title; third-party homebrew XEX evidence remains UNMEASURED because verified candidates are encrypted and decryption is out of bounds. No runtime/boot/parity/PERF claim."
+      ]
+    },
+    {
+      "capability": "xbox360-static-recomp-codegen",
+      "status": "MEASURED",
+      "level": "L2",
+      "verdict": "pass",
+      "run_id": "07f1b709dac1ed7187fdca7374ccc1aabc4304b63eb36ec94b8ebd8de014d8ee",
+      "input_sha256": "b9fb7e2182d1fd2af7cfe23e23e89657f5185c2ef693115a2eed9a91e609a5fc",
+      "tool_executable_sha256": "b4b19cf43412bbfdbbd328cf73404cfdcaf326ce70eb50d075fd5bf69a713ba8",
+      "input_provenance": "Self-built unencrypted homebrew XEX (encryption 0, no kernel imports, never executed) packed locally from Lua 5.4.7 (MIT) plus operator-written shim/entry/rest-save/dispatch code compiled clang PPC32; XEX sha256 b9fb7e2182d1fd2af7cfe23e23e89657f5185c2ef693115a2eed9a91e609a5fc. Verified third-party homebrew candidates (Snes360 Enhanced 0.40, FCE360 Enhanced 0.8.10, FreeMyXe 1.2.1) were all XEX_ENCRYPTION_NORMAL and were not run, because running them would require decryption. Packing used a local XexTool build with no license in its repo; local /tmp use only, not redistributed. Config sha256 5f40d87d2d279c17e83937c67cb7f2f6d520ff83b1d3f3b33699415fad8075e1 (relative paths, no patched_file_path), ppc_context.h sha256 369acaf639c52bb25ee8a2c6a555c7875912f0692b1e8220ea8dab0384e42263, switch-table sha256 14452277e1abe6c66823502b0136bf857447b2cd457a054a401089dde8c892d4; eight rest/save addresses taken from ELF symbols.",
+      "tool_provenance": "XenonAnalyse/XenonRecomp built locally from pinned commit ddd128bcca99fe8bfbb99bea583c972351fa6ace (MIT verified); executable identity proven by usage strings and hash, wrong-binary sabotage refused both directions.",
+      "output_inventory_sha256": "606b25fe70fa6765939966cbd45f6353fb165b516c8b19b6b0e3cc2ccedacacc",
+      "limitations": [
+        "573 unrecognized instructions in generated output (crclr/cror/mtcrf and others) for this clang-built input: valid inventory does not mean complete code.",
+        "Self-built XEX with no kernel imports, never executed; third-party title evidence UNMEASURED (encrypted candidates not decrypted). Clean rerun byte-identical. No runtime exists upstream; boot/parity/PERF not applicable to this slice and remain UNMEASURED."
+      ]
+    }
+  ],
+  "runtime_evidence": [
+    {
+      "slice": "host-build",
+      "status": "MEASURED",
+      "level": "L3",
+      "label": "host-build-with-stubs",
+      "capability": "ps2-static-recomp-codegen",
+      "codegen_run_id": "e09c2a89d2724615cf58123f13fb93c2f58714d32c9f70cc3454d7a949986f5c",
+      "generated_inventory_sha256": "99cb55d1d180dd68b2576dff4b914fdabe88e5ecb9407fc122b5e61be369ba5b",
+      "runtime": "ps2xRuntime at pinned commit d21b8ac6cdb50e76e9f5417619cc07d5b4b4dac9 (license unverified, local only)",
+      "executable_sha256": "a08573882c7e493310082463c4b5faef7cfe540e3db7fdf40b248a7f02202499",
+      "stub_count": 117,
+      "unresolved_symbol_count": 0,
+      "limitations": [
+        "Link succeeded with 117 stub functions and FFmpeg/debug-UI/studio off; upstream ps2x_tests passed 550/550 in the same pin build. Generated code was injected into a clean copy of the pinned tree (tree hashes recorded in the chain receipt); the original checkout stayed clean.",
+        "DolRecomp/N64Recomp generated C compiled object-only and did not link; this L3 record covers the PS2 slice only and raises no other adapter."
+      ]
+    },
+    {
+      "slice": "runtime-boot",
+      "status": "MEASURED",
+      "level": "L4",
+      "label": "L4-smoke",
+      "capability": "ps2-static-recomp-codegen",
+      "milestone": "ELF load + entry dispatch 0x101268 + guest SetupHeap call under Xvfb, declared before build/run",
+      "runs": 3,
+      "runs_reached": 3,
+      "exit_classification": "marker-then-timeout",
+      "log_sha256": "aaed892c3c9707ab4c2cc42f6ed16f0677dff45ba249c95f6f5052f779997350",
+      "frame_sha256": "9822aabfb5e6bb3c311eed84e3fe665ea220998a6379e7176175b3ba4edebfc4",
+      "limitations": [
+        "Smoke only, not boot-to-grid: the frame is a magenta placeholder filling the 640x448 window, no PS2Grid grid rendered, and guest log stops at SetupHeap. GS/VU/IOP behavior is not proven.",
+        "Host evidence only; this never satisfies physical-device BOOT/PERF or playable_ok. Chain receipt validates as L4-smoke under lib/recomp-chain.mjs."
+      ]
+    },
+    {
+      "slice": "parity",
+      "status": "UNMEASURED",
+      "level": "L0",
+      "limitations": [
+        "No predeclared oracle/tolerance and the rendered frame is a placeholder, not the guest grid; post-hoc parity comparison was refused."
+      ]
+    },
+    {
+      "slice": "perf",
+      "status": "UNMEASURED",
+      "level": "L0",
+      "limitations": [
+        "No guest frame samples; a host llvmpipe placeholder-loop measurement would not measure guest performance and would never imply Android PERF or playable_ok."
+      ]
+    }
+  ],
+  "limits": [
+    "Capability records upgrade only from sanitized receipts with provenance; raw receipts and generated code stay local and are never committed.",
+    "Maturity remains experimental throughout 3.12.x; L2 codegen evidence does not prove runtime, boot, parity, PERF, or playability.",
+    "Self-built homebrew inputs (Dol REL folder, N64 ELF/ROM, Xenon XEX) are lawful real-format inputs but weaker than third-party titles; that weakness is recorded per capability instead of hidden."
+  ]
+}

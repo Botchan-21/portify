@@ -1,5 +1,86 @@
 # Changelog
 
+## 3.12.1 — Pilot-debt closure
+
+Patch release (last digit only): the pilot debt left open by 3.12.0 is closed
+in one patch, with no new adapter, platform, engine profile, or maturity
+increase. Every capability record lives in `metrics/pilot-3.12.1.json` with
+run ID, input/tool hashes, provenance, output inventory hash, and written
+limitations; raw receipts and generated code stay local and are never
+committed. Maturity remains `experimental` throughout; `integration` becomes
+`pilot-verified` only where every scoped capability has its own L2 ledger
+reference, enforced by registry validation.
+
+### Measured (L2, real tool + lawful homebrew input)
+
+- **DolRecomp GC/Wii DOL, GC/Wii REL, Wii U RPX**: tool built from pin
+  (upstream ctest 20/20). Swiss r2191 GC DOL, Priiloader Wii DOL with
+  `PHB001_generated/` layout proven, Koopair/Bloopair RPX (0 unknown
+  instructions, ~80x output amplification recorded). REL evidence is a
+  small self-built two-module homebrew folder, and the Wii title ID is
+  operator-declared: upstream only checks `database/titles.txt` existence.
+- **N64Recomp ELF + symbols+ROM**: built from pin with five pinned
+  submodules, measured on self-written MIT homebrew with a relocatable
+  overlay; direct `jal` into a relocatable overlay is rejected upstream
+  (function-pointer dispatch is the supported pattern). Not an external
+  title; no RSP/TLB; generated C compiled object-only.
+- **XenonAnalyse + XenonRecomp**: built from pin, measured on a self-built
+  unencrypted homebrew XEX. Verified third-party homebrew candidates were
+  all encrypted and were not run or decrypted. 573 unrecognized
+  instructions on the clang-built input are recorded; jump-table analysis
+  is pattern-dependent (clang switch produced a valid zero-table result).
+- **PS2Recomp + ps2_analyzer + Ghidra headless** on PS2Grid.elf v1.4
+  (MIT, release hash verified, symtab oracle): Ghidra exported 525
+  functions (518/518 oracle names+addresses, body sizes matched 292/518),
+  analyzer extracted 525 functions/783 symbols, codegen recompiled
+  408/525 with 117 stubs and 0 decode failures. Ghidra evidence uses the
+  official 12.2 release + Temurin JDK 25, explicitly not a build of the
+  pinned development commit. PS2Recomp license remains unverified;
+  generated output is not redistributed.
+
+### Fixed (bugs the pilots exposed, each with regression tests)
+
+- Ghidra adapter now creates the `{provider}/project` directory real
+  `analyzeHeadless` requires instead of aborting `Directory not found`.
+- Ghidra export script deterministically disambiguates duplicate function
+  names as `name@0xADDR` (real `__sbprintf` pair); validators still refuse
+  exact duplicates and identical ranges.
+- PS2 config validation treats upstream `ghidra_output = ""` as absent;
+  empty `input`/`output` remain errors.
+- Wii DolRecomp requires a non-empty `database/titles.txt` in the project
+  before the tool runs and hash-binds it as an additional input
+  (`wii-titles-database`), with the operator-declared title-ID limitation
+  stated in every Wii receipt.
+
+### Added
+
+- Pilot evidence ledger (`lib/pilot-evidence.mjs`,
+  `schemas/pilot-ledger.schema.json`): L0-L6 levels,
+  MEASURED/BLOCKED_PROVEN/UNMEASURED statuses, and per-capability
+  `pilot_evidence` reference validation so one measured capability cannot
+  raise a whole platform or tool.
+- Downstream recomp chain validator (`lib/recomp-chain.mjs`,
+  `schemas/recomp-chain.schema.json`): binds codegen run/inventory to
+  host-build/boot/parity/PERF stages, computes the defensible level, and
+  rejects stale generated code, hidden stubs, hybrid fallback without
+  dispatch accounting, undeclared parity tolerance, and host PERF dressed
+  as Android PERF.
+- PS2 vertical slice evidence: L3 `host-build-with-stubs` (ps2xRuntime
+  from the same pin, upstream tests 550/550, 117 stubs, 0 unresolved) and
+  L4-smoke (predeclared milestone, 3/3 runs reached guest SetupHeap under
+  Xvfb, marker-then-timeout). The frame was a magenta placeholder, so this
+  is smoke evidence only — not boot-to-grid, not GS/VU/IOP proof.
+
+### Still UNMEASURED
+
+- Parity (no predeclared oracle/tolerance; placeholder frame) and PERF
+  (no guest frame samples; host PERF would never imply Android
+  `playable_ok`).
+- Third-party-title evidence where inputs were self-built (Dol REL, N64,
+  Xenon XEX), stripped/retail Ghidra analysis, Ghidra broader exports,
+  DolRecomp disc extraction/LLVM, and every runtime/boot claim beyond
+  the bounded PS2 smoke slice.
+
 ## 3.12.0 — Toolchain adapters & maturity honesty
 
 Large update (middle digit): Portify becomes an evidence-backed router across
