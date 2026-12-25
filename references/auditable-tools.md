@@ -114,10 +114,113 @@ Electron, .NET, or game pilot.
 
 ## Upstream status
 
+### N64Recomp code generation (experimental adapter)
+
+N64Recomp can be run locally after the user installs a binary built from the
+audited upstream source. Portify never downloads it. Set
+`PORTIFY_N64RECOMP_EXECUTABLE` or pass `--executable`, then run:
+
+```sh
+portify tools run --tool n64recomp \
+  --capability n64-static-recomp-codegen \
+  --input /path/to/n64recomp.toml \
+  --project /path/to/port-project --json
+```
+
+The config must select exactly one upstream mode (MIPS ELF, or symbols plus a
+z64-order ROM), and point to an existing empty output directory. Portify hashes
+the config, mode inputs, and each generated file; it rejects a successful
+process exit if the inventory contains no C source. The run is capped at T1:
+the executable hash is recorded, but Portify does not prove that this binary
+was built from the pinned source commit. Generated C is not compiled, linked
+to a runtime, or treated as a playable port. A real local run and downstream
+host build/runtime/parity evidence are still required.
+
+### PS2Recomp and Ghidra handoff
+
+The pinned PS2Recomp source provides `ps2_recomp <config.toml>` and a Ghidra
+Java exporter (`ps2xRecomp/tools/ghidra/ExportPS2Functions.java`). That
+exporter uses Ghidra Save dialogs for its TOML and CSV outputs, so it is a
+manual GUI stage rather than a headless command Portify should invoke. Its
+TOML points to the ELF, generated-output directory, and Ghidra CSV map. Create
+the declared output directory as empty before code generation, then run:
+
+```sh
+portify tools run --tool ps2recomp \
+  --capability ps2-static-recomp-codegen \
+  --input /path/to/ps2recomp.toml \
+  --project /path/to/port-project --json
+```
+
+Portify checks ELF32/little-endian/MIPS identity, required `[general]` paths,
+the Ghidra-map header (`Name,Start,End,Size`), and the empty output directory.
+Relative paths are interpreted from the runner working directory, matching
+the pinned recompiler's process-relative path handling; the upstream Ghidra
+script emits absolute paths. The tool-run hashes the TOML, ELF, optional CSV,
+and each generated C++ file. Trust is capped at T1 because the local binary is
+not tied to the pinned source commit. The upstream fallback `ps2_analyzer` is
+heuristic for symbol-poor binaries; Ghidra-derived function boundaries are
+preferred. Use the fallback only when a reviewed map is unavailable:
+
+```sh
+portify tools run --tool ps2x-analyzer \
+  --capability ps2-elf-analyzer-fallback \
+  --input /path/to/game.elf --output /path/to/generated-config.toml \
+  --project /path/to/port-project --json
+```
+
+The output path must not already exist. Before reporting success, Portify
+checks the generated TOML's `[general]` input/output paths, requires its input
+to resolve to the same ELF supplied to the analyzer, and requires an existing
+empty non-symlink output directory. It hashes the ELF and TOML but does not
+claim the heuristic config is complete or reviewed; inspect and correct it
+before passing it to PS2Recomp. The bounded TOML check is not a replacement
+for PS2Recomp's complete parser.
+
+The Ghidra CSV handoff is normalized under the
+`ps2-ghidra-function-map` schema. Portify checks the exact header, row shape,
+32-bit addresses, positive ranges, size consistency, duplicate names/ranges,
+and overlaps; its import record binds the map hash to the ELF hash supplied at
+that point. The CSV itself contains no ELF identity, so this is not proof that
+Ghidra analyzed that exact ELF. Neither route validates GS/VU/IOP coverage or
+a playable runtime.
+
+### DolRecomp standalone DOL adapter
+
+The pinned DolRecomp build supports GameCube/Wii DOL inputs plus separate REL,
+Wii U RPX, disc-extraction, and LLVM-native workflows. Portify currently wires
+only standalone DOL code generation, with explicit GameCube versus Wii CPU
+selection:
+
+```sh
+portify tools run --tool dolrecomp \
+  --capability gamecube-static-recomp-codegen \
+  --input /path/to/main.dol --output /path/to/new-output-root \
+  --project /path/to/port-project --json
+
+portify tools run --tool dolrecomp \
+  --capability wii-static-recomp-codegen \
+  --input /path/to/main.dol --title-id SUKE01 \
+  --output /path/to/new-output-root \
+  --project /path/to/port-project --json
+```
+
+Portify checks DOL section offsets/sizes against the file, text alignment,
+entry-point membership, and 32-bit address bounds before execution. The output
+root must not already exist; the pinned tool creates its tree there. Output
+inventory is recursive, hashes regular files, refuses symlinks/non-regular
+entries, and requires generated C and header files. REL batches, Wii U RPX,
+disc extraction, optional LLVM/ModernGekko native modules, host compilation,
+runtime integration, and Dolphin parity remain separate gates. Trust is
+capped at T1 because the local executable is not attested to the pinned source
+commit.
+
 | Tool | Pin observed | License/status | 3.9.0 treatment |
 | --- | --- | --- | --- |
-| N64Recomp | `598ce2080004a5672d604dceadbda436045307b7` | MIT. Metadata currently comes from an ELF produced by disassembly/decompilation; TOML options are not fully documented; RSP overlays are not supported. A separate runtime is required. | Core descriptor/preflight only; no BETA claim without ELF, runtime, and real pilot. |
-| DolRecomp | `02e27aca1c408cfcb2a4079a3a5b5ab3ae39d340` | GPL-3.0. GameCube/Wii CPU recompiler; graphics/audio/input/runtime remain the host's responsibility. Wii U support is early/WIP. | Extended; descriptor research only in 3.9.0. |
+| N64Recomp | `598ce2080004a5672d604dceadbda436045307b7` | MIT. Pinned upstream accepts either ELF input or a symbols-file-plus-ROM mode; the TOML entrypoint is optional, `output_func_path` is required, and RSP overlay support is incomplete. Code output requires a separate runtime. | Core experimental codegen adapter with mode-specific preflight and hashed output inventory; generated C is not a host build, runtime, or playable claim. Binary-to-commit attestation and a real pilot remain outstanding. |
+| Ghidra | `c5dfd33d93f7368e8a8b569c18a5d33af834e4f8` | Apache-2.0. A reverse-engineering suite with disassembly and decompiler views; output still needs an explicit, versioned export contract before it can feed a recompiler adapter. | Extended, planned descriptor only; no headless invocation or decompiler-output claim is wired. |
+| PS2Recomp | `d21b8ac6cdb50e76e9f5417619cc07d5b4b4dac9` | GPL-3.0. Pinned upstream provides separate `ps2_analyzer` and `ps2_recomp` binaries plus a Ghidra exporter. Generated code alone does not prove PS2 device emulation or target-runtime completeness. | Experimental `ps2_recomp` codegen and `ps2_analyzer` fallback adapters validate PS2 inputs and hash outputs. Analyzer is heuristic; no host build/runtime/playable claim or binary-to-commit attestation. |
+| DolRecomp | `02e27aca1c408cfcb2a4079a3a5b5ab3ae39d340` | GPL-3.0-or-later. GameCube/Wii CPU recompiler; graphics/audio/input/runtime remain the host's responsibility. Wii U support is early/WIP; LLVM backend requires LLVM 19/20 development files. | Experimental standalone GameCube/Wii DOL codegen adapter; REL/RPX/disc/LLVM workflows and real pilot remain out of scope. |
 | XenonRecomp | `ddd128bcca99fe8bfbb99bea583c972351fa6ace` | MIT. Converts Xbox 360 executables to C++; explicitly provides no runtime. | Extended; descriptor research only in 3.9.0. |
 | ndsrecomp | `84228e8a2ac280147243ad2b2356f9e46bdd4021`, v0.6.11 | Very early pre-alpha developer snapshot. Licensing is mixed by component/artifact, including PolyForm Noncommercial, MIT, and GPL-3.0-or-later runner obligations through melonDS. | Experimental only; no default recommendation and no single-license descriptor. |
 | 3dsrecomp | `d143f2c51834bd89f32c0ac79465f1855d7d6f8e` | README says WIP; unhandled code falls back to the Zakuro interpreter. The audited repository root had no `LICENSE` file and GitHub showed no repository license, despite downstream projects describing it as MIT. | Experimental only; provenance gate must block a license claim until the pinned upstream license is verified. |
@@ -188,3 +291,15 @@ T1. Electron/.NET profiles and N64 preflight are contract pilots: they name
 unknowns and do not claim BETA/STABLE without a real pilot. DS/3DS descriptors
 remain planned/experimental with mixed or unverified licensing recorded, not
 simplified.
+
+`portify runtime setup --engine <name>` displays official vendor download,
+license, version, and target requirements from `patterns/runtime-registry.json`.
+It is manual guidance only: it never downloads, installs, or accepts terms.
+For Unity and Unreal, a packaged desktop build is not transformed into a
+mobile/ARM64 build by installing the editor; target builds require the matching
+project source and target modules, while binary-only packages need a separate
+proven path. The PS2Recomp Ghidra CSV import has a versioned, fixture-tested
+contract, but Ghidra itself remains a manual GUI handoff; a standalone
+headless Ghidra adapter still needs an audited script and export contract.
+PS2Recomp's CLI paths are experimental and fixture-backed, but do not imply
+a complete runtime or real-game pilot.

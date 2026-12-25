@@ -89,4 +89,8 @@ Localization and domain generators:
 Adapters (optional external tools, never core dependencies):
 
 - `adapters/rea.mjs` — REA capability mapping into evidence bundles; unsupported runtime is an honest refusal.
-- `adapters/n64recomp.mjs` — N64Recomp descriptor/preflight inspection only.
+- `adapters/n64recomp.mjs` — mode-specific N64Recomp TOML/ELF/symbols+ROM preflight and CLI codegen adapter; generated output is hash-inventoried.
+- `adapters/ps2recomp.mjs` — PS2 ELF/config/Ghidra CSV contracts, semantic `ps2_analyzer` config validation, and experimental analyzer/codegen adapters; generated outputs are hash-inventoried.
+- `adapters/dolrecomp.mjs` — standalone GameCube/Wii DOL validation, distinct CPU-profile commands, and bounded recursive C/header output inventory.
+- `adapters/recomp-output.mjs` — bounded, top-level source/output hash inventory shared by the platform-specific recompiler adapters.
+- `adapters/toml-values.mjs` — TOML comment and basic string lexical helpers; platform adapters still own their own config contracts.

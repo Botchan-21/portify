@@ -6,6 +6,7 @@
 - CONTEXT.md: Repo map in one screen (skill + CLI + catalog layer, universes, status)
 - SKILL.md: Canonical AI Agent execution protocol & 9 non-negotiable invariants
 - SPEC.md: Full technical specification
+- docs/PORTING-INTEGRATION-PLAN.md: Platform-specific implementation plan for methods, consoles, engines, tools, provenance, and acceptance gates
 - docs/TUTORIAL.md: End-to-end tutorial & copy-paste AI agent prompt
 - REFERENCES.md: Reference repositories & architectural lineage (essay; not the references/ playbook shelf)
 - map/AGENTS.md: System map — object/process cards and change-impact index for editors

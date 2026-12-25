@@ -9,10 +9,10 @@
 ## 0. Distribution & Core Architecture Decisions
 
 - **No Google Play Store distribution.** AAB, Play Asset Delivery (PAD), split packs, and Play Store binary size caps are excluded from `port-plan.json`. Default Android output is a sideloaded **`arm64-v8a` APK** (`android-sideload-apk-arm64`).
-- **Explicit Constraint Relaxation (`android-armv7-legacy`):** When a strict `arm64-v8a + 16 KB` constraint blocks the best-performing native path (for example, Unity `< 2017.4` has no `arm64-v8a` runtime), `portify doctor` outputs **`CONDITIONAL`** rather than silently breaking rules or blindly forcing a heavy emulator. At Gate 1, the user explicitly chooses:
+- **Explicit Constraint Relaxation (`android-armv7-legacy`):** For a verified, rights-cleared target build, when a strict `arm64-v8a + 16 KB` constraint blocks the best-performing native path (for example, an older Unity target toolchain has no compatible `arm64-v8a` player), `portify doctor` outputs **`CONDITIONAL`** rather than silently breaking rules or blindly forcing a heavy emulator. A packaged PC build or editor download alone does not qualify. At Gate 1, the user explicitly chooses:
   - **Option A (Strict):** Keep `arm64-v8a + 16 KB` → fall back to `embedded-emulator`.
   - **Option B (Explicit Relaxation):** Approve `android-armv7-legacy` (`android-sideload-apk-armv7-legacy`, 4 KB page size, incompatible with 64-bit-only and 16 KB-only devices) → unlock `engine-runtime-swap`.
-- **Git Repo Hygiene vs. Local APK Packaging:** Keeping proprietary game assets out of Git repositories is **always non-negotiable**. However, for legacy Unity 4/5 runtimes whose `libunity.so` natively expects `assets/bin/Data/`, building a **local `bundled-standalone` APK** on the user's own machine for personal sideloading (never committed to Git or redistributed) is a pragmatic, explicitly supported workflow alongside `decoupled-shell`.
+- **Git Repo Hygiene vs. Local APK Packaging:** Keeping proprietary game assets and engine binaries out of Git repositories is **always non-negotiable**. For a rights-cleared project that can produce a compatible legacy Unity 4/5 target player, whose `libunity.so` expects `assets/bin/Data/`, a **local `bundled-standalone` APK** may be built on the user's own machine for personal sideloading (never committed or redistributed), alongside `decoupled-shell`. This does not make a retail PC build portable or grant rights to redistribute Unity files.
 - **Two Output Packaging Modes:**
 
 | Aspect | `decoupled-shell` | `bundled-standalone` |
@@ -59,7 +59,7 @@ Since September 30, 2026, Indonesia entered the first phase of Android developer
 
 1. **`static-recomp`** — Binary-to-C++ ahead-of-time recompilation (e.g., N64Recomp, PS2Recomp, PSP Recomp) paired with a split-ABI runtime (`lib<game>_runtime.so` in APK shell + user-built `lib<game>_code.so` loaded via `dlopen` with explicit `GAME_ABI_VERSION` and SHA-256 validation).
 2. **`decomp-reimpl`** — Matching/non-matching decompilation or clean-room native engine reimplementation (C/C++/Rust) reading original disc/archive formats directly.
-3. **`engine-runtime-swap`** — Running an existing game's data on a target-native build of the **same engine runtime** (Godot 4 `.pck`/`GDPC`, Unity Mono player + IL `StubPatcher`, RPG Maker MV Capacitor shell, RGSS3 `mkxp-z`), replacing PC-only SDKs (Steamworks, Win32 P/Invoke) with clean stubs.
+3. **`engine-runtime-swap`** — Running compatible game data on a target-native build of the **same engine runtime** (Godot 4 `.pck`/`GDPC`, RPG Maker MV shell, RGSS3 `mkxp-z`), replacing PC-only SDKs (Steamworks, Win32 P/Invoke) with clean stubs. Unity Mono is conditional: a packaged PC player plus an editor download does not produce a target build; require a rights-cleared project and matching target modules or a separately proven compatible player.
 4. **`engine-rebuild`** — Migrating or rebuilding game logic and assets on a modern cross-platform engine.
 5. **`embedded-emulator`** — Curated emulator / libretro core wrapper with per-game performance configs, shader caches, and custom touch/controller overlays.
 6. **`lazy-jit-hybrid`** — Clean-room on-device lazy JIT (x86/x64 → ARM64) into a persistent code cache, with optional self-build AOT.
@@ -285,6 +285,17 @@ imported evidence caps at T1, runner-executed pinned tools can reach T2 for
 the specific prerequisite checked, and forged/stale/tampered evidence is T0.
 REA 7.2.0 is an optional adapter with catalog-drift downgrade; Portify never
 downloads tools silently and `npx -y` is not a T2 path. Electron/.NET profiles
-and N64Recomp preflight name unknowns without BETA/STABLE claims. MCP tool and
-evidence discovery is read-only. See `references/auditable-tools.md` and
-`references/evidence-trust.md`.
+and N64Recomp preflight name unknowns without BETA/STABLE claims. N64Recomp has
+an experimental local codegen adapter (`tools run --tool n64recomp`) that
+hashes its mode inputs and generated C output; trust is capped at T1 because
+the installed binary is not tied to the pinned source commit. Code generation
+does not claim a compiled runtime or playable port. MCP evidence discovery is
+read-only. PS2Recomp also has experimental codegen and heuristic-analyzer
+adapters. Analyzer output must pass bounded TOML path and same-ELF checks;
+the upstream Ghidra exporter remains a manual GUI step with a versioned CSV
+import contract, function-range checks, and recorded ELF/map hashes. This
+does not prove which ELF Ghidra analyzed. Review heuristic configs; generated
+C++ is not a runtime or playable-port claim. DolRecomp also has experimental
+GameCube/Wii standalone DOL codegen with separate CPU-profile capabilities and
+recursive output inventories; REL/RPX/LLVM paths remain unwired. See
+`references/auditable-tools.md` and `references/evidence-trust.md`.

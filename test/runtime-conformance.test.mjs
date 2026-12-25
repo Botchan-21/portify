@@ -364,3 +364,24 @@ test("v3.11.1 structure gate: catalogs name every playbook/module/command and li
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /check-structure: PASS/);
 });
+
+test("runtime setup guidance is official/manual and packaged Unity is not scored as runtime-swappable", async () => {
+  const { computeFeasibilityScores, matchEngineSetupGuide } = await import("../lib/runtime.mjs");
+  const root = path.resolve(__dirname, "..");
+  const unity = matchEngineSetupGuide(root, "Unity Mono");
+  assert.equal(unity.id, "unity");
+  assert.equal(unity.manual_install_only, true);
+
+  const binaryOnly = computeFeasibilityScores({ engines: ["Unity Mono"], codeOrigin: "binary_only" });
+  assert.equal(binaryOnly.ranked_paths.find((p) => p.path === "engine-runtime-swap").score, 5);
+  assert.match(binaryOnly.ranked_paths.find((p) => p.path === "engine-runtime-swap").note, /packaged Unity PC player/i);
+
+  const sourceProject = computeFeasibilityScores({ engines: ["Unity Mono"], codeOrigin: "source" });
+  assert.equal(sourceProject.ranked_paths.find((p) => p.path === "engine-rebuild").score, 78);
+
+  const res = runCli(["runtime", "setup", "--engine", "Unity", "--to", "android-arm64", "--artifact", "packaged-pc"]);
+  assert.equal(res.status, 0, res.stdout + res.stderr);
+  assert.match(res.stdout, /https:\/\/unity\.com\/download/);
+  assert.match(res.stdout, /does not convert a packaged PC player/i);
+  assert.match(res.stdout, /will not download, install/i);
+});

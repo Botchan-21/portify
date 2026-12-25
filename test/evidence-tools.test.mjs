@@ -12,6 +12,11 @@ test("v3.9.0 phase 1: canonical JSON vectors and evidence schemas exist", async 
   const repoRoot = path.resolve(__dirname, "..");
   for (const rel of [
     "schemas/tool-registry.schema.json",
+    "schemas/n64recomp-output.schema.json",
+    "schemas/ps2recomp-output.schema.json",
+    "schemas/ps2-analyzer-output.schema.json",
+    "schemas/ps2-ghidra-map.schema.json",
+    "schemas/dolrecomp-output.schema.json",
     "schemas/class-profiles.schema.json",
     "schemas/evidence-bundle.schema.json",
     "schemas/tool-run.schema.json",
@@ -102,8 +107,25 @@ test("v3.9.0 phase 1: registry resolver refuses loose pins, missing licenses, sh
   const registry = reg.loadToolRegistry(path.resolve(__dirname, ".."));
   assert.deepEqual(reg.validateToolRegistry(registry), []);
   const rea = registry.tools.find((t) => t.id === "rea");
+  const ghidra = registry.tools.find((t) => t.id === "ghidra");
+  const ps2recomp = registry.tools.find((t) => t.id === "ps2recomp");
+  const ps2Analyzer = registry.tools.find((t) => t.id === "ps2x-analyzer");
+  const dolRecomp = registry.tools.find((t) => t.id === "dolrecomp");
   assert.equal(rea.pin.version, "7.2.0");
   assert.match(rea.pin.integrity, /^sha512-/);
+  assert.equal(ghidra.maturity, "planned");
+  assert.equal(ghidra.runnable, false, "Ghidra is not represented as an executable adapter before its export contract exists");
+  assert.equal(ps2recomp.maturity, "experimental");
+  assert.equal(ps2recomp.runnable, true, "PS2 codegen is runnable without claiming a complete target runtime");
+  assert.equal(ps2Analyzer.maturity, "experimental");
+  assert.equal(ps2Analyzer.runnable, true, "PS2 ELF analyzer is an explicitly labeled fallback");
+  assert.equal(dolRecomp.maturity, "experimental");
+  assert.equal(dolRecomp.runnable, true, "DolRecomp is runnable only for the audited standalone DOL codegen capabilities");
+  assert.equal(dolRecomp.license.spdx, "GPL-3.0-or-later");
+  assert.equal(reg.resolveToolCapability(registry, "ps2-static-recomp-codegen").tool.id, "ps2recomp");
+  assert.equal(reg.resolveToolCapability(registry, "ps2-elf-analyzer-fallback").tool.id, "ps2x-analyzer");
+  assert.equal(reg.resolveToolCapability(registry, "gamecube-static-recomp-codegen", { toolId: "dolrecomp" }).tool.id, "dolrecomp");
+  assert.equal(reg.resolveToolCapability(registry, "wii-static-recomp-codegen", { toolId: "dolrecomp" }).tool.id, "dolrecomp");
   assert.equal(reg.resolveToolCapability(registry, "artifact-inventory").tool.id, "rea");
   assert.throws(() => reg.resolveToolCapability(registry, "setup"), /unknown|forbidden|not.*capabilit/i);
   assert.throws(() => reg.resolveToolCapability(registry, "runtime-capture"), /unknown|forbidden|effect/i);
@@ -299,9 +321,410 @@ test("v3.9.0 phase 1: Electron, .NET, and N64 class profiles report unknowns hon
     fs.writeFileSync(elf, elfBytes);
     const toml = path.join(root, "fixture.toml");
     fs.writeFileSync(toml, 'input = "fixture.z64"\nelf = "fixture.elf"\noutput = "out"\n', "utf8");
+    const malformed = profiles.inspectN64Target({ romPath: rom, elfPath: elf, tomlPath: toml, runtime: "declared-runtime" });
+    assert.equal(malformed.ready_for_static_recomp, false, "unrelated TOML keys must not satisfy N64Recomp preflight");
+    assert.ok(malformed.unknowns.some((x) => /invalid or missing fields/i.test(x)));
+
+    const symbolsPath = path.join(root, "fixture.syms.toml");
+    fs.writeFileSync(symbolsPath, "# synthetic symbols metadata\n", "utf8");
+    const n64Adapter = await import("../lib/adapters/n64recomp.mjs");
+    assert.equal(n64Adapter.inspectN64Symbols(symbolsPath).valid, false, "a hashable but empty symbols file is not valid metadata");
+    fs.writeFileSync(
+      symbolsPath,
+      '[[section]]\nname = "code"\nrom = 0\nvram = 0x80080000\nsize = 0x20\n\n[[section.functions]]\nname = "boot"\nvram = 0x80080000\nsize = 0x20\n',
+      "utf8"
+    );
+    fs.mkdirSync(path.join(root, "out"));
+    fs.writeFileSync(
+      toml,
+      '[input]\nentrypoint = 0x80080000\noutput_func_path = "out"\nrom_file_path = "fixture.z64"\nsymbols_file_path = "fixture.syms.toml"\n',
+      "utf8"
+    );
     const ready = profiles.inspectN64Target({ romPath: rom, elfPath: elf, tomlPath: toml, runtime: "declared-runtime" });
     assert.equal(ready.ready_for_static_recomp, true);
+    assert.equal(ready.toml.mode, "symbols");
+    assert.equal(ready.symbols.valid, true);
+    assert.equal(ready.symbols.sections, 1);
+    assert.equal(ready.symbols.functions, 1);
+    assert.match(ready.toml.references.symbols_file_path.sha256, /^[0-9a-f]{64}$/);
     assert.notEqual(ready.maturity, "beta");
+
+    const elfOutput = path.join(root, "elf-out");
+    fs.mkdirSync(elfOutput);
+    const elfConfig = path.join(root, "elf-mode.toml");
+    fs.writeFileSync(elfConfig, '[input]\nelf_path = "fixture.elf"\noutput_func_path = "elf-out"\n', "utf8");
+    const elfMode = profiles.inspectN64Target({ tomlPath: elfConfig });
+    assert.equal(elfMode.toml.mode, "elf");
+    assert.equal(elfMode.detected, true, "MIPS ELF input can identify the N64 profile without a separate ROM");
+    assert.equal(elfMode.toml.valid, true, "ELF input mode does not require symbols, ROM, or an entrypoint");
+    assert.match(elfMode.toml.validation_scope, /not a full TOML parse/);
+    assert.equal(elfMode.ready_for_static_recomp, true);
+
+    const invalidElf = path.join(root, "invalid-endian.elf");
+    const invalidElfBytes = Buffer.from(elfBytes);
+    invalidElfBytes[5] = 0;
+    fs.writeFileSync(invalidElf, invalidElfBytes);
+    fs.writeFileSync(elfConfig, '[input]\nelf_path = "invalid-endian.elf"\noutput_func_path = "elf-out"\n', "utf8");
+    const invalidElfMode = profiles.inspectN64Target({ tomlPath: elfConfig });
+    assert.equal(invalidElfMode.elf.valid, false, "invalid ELF class/data encodings do not default to little-endian");
+    assert.equal(invalidElfMode.ready_for_static_recomp, false);
+
+    const generatedDir = path.join(root, "generated");
+    fs.mkdirSync(generatedDir);
+    fs.writeFileSync(path.join(generatedDir, "funcs_0.c"), "#include \"funcs.h\"\nvoid func_boot(void) {}\n", "utf8");
+    fs.writeFileSync(path.join(generatedDir, "funcs.h"), "#pragma once\n", "utf8");
+    const outputInventory = n64Adapter.inspectN64RecompOutput(generatedDir);
+    const schema = await import("../lib/schema.mjs");
+    assert.deepEqual(schema.validateAgainstJsonSchema(outputInventory, schema.loadSchema(path.resolve(__dirname, ".."), "n64recomp-output.schema.json")), []);
+    assert.equal(outputInventory.valid, true);
+    assert.equal(outputInventory.source_file_count, 1);
+    assert.match(outputInventory.files.find((f) => f.name === "funcs_0.c").sha256, /^[0-9a-f]{64}$/);
+    const emptyOutput = path.join(root, "empty-generated");
+    fs.mkdirSync(emptyOutput);
+    const emptyInventory = n64Adapter.inspectN64RecompOutput(emptyOutput);
+    assert.equal(emptyInventory.valid, false);
+    assert.ok(emptyInventory.errors.some((error) => /no generated C source/i.test(error)));
+
+    const mixedOutput = path.join(root, "mixed-out");
+    fs.mkdirSync(mixedOutput);
+    const mixedConfig = path.join(root, "mixed-mode.toml");
+    fs.writeFileSync(mixedConfig, '[input]\nelf_path = "fixture.elf"\nsymbols_file_path = "fixture.syms.toml"\nrom_file_path = "fixture.z64"\noutput_func_path = "mixed-out"\n', "utf8");
+    const mixedMode = profiles.inspectN64Target({ tomlPath: mixedConfig });
+    assert.equal(mixedMode.toml.valid, false, "upstream input modes are mutually exclusive");
+
+    fs.writeFileSync(path.join(root, "out", "existing.c"), "do not overwrite\n", "utf8");
+    const occupiedOutput = profiles.inspectN64Target({ romPath: rom, tomlPath: toml });
+    assert.equal(occupiedOutput.toml.valid, false, "preflight refuses output directories that could overwrite existing work");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("N64Recomp CLI runs codegen with mode-specific hashes and rejects invalid output", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-n64recomp-run-"));
+  try {
+    const project = path.join(root, "project");
+    fs.mkdirSync(project);
+    const rom = path.join(root, "fixture.z64");
+    const romBytes = Buffer.alloc(4096);
+    romBytes.set([0x80, 0x37, 0x12, 0x40], 0);
+    fs.writeFileSync(rom, romBytes);
+    const symbols = path.join(root, "fixture.syms.toml");
+    fs.writeFileSync(symbols, '[[section]]\nname = "code"\nrom = 0\nvram = 0x80080000\nsize = 0x20\n\n[[section.functions]]\nname = "boot"\nvram = 0x80080000\nsize = 0x20\n', "utf8");
+    const outputDir = path.join(root, "generated");
+    fs.mkdirSync(outputDir);
+    const config = path.join(root, "n64recomp.toml");
+    fs.writeFileSync(config, '[input]\noutput_func_path = "generated"\nrom_file_path = "fixture.z64"\nsymbols_file_path = "fixture.syms.toml"\n', "utf8");
+    const fake = installFakeTool(path.join(root, "bin"), "N64Recomp", `
+      import fs from "node:fs";
+      import path from "node:path";
+      const configPath = process.argv[2];
+      const toml = fs.readFileSync(configPath, "utf8");
+      const output = toml.match(/^output_func_path\\s*=\\s*"([^"]+)"/m)?.[1];
+      if (!output) process.exit(2);
+      const dir = path.resolve(path.dirname(configPath), output);
+      fs.writeFileSync(path.join(dir, "funcs_0.c"), "void func_boot(void) {}\\n");
+      fs.writeFileSync(path.join(dir, "funcs.h"), "#pragma once\\n");
+    `);
+    let res = runCli([
+      "tools", "run", "--tool", "n64recomp", "--capability", "n64-static-recomp-codegen",
+      "--input", config, "--executable", fake, "--project", project, "--json",
+    ]);
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    const result = JSON.parse(res.stdout);
+    assert.equal(result.ok, true);
+    assert.equal(result.trust_level, "T1", "binary hash is recorded but is not tied to the upstream commit");
+    assert.equal(result.run.additional_inputs.length, 2);
+    assert.ok(result.run.additional_inputs.every((input) => input.unchanged));
+    assert.deepEqual(result.run.output_artifacts.map((artifact) => artifact.name).sort(), ["funcs.h", "funcs_0.c"]);
+    assert.equal(result.run.output_inventory.valid, true);
+    assert.equal(result.run.input.sha256, (await import("../lib/evidence.mjs")).hashArtifact(config).sha256);
+    assert.ok(fs.existsSync(path.join(project, "evidence", "tool-runs", `${result.run_id}.json`)));
+
+    const elf = Buffer.alloc(256);
+    elf.set([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1], 0);
+    elf.writeUInt16LE(8, 18);
+    fs.writeFileSync(path.join(root, "fixture.elf"), elf);
+    fs.mkdirSync(path.join(root, "elf-generated"));
+    const elfConfig = path.join(root, "elf-mode.toml");
+    fs.writeFileSync(elfConfig, '[input]\nelf_path = "fixture.elf"\noutput_func_path = "elf-generated"\n', "utf8");
+    res = runCli([
+      "tools", "run", "--tool", "n64recomp", "--capability", "n64-static-recomp-codegen",
+      "--input", elfConfig, "--executable", fake, "--project", project, "--json",
+    ]);
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    const elfResult = JSON.parse(res.stdout);
+    assert.deepEqual(elfResult.run.additional_inputs.map((input) => input.role), ["elf"]);
+    assert.equal(elfResult.run.output_inventory.valid, true);
+
+    const failedOutputDir = path.join(root, "empty-generated");
+    fs.mkdirSync(failedOutputDir);
+    const failedConfig = path.join(root, "invalid-output.toml");
+    fs.writeFileSync(failedConfig, '[input]\noutput_func_path = "empty-generated"\nrom_file_path = "fixture.z64"\nsymbols_file_path = "fixture.syms.toml"\n', "utf8");
+    const noOutputFake = installFakeTool(path.join(root, "bin-no-output"), "N64Recomp", "process.exit(0);");
+    res = runCli([
+      "tools", "run", "--tool", "n64recomp", "--capability", "n64-static-recomp-codegen",
+      "--input", failedConfig, "--executable", noOutputFake, "--json",
+    ]);
+    assert.equal(res.status, 1, res.stdout + res.stderr);
+    const invalidResult = JSON.parse(res.stdout);
+    assert.equal(invalidResult.ok, false);
+    assert.equal(invalidResult.run.trust_level, "T0");
+    assert.match(invalidResult.run.failure.message, /no generated C source/i);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("DolRecomp CLI validates standalone DOL and inventories GameCube/Wii codegen", async () => {
+  const adapter = await import("../lib/adapters/dolrecomp.mjs");
+  const schema = await import("../lib/schema.mjs");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-dolrecomp-"));
+  try {
+    const project = path.join(root, "project");
+    fs.mkdirSync(project);
+    const dolPath = path.join(root, "fixture.dol");
+    const dol = Buffer.alloc(0x104);
+    dol.writeUInt32BE(0x100, 0x00);
+    dol.writeUInt32BE(0x80003100, 0x48);
+    dol.writeUInt32BE(4, 0x90);
+    dol.writeUInt32BE(0x80003100, 0xe0);
+    dol.writeUInt32BE(0x60000000, 0x100);
+    fs.writeFileSync(dolPath, dol);
+    const input = adapter.inspectDolFile(dolPath);
+    assert.equal(input.valid, true, input.errors.join("; "));
+    assert.equal(input.entry_point, 0x80003100);
+    const truncatedDol = path.join(root, "truncated.dol");
+    fs.writeFileSync(truncatedDol, Buffer.alloc(0xff));
+    assert.equal(adapter.inspectDolFile(truncatedDol).valid, false);
+    const invalidSectionDol = Buffer.from(dol);
+    invalidSectionDol.writeUInt32BE(0xffffff00, 0x00);
+    const invalidSectionPath = path.join(root, "invalid-section.dol");
+    fs.writeFileSync(invalidSectionPath, invalidSectionDol);
+    assert.match(adapter.inspectDolFile(invalidSectionPath).errors.join("; "), /outside the file/i);
+
+    const fake = installFakeTool(path.join(root, "bin"), "dolrecomp", `
+      import fs from "node:fs";
+      import path from "node:path";
+      const args = process.argv.slice(2);
+      const output = args[args.length - 1];
+      fs.mkdirSync(path.join(output, "generated", "chunks"), { recursive: true });
+      fs.writeFileSync(path.join(output, "generated", "generated.c"), "void guest_entry(void) {}\\n");
+      fs.writeFileSync(path.join(output, "generated", "generated.h"), "#pragma once\\n");
+      fs.writeFileSync(path.join(output, "generated", "chunks", "chunk_0.c"), "void chunk_0(void) {}\\n");
+      console.log(JSON.stringify(args));
+    `);
+    const outputRoot = path.join(project, "gc-output");
+    let res = runCli([
+      "tools", "run", "--tool", "dolrecomp", "--capability", "gamecube-static-recomp-codegen",
+      "--input", dolPath, "--output", outputRoot, "--executable", fake, "--project", project, "--json",
+    ]);
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    let result = JSON.parse(res.stdout);
+    assert.equal(result.ok, true);
+    assert.equal(result.trust_level, "T1");
+    assert.equal(result.run.output_inventory.profile_id, "dolrecomp-output");
+    assert.equal(result.run.output_inventory.source_file_count, 2);
+    assert.equal(result.run.output_inventory.header_file_count, 1);
+    assert.equal(result.run.output_artifacts.length, 3);
+    assert.ok(result.run.argv.includes("--gamecube"));
+    assert.deepEqual(schema.validateAgainstJsonSchema(
+      adapter.inspectDolRecompOutput(outputRoot),
+      schema.loadSchema(path.resolve(__dirname, ".."), "dolrecomp-output.schema.json")
+    ), []);
+
+    const wiiOutput = path.join(project, "wii-output");
+    res = runCli([
+      "tools", "run", "--tool", "dolrecomp", "--capability", "wii-static-recomp-codegen",
+      "--input", dolPath, "--output", wiiOutput, "--title-id", "suke01",
+      "--executable", fake, "--project", project, "--json",
+    ]);
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    result = JSON.parse(res.stdout);
+    assert.equal(result.ok, true);
+    assert.ok(result.run.argv.includes("SUKE01"), "Wii title ID is normalized to uppercase");
+
+    res = runCli([
+      "tools", "run", "--tool", "dolrecomp", "--capability", "wii-static-recomp-codegen",
+      "--input", dolPath, "--output", path.join(project, "invalid-wii"), "--title-id", "short",
+      "--executable", fake, "--json",
+    ]);
+    assert.equal(res.status, 1, res.stdout + res.stderr);
+    assert.match(JSON.parse(res.stdout).error, /title-id/i);
+
+    res = runCli([
+      "tools", "run", "--tool", "dolrecomp", "--capability", "gamecube-static-recomp-codegen",
+      "--input", dolPath, "--output", outputRoot, "--executable", fake, "--json",
+    ]);
+    assert.equal(res.status, 1, res.stdout + res.stderr);
+    assert.match(JSON.parse(res.stdout).reasons.join("; "), /already exists/i);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("PS2Recomp CLI validates PS2 ELF/Ghidra map and hashes generated C++", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-ps2recomp-run-"));
+  try {
+    const ps2Adapter = await import("../lib/adapters/ps2recomp.mjs");
+    const ps2Schema = await import("../lib/schema.mjs");
+    const project = path.join(root, "project");
+    fs.mkdirSync(project);
+    const elfPath = path.join(root, "game.elf");
+    const elf = Buffer.alloc(256);
+    elf.set([0x7f, 0x45, 0x4c, 0x46, 1, 1, 1], 0);
+    elf.writeUInt16LE(8, 18);
+    fs.writeFileSync(elfPath, elf);
+    const csvPath = path.join(root, "functions.csv");
+    fs.writeFileSync(csvPath, "Name,Start,End,Size\nmain,0x00100000,0x00100020,32\n", "utf8");
+    const functionMap = ps2Adapter.inspectPs2GhidraMap(csvPath, elfPath);
+    assert.equal(functionMap.valid, true, functionMap.errors.join("; "));
+    assert.equal(functionMap.input_elf.sha256, sha256Hex(fs.readFileSync(elfPath)));
+    assert.equal(functionMap.source.sha256, sha256Hex(fs.readFileSync(csvPath)));
+    assert.deepEqual(ps2Schema.validateAgainstJsonSchema(
+      functionMap,
+      ps2Schema.loadSchema(path.resolve(__dirname, ".."), "ps2-ghidra-map.schema.json")
+    ), []);
+    const overlappingMap = path.join(root, "overlapping-functions.csv");
+    fs.writeFileSync(overlappingMap, "Name,Start,End,Size\nfirst,0x1000,0x1020,32\nsecond,0x1010,0x1030,32\n");
+    assert.match(ps2Adapter.inspectPs2GhidraMap(overlappingMap, elfPath).errors.join("; "), /overlap/i);
+    const duplicateMap = path.join(root, "duplicate-functions.csv");
+    fs.writeFileSync(duplicateMap, "Name,Start,End,Size\nsame,0x1000,0x1020,32\nsame,0x1020,0x1040,32\n");
+    assert.match(ps2Adapter.inspectPs2GhidraMap(duplicateMap, elfPath).errors.join("; "), /duplicate function name/i);
+    const outputDir = path.join(root, "generated");
+    fs.mkdirSync(outputDir);
+    const config = path.join(root, "ps2recomp.toml");
+    fs.writeFileSync(config, `[general]\ninput = ${JSON.stringify(elfPath)}\noutput = ${JSON.stringify(outputDir)}\nghidra_output = ${JSON.stringify(csvPath)}\n`, "utf8");
+    const fake = installFakeTool(path.join(root, "bin"), "ps2_recomp", `
+      import fs from "node:fs";
+      import path from "node:path";
+      const configPath = process.argv[2];
+      const toml = fs.readFileSync(configPath, "utf8");
+      const output = toml.match(/^output\\s*=\\s*"([^"]+)"/m)?.[1];
+      if (!output) process.exit(2);
+      fs.writeFileSync(path.join(output, "game.cpp"), "void ps2_entry() {}\\n");
+      fs.writeFileSync(path.join(output, "ps2_runtime.h"), "#pragma once\\n");
+    `);
+    let res = runCli([
+      "tools", "run", "--tool", "ps2recomp", "--capability", "ps2-static-recomp-codegen",
+      "--input", config, "--executable", fake, "--project", project, "--json",
+    ]);
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    const result = JSON.parse(res.stdout);
+    assert.equal(result.ok, true);
+    assert.equal(result.trust_level, "T1");
+    assert.equal(result.ghidra_map.profile_id, "ps2-ghidra-function-map");
+    assert.equal(result.ghidra_map.valid, true);
+    assert.equal(result.ghidra_map.function_count, 1);
+    assert.equal(result.ghidra_map.input_elf_sha256, sha256Hex(fs.readFileSync(elfPath)));
+    assert.deepEqual(result.run.additional_inputs.map((input) => input.role).sort(), ["ghidra-function-map", "ps2-elf"]);
+    assert.equal(result.run.output_inventory.profile_id, "ps2recomp-output");
+    assert.equal(result.run.output_inventory.source_file_count, 1);
+    assert.deepEqual(result.run.output_artifacts.map((file) => file.name).sort(), ["game.cpp", "ps2_runtime.h"]);
+    assert.deepEqual(ps2Schema.validateAgainstJsonSchema(
+      ps2Adapter.inspectPs2RecompOutput(outputDir),
+      ps2Schema.loadSchema(path.resolve(__dirname, ".."), "ps2recomp-output.schema.json")
+    ), []);
+    assert.ok(fs.existsSync(path.join(project, "evidence", "tool-runs", `${result.run_id}.json`)));
+
+    const invalidCsv = path.join(root, "invalid.csv");
+    fs.writeFileSync(invalidCsv, "not,a,PS2,map\n", "utf8");
+    const invalidConfig = path.join(root, "invalid-ghidra.toml");
+    fs.writeFileSync(invalidConfig, `[general]\ninput = ${JSON.stringify(elfPath)}\noutput = ${JSON.stringify(path.join(root, "not-created"))}\nghidra_output = ${JSON.stringify(invalidCsv)}\n`, "utf8");
+    res = runCli([
+      "tools", "run", "--tool", "ps2recomp", "--capability", "ps2-static-recomp-codegen",
+      "--input", invalidConfig, "--executable", fake, "--json",
+    ]);
+    assert.equal(res.status, 1, res.stdout + res.stderr);
+    assert.match(JSON.parse(res.stdout).reasons.join("; "), /CSV header/i);
+
+    const analyzerOutput = path.join(root, "analyzed.toml");
+    const analyzerOutputDir = path.join(project, "generated-by-analyzer");
+    fs.mkdirSync(analyzerOutputDir);
+    const analyzer = installFakeTool(path.join(root, "bin-analyzer"), "ps2_analyzer", `
+      import fs from "node:fs";
+      import path from "node:path";
+      const [input, output] = process.argv.slice(2);
+      if (!input || !output || !fs.existsSync(input)) process.exit(2);
+      fs.writeFileSync(output, "[general]\\ninput = " + JSON.stringify(input) + "\\noutput = " + JSON.stringify(path.join(process.cwd(), "generated-by-analyzer")) + "\\n");
+    `);
+    res = runCli([
+      "tools", "run", "--tool", "ps2x-analyzer", "--capability", "ps2-elf-analyzer-fallback",
+      "--input", elfPath, "--output", analyzerOutput, "--executable", analyzer, "--project", project, "--json",
+    ]);
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    const analyzed = JSON.parse(res.stdout);
+    assert.equal(analyzed.ok, true);
+    assert.equal(analyzed.trust_level, "T1");
+    assert.equal(analyzed.run.input.sha256, sha256Hex(fs.readFileSync(elfPath)));
+    assert.equal(analyzed.run.output_inventory.profile_id, "ps2-analyzer-output");
+    assert.equal(analyzed.run.output_inventory.source_file_count, 0);
+    assert.equal(analyzed.run.output_artifacts[0].name, "analyzed.toml");
+    assert.equal(analyzed.run.output_inventory.semantic_validation.profile_id, "ps2-analyzer-config");
+    assert.equal(analyzed.run.output_inventory.semantic_validation.valid, true);
+    assert.deepEqual(ps2Schema.validateAgainstJsonSchema(
+      ps2Adapter.inspectPs2AnalyzerOutput(analyzerOutput, { inputPath: elfPath }),
+      ps2Schema.loadSchema(path.resolve(__dirname, ".."), "ps2-analyzer-output.schema.json")
+    ), []);
+
+    const mismatchedOutput = path.join(root, "mismatched.toml");
+    const mismatchedAnalyzer = installFakeTool(path.join(root, "bin-mismatch"), "ps2_analyzer", `
+      import fs from "node:fs";
+      import path from "node:path";
+      const [input, output] = process.argv.slice(2);
+      fs.writeFileSync(output, "[general]\\ninput = " + JSON.stringify(path.join(path.dirname(input), "other.elf")) + "\\noutput = " + JSON.stringify(path.join(process.cwd(), "generated-by-analyzer")) + "\\n");
+    `);
+    res = runCli([
+      "tools", "run", "--tool", "ps2x-analyzer", "--capability", "ps2-elf-analyzer-fallback",
+      "--input", elfPath, "--output", mismatchedOutput, "--executable", mismatchedAnalyzer, "--project", project, "--json",
+    ]);
+    assert.equal(res.status, 1, res.stdout + res.stderr);
+    assert.match(JSON.parse(res.stdout).run.failure.message, /input.*same ELF/i);
+    assert.equal(JSON.parse(res.stdout).run.output_inventory.semantic_validation.valid, false);
+
+    const unsafeOutput = path.join(root, "unsafe-output.toml");
+    const unsafePathAnalyzer = installFakeTool(path.join(root, "bin-unsafe-output"), "ps2_analyzer", `
+      import fs from "node:fs";
+      const [input, output] = process.argv.slice(2);
+      fs.writeFileSync(output, "[general]\\ninput = " + JSON.stringify(input) + "\\noutput = " + JSON.stringify(process.cwd()) + "\\n");
+    `);
+    res = runCli([
+      "tools", "run", "--tool", "ps2x-analyzer", "--capability", "ps2-elf-analyzer-fallback",
+      "--input", elfPath, "--output", unsafeOutput, "--executable", unsafePathAnalyzer, "--project", project, "--json",
+    ]);
+    assert.equal(res.status, 1, res.stdout + res.stderr);
+    assert.match(JSON.parse(res.stdout).run.failure.message, /output.*empty/i);
+
+    const malformedOutput = path.join(root, "malformed.toml");
+    const malformedAnalyzer = installFakeTool(path.join(root, "bin-malformed"), "ps2_analyzer", `
+      import fs from "node:fs";
+      const [, output] = process.argv.slice(2);
+      fs.writeFileSync(output, "[general\\ninput = \\"broken\\"\\n");
+    `);
+    res = runCli([
+      "tools", "run", "--tool", "ps2x-analyzer", "--capability", "ps2-elf-analyzer-fallback",
+      "--input", elfPath, "--output", malformedOutput, "--executable", malformedAnalyzer, "--project", project, "--json",
+    ]);
+    assert.equal(res.status, 1, res.stdout + res.stderr);
+    assert.match(JSON.parse(res.stdout).run.failure.message, /exactly one \[general\]|input is required/i);
+
+    const preexistingOutput = path.join(root, "preexisting.toml");
+    fs.writeFileSync(preexistingOutput, "keep me\n");
+    res = runCli([
+      "tools", "run", "--tool", "ps2x-analyzer", "--capability", "ps2-elf-analyzer-fallback",
+      "--input", elfPath, "--output", preexistingOutput, "--executable", analyzer, "--json",
+    ]);
+    assert.equal(res.status, 1, res.stdout + res.stderr);
+    assert.match(JSON.parse(res.stdout).reasons.join("; "), /already exists/i);
+
+    const danglingOutput = path.join(root, "dangling-output.toml");
+    fs.symlinkSync(path.join(root, "missing-target.toml"), danglingOutput);
+    res = runCli([
+      "tools", "run", "--tool", "ps2x-analyzer", "--capability", "ps2-elf-analyzer-fallback",
+      "--input", elfPath, "--output", danglingOutput, "--executable", analyzer, "--json",
+    ]);
+    assert.equal(res.status, 1, res.stdout + res.stderr);
+    assert.ok(fs.lstatSync(danglingOutput).isSymbolicLink(), "existing dangling symlink must not be followed");
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

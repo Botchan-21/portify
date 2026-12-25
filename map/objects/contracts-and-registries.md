@@ -23,7 +23,12 @@ Every drift bug in this repo's history has the same root: a fact copied into a s
 - `schemas/frontier-budget.schema.json` — experiment budget/governor limits.
 - `schemas/evidence-bundle.schema.json` — evidence bundles; see [evidence-and-tools.md](./evidence-and-tools.md).
 - `schemas/tool-registry.schema.json` — pinned tool registry shape.
-- `schemas/tool-run.schema.json` — auditable tool run record.
+- `schemas/tool-run.schema.json` — auditable tool run record, including additional input hashes and generated output inventories.
+- `schemas/n64recomp-output.schema.json` — hash-only N64Recomp generated-output inventory.
+- `schemas/ps2recomp-output.schema.json` — hash-only PS2Recomp generated-output inventory.
+- `schemas/ps2-analyzer-output.schema.json` — PS2 analyzer TOML inventory plus semantic input/output path validation.
+- `schemas/ps2-ghidra-map.schema.json` — versioned PS2Recomp Ghidra CSV import with function ranges and ELF/map hashes.
+- `schemas/dolrecomp-output.schema.json` — recursive, hash-only inventory for generated GameCube/Wii C output.
 - `schemas/class-profiles.schema.json` — Electron/.NET/Win32 class profiles.
 - `schemas/scenario.schema.json` — verification scenario steps.
 - `schemas/localization.schema.json` — localization contract, chunks, coverage.

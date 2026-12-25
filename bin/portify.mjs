@@ -60,9 +60,10 @@ function printHelp() {
   console.log(`portify v${VERSION} — Gated Cross-Platform Game Porting CLI
 
 Usage:
-  portify init            --dir <ports/game-id> --id <game-id> [--from windows-x64] [--to android-arm64|android-armv7-legacy|windows-x64|linux-x64|linux-arm64|macos-arm64|web-wasm|ios-arm64] [--path static-recomp|decomp-reimpl|engine-runtime-swap|engine-rebuild|embedded-emulator|lazy-jit-hybrid|direct-isa-shim|hybrid-recomp-emu|compat-layer|managed-vm-relocation|oracle-guided-reimpl|guest-os-virtualization|remote-stream|pivot-delta] [--mode decoupled-shell|bundled-standalone] [--template rpgmv|godot4|godot3|mkxpz|gamemaker|fna|love2d|renpy|portmaster|recomp-byor] [--input-mode direct-touch|trackpad-cursor|hybrid|virtual-gamepad|gesture-only]
+  portify init            --dir <ports/game-id> --id <game-id> [--from windows-x64] [--to android-arm64|android-armv7-legacy|windows-x64|linux-x64|linux-arm64|macos-arm64|web-wasm|ios-arm64] [--path static-recomp|decomp-reimpl|engine-runtime-swap|engine-rebuild|embedded-emulator|lazy-jit-hybrid|direct-isa-shim|hybrid-recomp-emu|compat-layer|managed-vm-relocation|oracle-guided-reimpl|guest-os-virtualization|remote-stream|pivot-delta] [--mode decoupled-shell|bundled-standalone] [--template rpgmv|godot4|godot3|mkxpz|gamemaker|fna|love2d|renpy|portmaster|recomp-byor] [--input-mode direct-touch|trackpad-cursor|hybrid|virtual-gamepad|gesture-only] [--localization translated|not-applicable|later] [--from-lang <lang> --to-lang <lang>] [--loc-reason "..."]
   portify doctor          --project <dir> [--source <game-dir-or-console-image>] [--bifrost-report <device-report.json>] [--tier tier-1gb-handheld|tier-2gb-entry|tier-4gb-mid|tier-8gb-flagship] [--bundle <file>]
   portify runtime         <list|match> [--project <dir>] [--source <game-dir>] [--to <target>] [--engine <name>]
+  portify runtime setup   --engine <name> [--version <exact-version>] [--to <target>] [--artifact source-project|packaged-pc] (official install guidance only; no download/install)
   portify validate        --project <dir>
   portify publish-check   --project <dir> [--dir <staging-dir>]  (shell-only staging check; never pushes)
   portify verify          --project <dir> [--lane headless|adb|avd|pc|parity] [--scenario <scenario.json>] [--scenario-assets <dir>] [--scenario-sha256 <hex>] [--expects-video] [--no-video --expectation-reason "..."] [--shell-dir <dir>] [--so-dir <dir>] [--apk <file.apk>] [--bin <exe>] [--package <pkg>] [--serial <id>] [--launch] [--torture] [--force-device] [--wait <sec>] [--health-log <file>] [--shot <img.png>] [--ref-shot <ref.png>] [--port-shot <port.png>] [--auto-crop-bars] [--out-diff <diff.png>] [--bifrost-report <device-report.json>] [--expect-gpu <gpu-name-substring>]
@@ -126,7 +127,7 @@ if (isMain) {
 
   switch (cmd) {
     case "init":
-      cmdInit(args);
+      await cmdInit(args);
       break;
     case "doctor":
       cmdDoctor(args);

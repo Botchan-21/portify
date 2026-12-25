@@ -155,5 +155,160 @@
         }
       }
     }
+  ],
+  "setup_guides": [
+    {
+      "id": "unity",
+      "aliases": ["unity mono", "unity il2cpp"],
+      "official_download_url": "https://unity.com/download",
+      "version_archive_url": "https://unity.com/releases/editor/archive",
+      "license_url": "https://unity.com/legal/editor-terms-of-service",
+      "version_policy": "Use the exact editor version recorded by the game/project; do not substitute latest.",
+      "target_requirements": {
+        "android-arm64": ["Exact Unity Editor version", "Android Build Support", "Android SDK & NDK Tools", "OpenJDK"],
+        "linux-arm64": ["Exact Unity Editor version", "Linux build support for the project"]
+      },
+      "artifact_routes": {
+        "source-project": "A target build requires the matching editor, target modules, project source, and rights to build.",
+        "packaged-pc": "Installing Unity Editor does not convert a packaged PC player into an Android/Linux player. Do not recommend engine-runtime-swap from the download alone."
+      },
+      "manual_install_only": true
+    },
+    {
+      "id": "unreal",
+      "aliases": ["unreal engine", "unreal 4", "unreal 5"],
+      "official_download_url": "https://www.unrealengine.com/en-US/download",
+      "version_archive_url": "https://www.unrealengine.com/en-US/download",
+      "license_url": "https://www.unrealengine.com/en-US/eula/unreal",
+      "version_policy": "Match the exact engine version and project plugin set; source builds may require the corresponding Epic source checkout.",
+      "target_requirements": {
+        "android-arm64": ["Matching Unreal Engine version", "Android platform toolchain", "Project source", "Target-compatible RHI and native plugins"],
+        "linux-arm64": ["Matching Unreal Engine version", "Linux target toolchain", "Project source", "Target-compatible RHI and native plugins"]
+      },
+      "artifact_routes": {
+        "source-project": "Build the project for the target with the matching engine/toolchain and validate every native plugin.",
+        "packaged-pc": "A PC .pak/IoStore package and editor download do not provide a target build. Use a separately proven compatibility route or mark engine-runtime-swap unsupported."
+      },
+      "manual_install_only": true
+    },
+    {
+      "id": "godot",
+      "aliases": ["godot 3", "godot 4", "godot gdscript", "godot mono"],
+      "official_download_url": "https://godotengine.org/download/",
+      "version_archive_url": "https://godotengine.org/download/archive/",
+      "license_url": "https://godotengine.org/license/",
+      "version_policy": "Match the exact major/minor version, GDScript/.NET ABI, and export template.",
+      "target_requirements": {
+        "android-arm64": ["Matching Godot editor", "Matching Android export template", "Matching .NET export template for C# projects"],
+        "linux-arm64": ["Matching Godot Linux export/runtime and native extension ABI"]
+      },
+      "artifact_routes": {
+        "source-project": "Use the matching editor/export template and build the target from the project.",
+        "packaged-pc": "A PCK is not proof that desktop native extensions, shaders, or platform APIs work on the target."
+      },
+      "manual_install_only": true
+    },
+    {
+      "id": "gamemaker",
+      "aliases": ["gamemaker vm", "gamemaker yyc"],
+      "official_download_url": "https://gamemaker.io/en/download",
+      "version_archive_url": "https://gamemaker.io/en/download",
+      "license_url": "https://gamemaker.io/en/legal",
+      "version_policy": "Match the runner/runtime generation and distinguish VM bytecode from YYC native output.",
+      "target_requirements": {
+        "android-arm64": ["Matching Android runner/runtime; VM bytecode only for VM shell profiles"],
+        "linux-arm64": ["Matching Linux runtime/runner and native extension ABI"]
+      },
+      "artifact_routes": {
+        "source-project": "Build with the licensed target export module when the source project is available.",
+        "packaged-pc": "VM bytecode may fit a matching runner profile; YYC output is native and must not be treated as portable VM content."
+      },
+      "manual_install_only": true
+    },
+    {
+      "id": "rpgmaker-mv-mz",
+      "aliases": ["rpg maker mv", "rpg maker mz"],
+      "official_download_url": "https://www.rpgmakerweb.com/",
+      "version_archive_url": "https://www.rpgmakerweb.com/",
+      "license_url": "https://www.rpgmakerweb.com/eula",
+      "version_policy": "Identify MV vs MZ and the exact NW.js/WebView/plugin requirements before selecting a shell.",
+      "target_requirements": {
+        "android-arm64": ["User-owned project/export files", "WebView shell and local VFS compatibility"],
+        "linux-arm64": ["Matching NW.js/PMJS runtime and Linux ARM64 native plugins"]
+      },
+      "artifact_routes": {
+        "source-project": "Use the engine's project/export workflow and preserve plugin dependencies.",
+        "packaged-pc": "The MV/MZ WebView route is a shell compatibility profile, not an engine installer or proof that NW.js plugins work."
+      },
+      "manual_install_only": true
+    },
+    {
+      "id": "rpgmaker-rgss",
+      "aliases": ["rpg maker vx ace", "rgss3", "rgss"],
+      "official_download_url": "https://www.rpgmakerweb.com/",
+      "version_archive_url": "https://www.rpgmakerweb.com/",
+      "license_url": "https://www.rpgmakerweb.com/eula",
+      "version_policy": "Identify the RGSS generation and Ruby/native extension ABI; do not use the MV/MZ route.",
+      "target_requirements": {
+        "android-arm64": ["mkxp-z ARM64 runtime compatible with the game scripts and RGSS generation"],
+        "linux-arm64": ["mkxp-z Linux ARM64 runtime and compatible native extensions"]
+      },
+      "artifact_routes": {
+        "source-project": "Rebuild with an authorized target workflow where available.",
+        "packaged-pc": "Use the dedicated mkxp-z profile only after script, Win32API, archive, and save compatibility checks."
+      },
+      "manual_install_only": true
+    },
+    {
+      "id": "renpy",
+      "aliases": ["renpy"],
+      "official_download_url": "https://www.renpy.org/latest.html",
+      "version_archive_url": "https://www.renpy.org/latest.html",
+      "license_url": "https://www.renpy.org/doc/html/license.html",
+      "version_policy": "Match the Ren'Py/Python ABI and audit native Python wheels.",
+      "target_requirements": {
+        "android-arm64": ["Matching Ren'Py Android SDK/runtime and ARM64 native extensions"],
+        "linux-arm64": ["Matching Ren'Py Linux ARM64 runtime and Python ABI"]
+      },
+      "artifact_routes": {
+        "source-project": "Build/package with the matching Ren'Py release and target SDK.",
+        "packaged-pc": "Audit archives, native wheels, codecs, saves, and platform-specific launcher behavior."
+      },
+      "manual_install_only": true
+    },
+    {
+      "id": "fna-monogame",
+      "aliases": ["fna", "monogame", "xna"],
+      "official_download_url": "https://monogame.net/downloads/",
+      "version_archive_url": "https://github.com/FNA-XNA/FNA/releases",
+      "license_url": "https://github.com/FNA-XNA/FNA/blob/master/LICENSE",
+      "version_policy": "Pin the framework/runtime version and audit every P/Invoke/native graphics/audio dependency.",
+      "target_requirements": {
+        "android-arm64": ["Matching .NET/Mono runtime", "FNA3D/FAudio or matching MonoGame target backend", "ARM64 native libraries"],
+        "linux-arm64": ["Matching .NET/Mono runtime", "FNA3D/FAudio or matching MonoGame target backend", "ARM64 native libraries"]
+      },
+      "artifact_routes": {
+        "source-project": "Build the project and content pipeline for the selected target.",
+        "packaged-pc": "CIL portability does not imply native DLL, shader, XNB, or P/Invoke portability."
+      },
+      "manual_install_only": true
+    },
+    {
+      "id": "love2d",
+      "aliases": ["love", "löve", "love2d"],
+      "official_download_url": "https://love2d.org/",
+      "version_archive_url": "https://love2d.org/",
+      "license_url": "https://love2d.org/wiki/License",
+      "version_policy": "Match the LÖVE release, graphics backend, and Lua/native module ABI.",
+      "target_requirements": {
+        "android-arm64": ["Matching love-android runtime and ARM64 native modules"],
+        "linux-arm64": ["Matching LÖVE Linux ARM64 runtime and native modules"]
+      },
+      "artifact_routes": {
+        "source-project": "Package the project using the matching target runtime.",
+        "packaged-pc": "A .love archive is portable only when its native modules and graphics assumptions are supported."
+      },
+      "manual_install_only": true
+    }
   ]
 }

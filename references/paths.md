@@ -18,13 +18,14 @@ Load this playbook during **Stage 1 (`doctor`)** and **Stage 2 (`port-plan.json`
 - **Architecture:** Decouple original assets into read-only VFS roots or `.otr`/`.o2r` archives; isolate all OS/GPU/input calls behind a single SDL3 PAL.
 
 ### 3. `engine-runtime-swap` (Target-Native Engine Player Shell)
-- **When to use:** PC game built on a portable commercial/open engine (Godot 4, Unity Mono, RPG Maker MV/MZ, RPG Maker VX Ace / RGSS3) where you can supply a native Android engine runtime without rebuilding game logic from source.
+- **When to use:** An engine-specific, target-native player is compatible with the game's data, engine version, scripting ABI, plugins, and license. Godot and RPG Maker have distinct data/runtime workflows; Unity Mono is conditional and must not be assumed to work from a packaged PC build.
 - **Architecture:**
-  - Bundle the clean target engine shell (or support a sandbox preview mode if proprietary Unity binaries must be supplied locally).
+  - Use the matching official engine/editor and target modules only when the user has the project/source and rights to build; installing an editor alone does not convert a retail PC player.
+  - A locally supplied target-native player is accepted only after its exact game/engine compatibility and licensing are established; do not redistribute proprietary Unity binaries.
   - Stub PC-only SDKs using `references/stubbing-kit.md`.
   - Import user-owned `.pck`, `Game.rgss3a`, `Data/`, or ZIP archives atomically via SAF, transcoding incompatible S3TC textures if present.
-  - **Unity 4/5 Packaging Reality:** `libunity.so` in legacy Unity 4/5 natively expects `assets/bin/Data/`. Separate **Git Repo Hygiene** (never commit copyrighted assets—always non-negotiable) from **Local APK Packaging**: for personal sideloads, building a **local `bundled-standalone` APK** (or using OBB / external data-path mount for `decoupled-shell`) is explicitly valid.
-  - **Unity Version & Constraint Relaxation:** Unity `< 2017.4` has no `arm64-v8a` runtime; Unity `< 2022.3.56f1` lacks native 16 KB alignment. Present a `CONDITIONAL` Gate 1 choice: keep strict `arm64-v8a + 16 KB` (`embedded-emulator`) OR obtain explicit user approval to relax to `android-armv7-legacy` (32-bit, 4 KB, legacy devices only).
+  - **Unity 4/5 Packaging Reality:** When a rights-cleared project can produce a compatible legacy Android player, `libunity.so` expects `assets/bin/Data/`; any bundled APK/OBB packaging is local-only and must not commit game assets or proprietary engine files.
+  - **Unity Version & Constraint Relaxation:** Apply Android ABI/page-size constraints only to a verified target player built with the matching Unity version. A PC executable or editor version is not evidence of a compatible Android runtime; present `CONDITIONAL` routing until the target player and device constraints are proven.
   - **DXBC/D3D9-Only Shader Check (Not Binary!):** Do **not** blindly mark DXBC/D3D9-only Unity games as blocked. DXBC-only shaders are a blocker with a known resolution (translation/remapping), not a proof of impossibility. Evaluate whether the game is salvageable via **Unity Shader Fallback & Runtime Remapping** (`references/asset-shader-pipeline.md`) before falling back to `embedded-emulator`.
 
 ### 4. `engine-rebuild` (Engine Migration / Source Rebuild)

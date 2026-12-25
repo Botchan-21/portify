@@ -29,7 +29,7 @@ Project lifecycle:
   - `verify/scenario-file.mjs` — scenario file load/hash-lock/run wiring.
 - `matrix.mjs` — 9-gate matrix inspection, manual gate updates, human signoff.
 - `report.mjs` — single-file HTML dashboard from project state.
-- `runtime.mjs` — runtime registry list/match against detected engine/ABI.
+- `runtime.mjs` — runtime registry list/match against detected engine/ABI, plus official manual setup guidance; setup never downloads or installs tools.
 - `paths.mjs` — path-family list/rank from `patterns/path-registry.json`.
 - `pivot.mjs` — target pivot analysis and recording.
 - `publish-check.mjs` — shell-only publication staging check; never pushes.

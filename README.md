@@ -53,7 +53,7 @@ Inspired by the artifact-first verification philosophy of [`tt-a1i/archify`](htt
 3. **Porting Paths (13 path families + 1 modifier):** Defined once in `patterns/path-registry.json`; run `portify paths list` for the registry view.
    - `static-recomp` — Ahead-of-time binary-to-C++ recompilation + split-ABI `dlopen` runtime
    - `decomp-reimpl` — Decompilation or native clean-room engine reimplementation
-   - `engine-runtime-swap` — Swapping/wrapping the same engine runtime on the target (Godot, Unity Mono, RPG Maker MV/VX Ace) with SDK stubs & asset importers
+   - `engine-runtime-swap` — Using a compatible target-native engine player (Godot, GameMaker VM, RPG Maker MV/VX Ace); Unity is conditional on a rights-cleared project/target build, not a packaged-PC runtime swap
    - `engine-rebuild` — Rebuilding or migrating assets/scripts on a target-capable engine
    - `embedded-emulator` — Curated emulator/libretro wrapper with per-game profiles & custom overlays
    - `lazy-jit-hybrid` — Clean-room on-device lazy JIT (x86/x64 → ARM64) + persistent code cache
@@ -131,6 +131,10 @@ node ./bin/portify.mjs recipe --project ./my-game-port --source /path/to/origina
 node ./bin/portify.mjs re init     --project ./my-game-port
 node ./bin/portify.mjs re progress --project ./my-game-port
 node ./bin/portify.mjs re check    --project ./my-game-port   # writes receipts/gate-re.json
+
+# 8. Read engine-vendor setup instructions; this never installs or downloads
+node ./bin/portify.mjs runtime list
+node ./bin/portify.mjs runtime setup --engine unity --artifact source-project --to android-arm64
 ```
 
 ### Editor Integration: Zed Tasks + MCP Server
@@ -160,6 +164,7 @@ Open the generated `portify-dashboard.html` in any desktop or mobile browser to 
 ## Reference Repositories & Architectural Attribution
 
 `portify` synthesizes battle-tested patterns from open-source agent tooling, console recompilation/HLE frameworks, touch adaptation standards, and real-world cross-platform game ports. See [`REFERENCES.md`](./REFERENCES.md) for the complete breakdown.
+The platform-specific wiring roadmap is [`docs/PORTING-INTEGRATION-PLAN.md`](./docs/PORTING-INTEGRATION-PLAN.md).
 
 | Reference Repository | Domain | How It Is Applied in `portify` |
 | :--- | :--- | :--- |
@@ -172,7 +177,7 @@ Open the generated `portify-dashboard.html` in any desktop or mobile browser to 
 | [`AirtestProject/Airtest`](https://github.com/AirtestProject/Airtest) & [`mobile-dev-inc/Maestro`](https://github.com/mobile-dev-inc/Maestro) | Automated Game Testing | Image-based assertions & ADB/AVD CI testing lanes for OpenGL/Vulkan games without native View trees |
 | `Shipwright-Android`, `Zelda64Recomp-Android`, `Goemon64Recomp-Android`, `lf2-port` | Android Porting Shell Patterns | SAF ZIP/ROM import flows, on-device touch layout editors, Vulkan Android wrappers, GitHub Releases update checks |
 | [`diasurgical/DevilutionX`](https://github.com/diasurgical/DevilutionX) & `OpenMW-Android` | PC-to-Mobile Input & Rendering | Decoupled touch layout vs renderer, direct-touch menu/inventory handling, radial action bars |
-| Battle-tested personal porting patterns (`Botchan-21` ecosystem) | Multi-Engine Android Ports | `engine-runtime-swap` path (Godot, Unity Mono, RPG Maker MV/RGSS3), Split-ABI `dlopen` recomp packs, `StubPatcher` (`dnlib`/C11/Ruby), DXBC-only shader gate, `HANDOFF.md` + `ruled-out list` discipline |
+| Battle-tested personal porting patterns (`Botchan-21` ecosystem) | Multi-Engine Android Ports | Engine-specific runtime profiles (Godot, GameMaker VM, RPG Maker MV/RGSS3), Split-ABI `dlopen` recomp packs, `StubPatcher` (`dnlib`/C11/Ruby), DXBC-only shader gate, `HANDOFF.md` + `ruled-out list` discipline; Unity/Unreal require a matching source-project target build, not a PC-player runtime swap |
 
 ---
 
@@ -214,6 +219,23 @@ imported evidence caps at T1, runner-executed pinned tools can reach T2 for
 the specific prerequisite checked, and forged/stale/tampered evidence is T0.
 REA 7.2.0 is an optional adapter with catalog-drift downgrade; Portify never
 downloads tools silently and `npx -y` is not a T2 path. Electron/.NET profiles
-and N64Recomp preflight name unknowns without BETA/STABLE claims. MCP tool and
-evidence discovery is read-only. See `references/auditable-tools.md` and
-`references/evidence-trust.md`.
+and N64Recomp preflight name unknowns without BETA/STABLE claims. N64Recomp has
+an experimental local codegen adapter (`tools run --tool n64recomp`) that
+hashes its mode inputs and generated C output; trust is capped at T1 because
+the installed binary is not tied to the pinned source commit. Code generation
+does not claim a compiled runtime or playable port. MCP tool and
+evidence discovery is read-only. PS2Recomp also has experimental codegen and heuristic-analyzer
+adapters. Analyzer success requires a valid path subset in its generated TOML;
+the manual Ghidra CSV handoff validates function ranges and records hashes for
+the supplied ELF and map, but cannot prove which ELF Ghidra analyzed. Review
+the heuristic config before use. DolRecomp also has experimental
+GameCube/Wii standalone DOL codegen with separate CPU modes and recursive
+output hashing; REL/RPX and host runtime paths remain outside the adapter.
+Generated code is not a runtime or playable-port claim. See
+`references/auditable-tools.md` and `references/evidence-trust.md`.
+
+`portify runtime setup --engine <name>` shows official engine download,
+license, version, and target-build guidance without installing anything.
+Unity/Unreal desktop packages are not treated as portable just because their
+editor can be downloaded; source project and target modules are required for
+an engine rebuild.

@@ -192,14 +192,15 @@
     {
       "id": "n64recomp",
       "name": "N64Recomp",
-      "description": "Static N64 recompiler; descriptor and preflight only in 3.9.0.",
+      "description": "Static N64 code generator; the local binary writes only to the empty output directory declared by its TOML config.",
       "homepage": "https://github.com/N64Recomp/N64Recomp",
       "capabilities": [
-        "n64-static-recomp-preflight"
+        "n64-static-recomp-preflight",
+        "n64-static-recomp-codegen"
       ],
       "tier": "core",
-      "maturity": "planned",
-      "runnable": false,
+      "maturity": "experimental",
+      "runnable": true,
       "license": {
         "spdx": "MIT",
         "status": "verified"
@@ -214,11 +215,28 @@
         "win32"
       ],
       "discovery": {
-        "executables": []
+        "executables": [
+          "N64Recomp",
+          "n64recomp"
+        ],
+        "env_var": "PORTIFY_N64RECOMP_EXECUTABLE"
       },
-      "commands": {},
+      "commands": {
+        "n64-static-recomp-codegen": {
+          "argv": [
+            "{input}"
+          ],
+          "effects": [
+            "writes_declared_output"
+          ],
+          "timeout_ms": 600000,
+          "max_output_bytes": 8388608,
+          "input_kind": "n64recomp-toml"
+        }
+      },
       "effects": [
-        "read_only"
+        "read_only",
+        "writes_declared_output"
       ],
       "env_allowlist": [],
       "source": {
@@ -227,23 +245,25 @@
       }
     },
     {
-      "id": "dolrecomp",
-      "name": "DolRecomp",
-      "description": "GameCube/Wii CPU recompiler; runtime remains the host responsibility.",
-      "homepage": "https://github.com/ExpansionPak/DolRecomp",
+      "id": "ghidra",
+      "name": "Ghidra",
+      "description": "Reverse-engineering framework; planned static-analysis adapter, not a decompiler/recompiler pipeline.",
+      "homepage": "https://github.com/NationalSecurityAgency/ghidra",
       "capabilities": [
-        "gamecube-wii-static-recomp"
+        "binary-analysis",
+        "disassembly",
+        "decompiler-analysis"
       ],
       "tier": "extended",
       "maturity": "planned",
       "runnable": false,
       "license": {
-        "spdx": "GPL-3.0-only",
+        "spdx": "Apache-2.0",
         "status": "verified"
       },
       "pin": {
         "kind": "commit",
-        "commit": "02e27aca1c408cfcb2a4079a3a5b5ab3ae39d340"
+        "commit": "c5dfd33d93f7368e8a8b569c18a5d33af834e4f8"
       },
       "platforms": [
         "linux",
@@ -259,8 +279,167 @@
       ],
       "env_allowlist": [],
       "source": {
-        "url": "https://github.com/ExpansionPak/DolRecomp",
+        "url": "https://github.com/NationalSecurityAgency/ghidra",
         "checked_at": "2026-12-21"
+      }
+    },
+    {
+      "id": "ps2recomp",
+      "name": "PS2Recomp",
+      "description": "PS2 ELF-to-C++ code generator; Portify validates the ELF/config and hashes C++ output, but does not claim runtime completeness.",
+      "homepage": "https://github.com/ran-j/PS2Recomp",
+      "capabilities": [
+        "ps2-static-recomp-codegen"
+      ],
+      "tier": "experimental",
+      "maturity": "experimental",
+      "runnable": true,
+      "license": {
+        "spdx": "GPL-3.0-only",
+        "status": "verified"
+      },
+      "pin": {
+        "kind": "commit",
+        "commit": "d21b8ac6cdb50e76e9f5417619cc07d5b4b4dac9"
+      },
+      "platforms": [
+        "linux",
+        "darwin",
+        "win32"
+      ],
+      "discovery": {
+        "executables": [
+          "ps2_recomp"
+        ],
+        "env_var": "PORTIFY_PS2RECOMP_EXECUTABLE"
+      },
+      "commands": {
+        "ps2-static-recomp-codegen": {
+          "argv": [
+            "{input}"
+          ],
+          "effects": [
+            "writes_declared_output"
+          ],
+          "timeout_ms": 600000,
+          "max_output_bytes": 8388608,
+          "input_kind": "ps2recomp-toml"
+        }
+      },
+      "effects": [
+        "read_only",
+        "writes_declared_output"
+      ],
+      "env_allowlist": [],
+      "source": {
+        "url": "https://github.com/ran-j/PS2Recomp",
+        "checked_at": "2026-12-21"
+      }
+    },
+    {
+      "id": "ps2x-analyzer",
+      "name": "PS2Recomp ELF Analyzer",
+      "description": "Fallback PS2 ELF analyzer; useful for quick bring-up, while the upstream Ghidra function-map exporter is preferred for stripped binaries.",
+      "homepage": "https://github.com/ran-j/PS2Recomp",
+      "capabilities": [
+        "ps2-elf-analyzer-fallback"
+      ],
+      "tier": "experimental",
+      "maturity": "experimental",
+      "runnable": true,
+      "license": {
+        "spdx": "GPL-3.0-only",
+        "status": "verified"
+      },
+      "pin": {
+        "kind": "commit",
+        "commit": "d21b8ac6cdb50e76e9f5417619cc07d5b4b4dac9"
+      },
+      "platforms": [
+        "linux",
+        "darwin",
+        "win32"
+      ],
+      "discovery": {
+        "executables": [
+          "ps2_analyzer"
+        ],
+        "env_var": "PORTIFY_PS2_ANALYZER_EXECUTABLE"
+      },
+      "commands": {
+        "ps2-elf-analyzer-fallback": {
+          "argv": [
+            "{input}",
+            "{output}"
+          ],
+          "effects": [
+            "writes_declared_output"
+          ],
+          "timeout_ms": 600000,
+          "max_output_bytes": 8388608,
+          "input_kind": "ps2-elf"
+        }
+      },
+      "effects": [
+        "read_only",
+        "writes_declared_output"
+      ],
+      "env_allowlist": [],
+      "source": {
+        "url": "https://github.com/ran-j/PS2Recomp",
+        "checked_at": "2026-12-21"
+      }
+    },
+    {
+      "id": "dolrecomp",
+      "name": "DolRecomp",
+      "description": "GameCube/Wii standalone DOL-to-C code generator; REL, Wii U, LLVM-native, and runtime paths are outside this adapter.",
+      "homepage": "https://github.com/ExpansionPak/DolRecomp",
+      "capabilities": [
+        "gamecube-static-recomp-codegen",
+        "wii-static-recomp-codegen"
+      ],
+      "tier": "extended",
+      "maturity": "experimental",
+      "runnable": true,
+      "license": {
+        "spdx": "GPL-3.0-or-later",
+        "status": "verified"
+      },
+      "pin": {
+        "kind": "commit",
+        "commit": "02e27aca1c408cfcb2a4079a3a5b5ab3ae39d340"
+      },
+      "platforms": [
+        "linux",
+        "darwin",
+        "win32"
+      ],
+      "discovery": {
+        "executables": ["dolrecomp", "dolrecomp.exe"],
+        "env_var": "PORTIFY_DOLRECOMP_EXECUTABLE"
+      },
+      "commands": {
+        "gamecube-static-recomp-codegen": {
+          "argv": ["--gamecube", "{input}", "{output}"],
+          "effects": ["writes_declared_output"],
+          "timeout_ms": 600000,
+          "max_output_bytes": 8388608,
+          "input_kind": "gamecube-dol"
+        },
+        "wii-static-recomp-codegen": {
+          "argv": ["{input}", "{provider}", "{output}"],
+          "effects": ["writes_declared_output"],
+          "timeout_ms": 600000,
+          "max_output_bytes": 8388608,
+          "input_kind": "wii-dol"
+        }
+      },
+      "effects": ["read_only", "writes_declared_output"],
+      "env_allowlist": [],
+      "source": {
+        "url": "https://github.com/ExpansionPak/DolRecomp",
+        "checked_at": "2026-12-25"
       }
     },
     {

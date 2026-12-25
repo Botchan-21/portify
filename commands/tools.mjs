@@ -4,6 +4,9 @@ import { PORTIFY_ROOT, overall, writeReceipt } from "./_shared.mjs";
 import { loadToolRegistry, validateToolRegistry, getTool, resolveToolCapability, preflightTool } from "../lib/tool-registry.mjs";
 import { runAuditableTool } from "../lib/tool-runner.mjs";
 import { runReaCapability } from "../lib/adapters/rea.mjs";
+import { runN64Recomp } from "../lib/adapters/n64recomp.mjs";
+import { runPs2Analyzer, runPs2Recomp } from "../lib/adapters/ps2recomp.mjs";
+import { runDolRecomp } from "../lib/adapters/dolrecomp.mjs";
 
 function emit(args, payload, human) {
   if (args.json) console.log(JSON.stringify(payload, null, 2));
@@ -30,7 +33,7 @@ function maybeReceipt(args, action, checks, required, summary) {
 export function cmdTools(args) {
   const action = args._[1];
   if (!["list", "show", "resolve", "preflight", "run"].includes(action)) {
-    console.error("Usage: portify tools <list|show|resolve|preflight|run> [--tool <id>] [--capability <id>] [--input <path>] [--executable <path>] [--project <dir>] [--json]");
+    console.error("Usage: portify tools <list|show|resolve|preflight|run> [--tool <id>] [--capability <id>] [--input <path>] [--output <path>] [--title-id <id>] [--executable <path>] [--project <dir>] [--json]");
     process.exitCode = 2;
     return;
   }
@@ -100,6 +103,98 @@ export function cmdTools(args) {
         maybeReceipt(args, "run", checks, ["tools.health", "tools.provenance"], { tool_id: "rea", capability, run_id: rea.run?.run_id || null, trust_level: rea.assessment.trust_level, catalog_drift: rea.catalog_drift });
         emit(args, rea, `rea ${capability}: ${rea.ok ? "ok" : rea.reasons.join("; ")} (${rea.assessment.trust_level})`);
         process.exitCode = rea.ok ? 0 : 1;
+        return;
+      }
+      if (tool.id === "n64recomp") {
+        const recomp = runN64Recomp({
+          configPath: args.input && args.input !== true ? String(args.input) : null,
+          executable: preflight.executable,
+          projectDir,
+          requireSigned: Boolean(args["require-signed"]),
+        });
+        const checks = [
+          { id: "tools.health", status: recomp.ok ? "pass" : "fail", message: recomp.ok ? "N64Recomp generated and validated C output" : recomp.reasons.join("; ") },
+          { id: "tools.provenance", status: recomp.trust_level === "T2" ? "pass" : "warn", message: `N64Recomp run trust ${recomp.trust_level}${recomp.run_id ? `; run ${recomp.run_id}` : ""}` },
+        ];
+        maybeReceipt(args, "run", checks, ["tools.health", "tools.provenance"], {
+          tool_id: "n64recomp",
+          capability,
+          run_id: recomp.run_id || null,
+          trust_level: recomp.trust_level,
+          output_inventory: recomp.output_inventory || null,
+        });
+        emit(args, recomp, `N64Recomp codegen: ${recomp.ok ? "ok" : recomp.reasons.join("; ")} (${recomp.trust_level}${recomp.run_id ? `, run ${recomp.run_id}` : ""})`);
+        process.exitCode = recomp.ok ? 0 : 1;
+        return;
+      }
+      if (tool.id === "ps2recomp") {
+        const recomp = runPs2Recomp({
+          configPath: args.input && args.input !== true ? String(args.input) : null,
+          executable: preflight.executable,
+          projectDir,
+          requireSigned: Boolean(args["require-signed"]),
+        });
+        const checks = [
+          { id: "tools.health", status: recomp.ok ? "pass" : "fail", message: recomp.ok ? "PS2Recomp generated and validated C++ output" : recomp.reasons.join("; ") },
+          { id: "tools.provenance", status: recomp.trust_level === "T2" ? "pass" : "warn", message: `PS2Recomp run trust ${recomp.trust_level}${recomp.run_id ? `; run ${recomp.run_id}` : ""}` },
+        ];
+        maybeReceipt(args, "run", checks, ["tools.health", "tools.provenance"], {
+          tool_id: "ps2recomp",
+          capability,
+          run_id: recomp.run_id || null,
+          trust_level: recomp.trust_level,
+          output_inventory: recomp.output_inventory || null,
+        });
+        emit(args, recomp, `PS2Recomp codegen: ${recomp.ok ? "ok" : recomp.reasons.join("; ")} (${recomp.trust_level}${recomp.run_id ? `, run ${recomp.run_id}` : ""})`);
+        process.exitCode = recomp.ok ? 0 : 1;
+        return;
+      }
+      if (tool.id === "ps2x-analyzer") {
+        const analysis = runPs2Analyzer({
+          inputPath: args.input && args.input !== true ? String(args.input) : null,
+          outputPath: args.output && args.output !== true ? String(args.output) : null,
+          executable: preflight.executable,
+          projectDir,
+          requireSigned: Boolean(args["require-signed"]),
+        });
+        const checks = [
+          { id: "tools.health", status: analysis.ok ? "pass" : "fail", message: analysis.ok ? "PS2 analyzer wrote and hashed its TOML output" : analysis.reasons.join("; ") },
+          { id: "tools.provenance", status: analysis.trust_level === "T2" ? "pass" : "warn", message: `PS2 analyzer run trust ${analysis.trust_level}${analysis.run_id ? `; run ${analysis.run_id}` : ""}` },
+        ];
+        maybeReceipt(args, "run", checks, ["tools.health", "tools.provenance"], {
+          tool_id: "ps2x-analyzer",
+          capability,
+          run_id: analysis.run_id || null,
+          trust_level: analysis.trust_level,
+          output_inventory: analysis.output_inventory || null,
+        });
+        emit(args, analysis, `PS2 analyzer: ${analysis.ok ? "ok" : analysis.reasons.join("; ")} (${analysis.trust_level}${analysis.run_id ? `, run ${analysis.run_id}` : ""})`);
+        process.exitCode = analysis.ok ? 0 : 1;
+        return;
+      }
+      if (tool.id === "dolrecomp") {
+        const recomp = runDolRecomp({
+          capability,
+          inputPath: args.input && args.input !== true ? String(args.input) : null,
+          outputPath: args.output && args.output !== true ? String(args.output) : null,
+          titleId: args["title-id"] && args["title-id"] !== true ? String(args["title-id"]) : null,
+          executable: preflight.executable,
+          projectDir,
+          requireSigned: Boolean(args["require-signed"]),
+        });
+        const checks = [
+          { id: "tools.health", status: recomp.ok ? "pass" : "fail", message: recomp.ok ? "DolRecomp generated and validated C output" : recomp.reasons.join("; ") },
+          { id: "tools.provenance", status: recomp.trust_level === "T2" ? "pass" : "warn", message: `DolRecomp run trust ${recomp.trust_level}${recomp.run_id ? `; run ${recomp.run_id}` : ""}` },
+        ];
+        maybeReceipt(args, "run", checks, ["tools.health", "tools.provenance"], {
+          tool_id: "dolrecomp",
+          capability,
+          run_id: recomp.run_id || null,
+          trust_level: recomp.trust_level,
+          output_inventory: recomp.output_inventory || null,
+        });
+        emit(args, recomp, `DolRecomp ${capability}: ${recomp.ok ? "ok" : recomp.reasons.join("; ")} (${recomp.trust_level}${recomp.run_id ? `, run ${recomp.run_id}` : ""})`);
+        process.exitCode = recomp.ok ? 0 : 1;
         return;
       }
       const run = runAuditableTool({

@@ -1,9 +1,73 @@
 /** `portify init` */
 import fs from "node:fs";
 import path from "node:path";
+import { createInterface } from "node:readline/promises";
 import { VALID_PATHS, VALID_TARGETS, VALID_PACKAGING_MODES, VALID_INPUT_PARADIGMS } from "../lib/schema.mjs";
 import { generateRecipeGame } from "../lib/recipe.mjs";
 import { PORTIFY_ROOT, VERSION, SHELL_TEMPLATE_MAP, getGitInfo, copyDirRecursive } from "./_shared.mjs";
+
+export async function resolveLocalizationDeclaration(args, { interactive = false, ask = null } = {}) {
+  if (args.localization === undefined) {
+    if (!interactive) return undefined;
+    if (typeof ask !== "function") throw new Error("interactive localization requires a prompt function");
+
+    let choice = "";
+    while (!["yes", "y", "no", "n", "later", "l"].includes(choice)) {
+      choice = String(await ask("Optional: use Portify's 3-pass localization workflow? [yes/no/later]: "))
+        .trim()
+        .toLowerCase();
+    }
+    if (choice === "later" || choice === "l") return undefined;
+    if (choice === "yes" || choice === "y") {
+      const sourceLanguage = String(await ask("Source language (for example, ja): ")).trim();
+      const targetLanguage = String(await ask("Target language (for example, id): ")).trim();
+      if (!sourceLanguage || !targetLanguage) throw new Error("both source and target language are required");
+      return { mode: "translated", source_language: sourceLanguage, target_language: targetLanguage };
+    }
+
+    const reason = String(await ask("Why is localization not applicable? ")).trim();
+    if (!reason) throw new Error("a reason is required when localization is not applicable");
+    return { mode: "not_applicable", reason };
+  }
+
+  const mode = String(args.localization).replace("-", "_");
+  if (mode === "later") return undefined;
+  if (mode === "translated") {
+    if (!String(args["from-lang"] || "").trim() || !String(args["to-lang"] || "").trim()) {
+      throw new Error("--localization translated requires --from-lang <lang> and --to-lang <lang>");
+    }
+    return {
+      mode,
+      source_language: String(args["from-lang"]).trim(),
+      target_language: String(args["to-lang"]).trim(),
+    };
+  }
+  if (mode === "not_applicable") {
+    const reason = String(args["loc-reason"] || "").trim();
+    if (!reason) throw new Error('--localization not-applicable requires --loc-reason "<why no translation is in scope>"');
+    return { mode, reason };
+  }
+  throw new Error(`Unknown --localization '${args.localization}'. Valid modes: translated, not-applicable, later`);
+}
+
+async function promptLocalizationDeclaration(args) {
+  const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY && args.localization === undefined);
+  if (!interactive) return resolveLocalizationDeclaration(args);
+
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    return await resolveLocalizationDeclaration(args, {
+      interactive: true,
+      ask: async (message) => {
+        const answer = await rl.question(message);
+        if (rl.closed) throw new Error("input ended before the localization decision was complete");
+        return answer;
+      },
+    });
+  } finally {
+    rl.close();
+  }
+}
 
 function resolveDefaultInputMode(args, templateKey, from) {
   if (args["input-mode"]) {
@@ -193,7 +257,7 @@ function buildControlsTemplate(inputMode) {
   };
 }
 
-export function cmdInit(args) {
+export async function cmdInit(args) {
   const dir = path.resolve(args.dir || "./ports/new-port");
   const id = args.id || path.basename(dir);
   const from = args.from || "ps2";
@@ -218,28 +282,13 @@ export function cmdInit(args) {
     process.exit(2);
   }
   const inputMode = resolveDefaultInputMode(args, templateKey, from);
-  // Localization declaration (v3.10.0): translated needs languages,
-  // not-applicable needs a written reason. Omitted = undeclared, which
-  // validate/verify report as INCOMPLETE (never silently passed).
   let localizationDecl;
-  if (args.localization !== undefined) {
-    const mode = String(args.localization).replace("-", "_");
-    if (mode === "translated") {
-      if (!args["from-lang"] || !args["to-lang"]) {
-        console.error("--localization translated requires --from-lang <lang> and --to-lang <lang>");
-        process.exit(2);
-      }
-      localizationDecl = { mode, source_language: String(args["from-lang"]), target_language: String(args["to-lang"]) };
-    } else if (mode === "not_applicable") {
-      if (!String(args["loc-reason"] || "").trim()) {
-        console.error("--localization not-applicable requires --loc-reason \"<why no translation is in scope>\"");
-        process.exit(2);
-      }
-      localizationDecl = { mode, reason: String(args["loc-reason"]) };
-    } else {
-      console.error(`Unknown --localization '${args.localization}'. Valid modes: translated, not-applicable`);
-      process.exit(2);
-    }
+  try {
+    localizationDecl = await promptLocalizationDeclaration(args);
+  } catch (err) {
+    console.error(err.message);
+    process.exitCode = 2;
+    return;
   }
   const requiresCooker = Boolean(args["requires-cooker"]);
   const withRecipe = Boolean(args["with-recipe"]) || requiresCooker;
@@ -381,4 +430,7 @@ export function cmdInit(args) {
   }
 
   console.log(`[portify init] Initialized porting workspace at ${dir}`);
+  if (!localizationDecl) {
+    console.log("[portify init] Localization decision deferred; validate/verify remain INCOMPLETE until --localization is set.");
+  }
 }

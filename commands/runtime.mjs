@@ -2,7 +2,7 @@
 import path from "node:path";
 import { readJsonSafe } from "../lib/schema.mjs";
 import { scanSourceGameDir } from "../lib/probes.mjs";
-import { loadRuntimeRegistry, matchRuntimeForDetection } from "../lib/runtime.mjs";
+import { loadRuntimeRegistry, matchEngineSetupGuide, matchRuntimeForDetection } from "../lib/runtime.mjs";
 import { PORTIFY_ROOT, VERSION, overall, exitCodeForResult, writeReceipt, printSummary } from "./_shared.mjs";
 
 /**
@@ -11,6 +11,46 @@ import { PORTIFY_ROOT, VERSION, overall, exitCodeForResult, writeReceipt, printS
 export function cmdRuntime(args) {
   const sub = args._[1] || "list";
   const target = args.to || "android-arm64";
+  if (sub === "setup") {
+    const engine = String(args.engine || "").trim();
+    if (!engine) {
+      console.error("Usage: portify runtime setup --engine <name> [--version <exact-version>] [--to <target>] [--artifact source-project|packaged-pc]");
+      process.exit(2);
+    }
+    const guide = matchEngineSetupGuide(PORTIFY_ROOT, engine);
+    if (!guide) {
+      console.error(`No official setup guide is registered for engine '${engine}'. Use 'portify runtime list' or add an audited engine profile.`);
+      process.exit(2);
+    }
+    const artifact = args.artifact ? String(args.artifact) : null;
+    if (artifact && !["source-project", "packaged-pc"].includes(artifact)) {
+      console.error(`Unknown --artifact '${artifact}'. Valid values: source-project, packaged-pc`);
+      process.exit(2);
+    }
+    const selectedTarget = args.to || "android-arm64";
+    console.log(`\n=== ${guide.id} manual toolchain setup (${selectedTarget}) ===`);
+    console.log("Status: guidance only; Portify will not download, install, activate, or accept a license.");
+    console.log(`Official download: ${guide.official_download_url}`);
+    if (guide.version_archive_url) console.log(`Version/archive page: ${guide.version_archive_url}`);
+    if (guide.license_url) console.log(`License/terms: ${guide.license_url}`);
+    if (args.version) console.log(`Requested version: ${String(args.version)}`);
+    else console.log(`Version policy: ${guide.version_policy}`);
+    const requirements = guide.target_requirements?.[selectedTarget];
+    if (requirements) {
+      console.log("Target requirements:");
+      for (const requirement of requirements) console.log(`  - ${requirement}`);
+    } else {
+      console.log(`No target-specific installation recipe is registered for ${selectedTarget}; no runtime support is implied.`);
+    }
+    if (artifact && guide.artifact_routes?.[artifact]) {
+      console.log(`\n${artifact} route: ${guide.artifact_routes[artifact]}`);
+    } else if (guide.artifact_routes?.["packaged-pc"]) {
+      console.log(`\nPackaged PC warning: ${guide.artifact_routes["packaged-pc"]}`);
+    }
+    console.log("\nInstall and accept any required license through the official vendor workflow, then run 'portify runtime match' or the engine-specific build checks. This command does not verify installation.\n");
+    return;
+  }
+
   if (sub === "list") {
     const reg = loadRuntimeRegistry(PORTIFY_ROOT);
     console.log(`\n=== portify runtime registry (v${VERSION}, target=${target}) ===`);
@@ -22,6 +62,12 @@ export function cmdRuntime(args) {
         }`
       );
     }
+    const setupGuides = reg.setup_guides || [];
+    if (setupGuides.length) {
+      console.log("\nOfficial manual engine setup guides (not runtime-support claims):");
+      for (const guide of setupGuides) console.log(`  - ${guide.id}`);
+    }
+    console.log("Use 'portify runtime setup --engine <name>' for vendor URLs and target-specific requirements.");
     console.log("");
     return;
   }
@@ -76,6 +122,6 @@ export function cmdRuntime(args) {
     return;
   }
 
-  console.error(`Unknown runtime subcommand '${sub}'. Use 'list' or 'match'.`);
+  console.error(`Unknown runtime subcommand '${sub}'. Use 'list', 'match', or 'setup'.`);
   process.exit(2);
 }

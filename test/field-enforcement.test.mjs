@@ -2,6 +2,39 @@
  * Split verbatim from test/portify.test.mjs in v3.11.1 Phase C. */
 import test from "node:test";
 import { assert, fs, path, os, verifyLocalization, sha256Text, createLocalizationScaffold, extractTokens, checkPairedTagOrder, __dirname, runCli, installMockAdbShim, makeTempProject, makeSyntheticTtf } from "./helpers.mjs";
+import { resolveLocalizationDeclaration } from "../commands/init.mjs";
+
+test("init asks for optional localization only in interactive mode and records explicit decisions", async () => {
+  const answers = ["maybe", "yes", "ja", "id"];
+  const prompts = [];
+  const translated = await resolveLocalizationDeclaration({}, {
+    interactive: true,
+    ask: async (prompt) => {
+      prompts.push(prompt);
+      return answers.shift();
+    },
+  });
+  assert.deepEqual(translated, { mode: "translated", source_language: "ja", target_language: "id" });
+  assert.equal(prompts.length, 4, "invalid answers must be re-prompted rather than silently defaulted");
+
+  const noAnswers = ["no", "Source game has no text to translate"];
+  const notApplicable = await resolveLocalizationDeclaration({}, {
+    interactive: true,
+    ask: async () => noAnswers.shift(),
+  });
+  assert.deepEqual(notApplicable, { mode: "not_applicable", reason: "Source game has no text to translate" });
+
+  const deferred = await resolveLocalizationDeclaration({ localization: "later" });
+  assert.equal(deferred, undefined, "later must remain undeclared so the existing gate reports INCOMPLETE");
+
+  let asked = false;
+  const nonInteractive = await resolveLocalizationDeclaration({}, {
+    interactive: false,
+    ask: async () => { asked = true; return "no"; },
+  });
+  assert.equal(nonInteractive, undefined);
+  assert.equal(asked, false, "automation must never block on a prompt");
+});
 
 test("v3.10.0 sabotage: translated declaration without localization.json fails validate/verify; no declaration is INCOMPLETE", () => {
   const { root, proj } = makeTempProject("locgate", ["--localization", "translated", "--from-lang", "en", "--to-lang", "id"]);
