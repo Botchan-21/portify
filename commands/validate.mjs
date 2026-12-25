@@ -15,6 +15,7 @@ export const GATE_CHANGES = [
   { version: "3.10.1", change: "container-index required headless; headless without --apk is INCOMPLETE" },
   { version: "3.11.0", change: "BOOT+PERF playable_ok requires physical-device provenance; 16 KB claim fail-closed on 4 KB AVD; VIDEO/AUDIO expectations derive from plan/assets and watchdog bypass fails VIDEO; compat-layer PERF N/A without adapter is INCOMPLETE" },
   { version: "3.12.0", change: "localization deferred is a recorded declaration that stays INCOMPLETE (distinct from undeclared); path/platform maturity labels are evidence-based (proven/production retired, beta/stable require pilot_evidence); N64/PS2/DolRecomp codegen adapters are experimental and fixture-tested only" },
+  { version: "3.12.1", change: "pilot-verified integration requires per-capability L2 ledger references (metrics/pilot-3.12.1.json); Wii DolRecomp requires hash-bound database/titles.txt; Ghidra export disambiguates duplicate function names; ps2_analyzer ghidra_output = \"\" is absent, not invalid" },
 ];
 
 export function compareVersions(a, b) {

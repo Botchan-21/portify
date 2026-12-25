@@ -438,5 +438,5 @@ test("v3.12.0 engine profiles: source-vs-packaged verdicts, exact version, edito
     "--engine-version", "5.4.4", "--editor-path", process.execPath, "--json"]);
   assert.equal(cliReady.status, 0, cliReady.stdout + cliReady.stderr);
   assert.equal(JSON.parse(cliReady.stdout).verdict, "conditional");
-  assert.match(runCli(["--version"]).stdout, /^3\.12\.0/);
+  assert.match(runCli(["--version"]).stdout, /^3\.12\.1/);
 });

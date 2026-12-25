@@ -523,7 +523,7 @@ test("v3.10.0 phase 8: version in summary, drift warning, utf8 no-BOM writers", 
     }
     let r = runCli(["validate", "--project", proj]);
     assert.equal(r.status, 0, r.stdout);
-    assert.match(r.stdout, /portify validate \(v3\.12.0\)/);
+    assert.match(r.stdout, /portify validate \(v3\.12.1\)/);
     // Simulate a previous receipt from another Portify version.
     const recFile = path.join(proj, "receipts", "gate-validate.json");
     const rec = JSON.parse(fs.readFileSync(recFile, "utf8"));
@@ -535,7 +535,7 @@ test("v3.10.0 phase 8: version in summary, drift warning, utf8 no-BOM writers", 
     const drift = rec2.checks.find((c) => c.id === "tool.version-drift");
     assert.ok(drift, "tool.version-drift check present");
     assert.equal(drift.status, "warn");
-    assert.match(drift.message, /v3\.9\.0.*v3\.12.0/);
+    assert.match(drift.message, /v3\.9\.0.*v3\.12.1/);
     assert.equal(rec2.result, "PASSED");
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

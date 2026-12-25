@@ -61,6 +61,8 @@ Frontier, evidence, and trust:
 - `sandbox-backend.mjs` — backend detection (WSL2 distro / linux-userns / none) and contained execution; no host fallback.
 - `sandbox-escape.mjs` — escape-test attempts and per-machine gate evidence.
 - `evidence.mjs` — evidence bundle identity, validation, digests.
+- `pilot-evidence.mjs` — pilot ledger levels/status validation and registry pilot-evidence reference checks.
+- `recomp-chain.mjs` — downstream L3-L6 evidence-chain validation bound to a tool-run receipt; computes level, rejects stale/hidden-stub/overclaimed stages.
 - `evidence-integration.mjs` — required-evidence parsing and receipt attachment.
 - `tool-registry.mjs` — pinned tool registry validation, capability resolution, preflight.
 - `tool-runner.mjs` — auditable tool execution with scrubbed environment and redaction.

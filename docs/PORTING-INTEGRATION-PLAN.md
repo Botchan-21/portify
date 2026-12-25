@@ -169,7 +169,7 @@ evidence gates stay in force.
 | 0. Route/maturity audit | Reconcile every path, platform, engine, tool, documentation claim, and release metric. | No `stable`/`proven` label without matching target evidence; unknowns are explicit. |
 | 1. Contracts | Version tool-run, platform profile, output artifact, and route-evidence schemas. | Synthetic fixtures cover valid, malformed, mixed-mode, missing-input, stale-hash, and unsupported-output cases. |
 | 2. N64 vertical slice | Validate N64Recomp's actual ELF vs symbols+ROM modes, config-relative references, input hashes, empty output directory, and generated C output hashes. | Real local tool run is user-installed and tied to config/input/executable/output hashes; codegen, host build, runtime, boot, parity, and PERF each remain separate. |
-| 3. Additional console adapters | PS2Recomp codegen/analyzer, DolRecomp DOL+REL+RPX, XenonAnalyse/XenonRecomp, and Ghidra headless export are experimental adapters with separate output contracts verified from upstream source at their pins; disc extraction and LLVM modes remain excluded. Other consoles get emulator-first, planned, experimental, or frontier treatment. | DolRecomp synthetic real-tool pilot measured; N64/PS2/Xenon/Ghidra still need real-tool pilots, and every adapter needs a lawful title/homebrew pilot before maturity increases. |
+| 3. Additional console adapters | PS2Recomp codegen/analyzer, DolRecomp DOL+REL+RPX, XenonAnalyse/XenonRecomp, and Ghidra headless export are experimental adapters with separate output contracts verified from upstream source at their pins; disc extraction and LLVM modes remain excluded. Other consoles get emulator-first, planned, experimental, or frontier treatment. | Closed in 3.12.1: all 11 capabilities measured at L2 on lawful homebrew (metrics/pilot-3.12.1.json), integration pilot-verified per capability, maturity still experimental; parity/PERF and third-party-title evidence where inputs were self-built remain open. |
 | 4. Engine profiles | Add version/backend discovery and source-vs-packaged routing per engine, with official manual setup URLs. | Exact target build requirements are known; no editor download is represented as a retail-PC port. |
 | 5. Localization | Make `yes/no/later` behavior and non-TTY contract explicit. | Prompt, flags, `not_applicable`, and `INCOMPLETE` semantics are covered by tests. |
 | 6. System verification | Update playbooks, CLI catalogs, tutorials, selftests, replay corpus, and CI. | `npm test`, `selftest`, replay, structure check, and legal homebrew/manual smoke all pass; no proprietary game assets enter CI. |
@@ -188,19 +188,21 @@ fail as title-database fallback. XenonAnalyse/XenonRecomp and Ghidra headless
 export are wired with the same output-validation discipline (upstream exit-0
 usage traps, config-relative paths, required register addresses, throwaway
 Ghidra project, JDK probe). Disc extraction and LLVM-native profiles remain
-unwired. A synthetic DolRecomp real-tool pilot (built from pin) is recorded
-in `metrics/pilot-3.12.0.json`; other real-tool pilots and binary-to-commit
-attestations remain open. Phases 2-4 can progress independently once the common
+unwired. The 3.12.0 synthetic DolRecomp pilot is recorded in
+`metrics/pilot-3.12.0.json`; 3.12.1 closed the remaining pilot debt with
+real-tool homebrew pilots for every adapter, recorded per capability in
+`metrics/pilot-3.12.1.json` (self-built-input limits written there).
+Binary-to-commit attestation for user-installed tools remains open. Phases 2-4 can progress independently once the common
 provenance contract is stable.
 Localization is independent of tool integration. Broad stable claims wait for
 phase 6 evidence; tools without completed adapters remain visibly non-runnable.
 
-The current verification state is `npm test` 133/133,
+The current verification state is `npm test` 136/136,
 `npm run selftest` 60/60, `npm run replay` 25/25, and structure/syntax/whitespace
-checks passing (counts re-verified at release time). The DolRecomp synthetic
-real-tool pilot is measured (GC DOL/REL + RPX codegen, generated C
-host-compiles; Wii layout UNMEASURED). Remaining gates are explicitly open:
-no homebrew/real-title input for any adapter, no N64/PS2/Xenon/Ghidra
-real-tool pilot (no JDK in the verification VM), and no runtime/boot/parity/
-PERF evidence. Do not raise maturity until those external prerequisites and
-target-specific evidence exist.
+checks passing (counts re-verified at release time). As of 3.12.1 all 11
+adapter capabilities are MEASURED at L2 on lawful homebrew, with a PS2
+L3 host-build-with-stubs + L4-smoke chain slice; parity and PERF remain
+UNMEASURED, third-party-title evidence is still missing where pilot inputs
+were self-built, and the smoke frame was a placeholder. Do not raise
+maturity beyond experimental until target-specific runtime/boot/parity/PERF
+evidence exists.

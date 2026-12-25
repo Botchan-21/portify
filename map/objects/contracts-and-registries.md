@@ -31,6 +31,8 @@ Every drift bug in this repo's history has the same root: a fact copied into a s
 - `schemas/dolrecomp-output.schema.json` — recursive, hash-only inventory for generated GameCube/Wii C output.
 - `schemas/xenonrecomp-output.schema.json` — hash-only inventory for generated Xbox 360 C++ output (fixed headers/mapping plus ppc_recomp units).
 - `schemas/ghidra-function-export.schema.json` — validated headless function-export inventory (Name,Start,End,Size CSV, completeness sentinel gated in the adapter).
+- `schemas/pilot-ledger.schema.json` — per-capability pilot evidence ledger (L0-L6, MEASURED/BLOCKED_PROVEN/UNMEASURED) referenced by registry pilot claims.
+- `schemas/recomp-chain.schema.json` — downstream host-build/boot/parity/PERF evidence chain bound to a codegen tool-run; validator computes the defensible level.
 - `schemas/class-profiles.schema.json` — Electron/.NET/Win32 class profiles.
 - `schemas/scenario.schema.json` — verification scenario steps.
 - `schemas/localization.schema.json` — localization contract, chunks, coverage.
