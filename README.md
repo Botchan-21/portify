@@ -1,8 +1,10 @@
-# portify (v3.11.1)
+# portify (v3.12.0)
 
 **Gated, schema-validated AI Agent Skill and deterministic CLI pipeline for cross-platform game porting** — spanning Console → Android, Console → PC, PC → Android, and chained pivots (e.g., Console → PC → Android or Mobile → PC).
 
-> **New in v3.11.1 — ICM catalog & system map (patch, no behavior change):** `AGENTS.md` is now a task-routing catalog, root `CONTEXT.md` maps the repo in one screen, `references/`+`commands/`+`lib/`+`test/` carry `CONTEXT.md` contracts, and `map/` holds object/process cards plus a change-impact index (`map/effects/`) so an agent can answer "what moves if I change X" without loading the tree. `npm run check:structure` (also in CI) fails when a playbook, module, schema, shell, card, or CLI command is missing from its catalog — it caught `llms.txt` listing 13 of 27 playbooks, 9 dispatched commands unlisted, and a stale invariant count (6 vs the real 9). Dead `RECOVERY-CT.md` archived to `docs/history/`; README structure tree replaced with the catalog map. Runtime paths unchanged: they are stable API for installed skills and existing projects, so no folder was renumbered. Phase C splits the mega-files behavior-identically: test suite into 8 domain files + helpers, verify into lane modules, probes into format families behind a facade, oracle into one module per verb. See `CONTEXT.md` and `map/AGENTS.md`.
+> **New in v3.12.0 — Toolchain adapters & maturity honesty:** auditable codegen adapters for N64Recomp (ELF vs symbols+ROM), PS2Recomp + `ps2_analyzer` fallback + versioned Ghidra CSV function-map import, DolRecomp GameCube/Wii DOL + REL single/batch + early Wii U RPX, XenonRecomp/XenonAnalyse (Xbox 360), and Ghidra headless function export, each with platform-specific input/output contracts verified from upstream source at the pinned commits, hash-bound tool-run receipts, and output inventory — generated C/C++ is explicitly not a runtime, boot, parity, or playable claim, and upstream exit-0 usage traps / silent Wii title-database fallback fail instead of passing. Engine setup guides plus route profiles (`portify runtime profile`: unity-mono/il2cpp, unreal-4/5, gamemaker-yyc, unknown-pc) resolve source-project vs packaged-PC verdicts with exact-version and read-only editor discovery; Portify never downloads tools or accepts licenses. `portify init` asks the localization question on a TTY (yes/no/later) and `--localization later` now records an explicit `deferred` declaration that stays INCOMPLETE, distinct from undeclared. Maturity labels were corrected to evidence: path `proven` and platform `production` are retired, `maturity` (planned|experimental|beta|stable|frontier) is split from `integration` (catalogued|preflight|runnable|integrated|pilot-verified) with a `maturity_basis` per entry, and beta/stable/pilot-verified are registry errors without recorded `pilot_evidence`. A synthetic DolRecomp real-tool pilot is measured (tool built from pin; GC DOL/REL + RPX codegen, Wii layout UNMEASURED); other pilots and all runtime/boot/parity/PERF claims remain UNMEASURED. Upstream pin/license audit downgraded PS2Recomp GPL to unverified (bare GPLv3 text at pin). See `docs/PORTING-INTEGRATION-PLAN.md` and `references/auditable-tools.md`.
+>
+> **v3.11.1 — ICM catalog & system map (patch, no behavior change):** `AGENTS.md` is now a task-routing catalog, root `CONTEXT.md` maps the repo in one screen, `references/`+`commands/`+`lib/`+`test/` carry `CONTEXT.md` contracts, and `map/` holds object/process cards plus a change-impact index (`map/effects/`) so an agent can answer "what moves if I change X" without loading the tree. `npm run check:structure` (also in CI) fails when a playbook, module, schema, shell, card, or CLI command is missing from its catalog — it caught `llms.txt` listing 13 of 27 playbooks, 9 dispatched commands unlisted, and a stale invariant count (6 vs the real 9). Dead `RECOVERY-CT.md` archived to `docs/history/`; README structure tree replaced with the catalog map. Runtime paths unchanged: they are stable API for installed skills and existing projects, so no folder was renumbered. Phase C splits the mega-files behavior-identically: test suite into 8 domain files + helpers, verify into lane modules, probes into format families behind a facade, oracle into one module per verb. See `CONTEXT.md` and `map/AGENTS.md`.
 >
 > **v3.11.0 — Runtime conformance & device truth:** declarative scenario runner (`verify --scenario`, hash-locked, per-step receipt) for import/input/save/video/asset-transport; device fingerprint + per-gate provenance (matrix 1.2; `playable_ok` needs BOOT+PERF on a physical device, legacy provenance = unknown); behavior gates derive video/audio expectations from plan/assets and watchdog `GATE_BYPASS` fails VIDEO; 16 KB claim fail-closed on a 4 KB AVD, dex-only APK labeled arm64-runtime-untested; rpgmv-webview shim emits the `PortifyHealth` telemetry its verify lane requires; template conformance with an own legal HTML5 fixture + digest-verified receipt import (headless pass labeled runtime-untested; AVD/physical UNMEASURED) and template claims lint; Win32 compat-layer class profile with PE import probe (d3d12 on Mali-G5x is a doctor-time Frontier blocker) and gfxinfo/log-fps PERF adapters (compat-layer PERF N/A without adapter = INCOMPLETE); doctor code-origin verdicts derive from the path registry; redacted `doctor --bundle`, validate min-version/gate-drift, local checkpoint requests. Breaking verdicts are deliberate. See `references/runtime-conformance.md`.
 >
@@ -135,6 +137,8 @@ node ./bin/portify.mjs re check    --project ./my-game-port   # writes receipts/
 # 8. Read engine-vendor setup instructions; this never installs or downloads
 node ./bin/portify.mjs runtime list
 node ./bin/portify.mjs runtime setup --engine unity --artifact source-project --to android-arm64
+node ./bin/portify.mjs runtime profile --engine unity-il2cpp --artifact packaged-pc   # BLOCKED verdict, exit 1
+node ./bin/portify.mjs runtime profile --engine unreal-5 --artifact source-project --engine-version 5.4.4 --editor-path /path/to/editor
 ```
 
 ### Editor Integration: Zed Tasks + MCP Server
@@ -229,9 +233,14 @@ adapters. Analyzer success requires a valid path subset in its generated TOML;
 the manual Ghidra CSV handoff validates function ranges and records hashes for
 the supplied ELF and map, but cannot prove which ELF Ghidra analyzed. Review
 the heuristic config before use. DolRecomp also has experimental
-GameCube/Wii standalone DOL codegen with separate CPU modes and recursive
-output hashing; REL/RPX and host runtime paths remain outside the adapter.
-Generated code is not a runtime or playable-port claim. See
+GameCube/Wii DOL, REL single/batch, and Wii U RPX codegen with separate CPU
+modes and recursive output hashing; a synthetic real-tool pilot (tool built
+from the pin) measured GC DOL/REL and RPX codegen, while the Wii output
+layout stays UNMEASURED because upstream fell back to GameCube mode without
+its titles database — that fallback now fails the adapter. XenonRecomp
+(Xbox 360 jump-table analysis + codegen) and Ghidra headless function export
+are wired with fixture-tested contracts. Generated code is not a runtime or
+playable-port claim. See
 `references/auditable-tools.md` and `references/evidence-trust.md`.
 
 `portify runtime setup --engine <name>` shows official engine download,

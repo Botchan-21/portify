@@ -34,7 +34,7 @@
             "provenance": { "type": "string", "enum": ["source-available", "decomp-available", "binary-only", "clean-room"] }
           }
         },
-        "maturity": { "type": "string", "enum": ["proven", "experimental", "frontier"] },
+        "maturity": { "type": "string", "enum": ["planned", "experimental", "beta", "stable", "frontier"] },
         "modifiers": { "type": "array", "items": { "type": "string", "enum": ["static-recomp", "decomp-reimpl", "engine-runtime-swap", "engine-rebuild", "embedded-emulator", "lazy-jit-hybrid", "direct-isa-shim", "hybrid-recomp-emu", "compat-layer", "managed-vm-relocation", "oracle-guided-reimpl", "guest-os-virtualization", "remote-stream", "pivot-delta"] } }
       }
     },
@@ -133,10 +133,10 @@
     "portify_version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$", "description": "Portify version that created/last stamped this plan; validate warns listing gates that changed since." },
     "localization": {
       "type": "object",
-      "description": "Localization declaration (v3.10.0). Without it validate/verify are INCOMPLETE: 'not translated' cannot be distinguished from 'translation skipped'. not_applicable requires a written reason; an existing localization.json is still fully enforced.",
+      "description": "Localization declaration (v3.10.0; deferred added v3.12.0). Without it validate/verify are INCOMPLETE: 'not translated' cannot be distinguished from 'translation skipped'. not_applicable requires a written reason. deferred records an explicit 'later' decision and also stays INCOMPLETE until resolved; it is distinct from a missing declaration. An existing localization.json is still fully enforced.",
       "required": ["mode"],
       "properties": {
-        "mode": { "type": "string", "enum": ["translated", "not_applicable"] },
+        "mode": { "type": "string", "enum": ["translated", "not_applicable", "deferred"] },
         "source_language": { "type": "string", "minLength": 1 },
         "target_language": { "type": "string", "minLength": 1 },
         "reason": { "type": "string", "pattern": "\\S", "description": "Written reason, required and non-blank when mode is not_applicable." }

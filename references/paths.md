@@ -6,6 +6,8 @@ Load this playbook during **Stage 1 (`doctor`)** and **Stage 2 (`port-plan.json`
 
 `patterns/path-registry.json` is the single source of truth for path ids, axes, and maturity. The generated table at the end of this file mirrors the registry; `portify selftest` fails if they drift. `pivot-delta` (section 6) is a work-mode modifier that composes with a family, not an execution strategy by itself.
 
+**Maturity vs integration (v3.12.0).** `maturity` (`planned|experimental|beta|stable|frontier`) describes Portify's own evidence, never upstream popularity; `integration` (`catalogued|preflight|runnable|integrated|pilot-verified`) describes how far Portify wiring goes. Each registry entry carries a `maturity_basis` stating what evidence exists and what remains UNMEASURED. `beta`/`stable` and `pilot-verified` are registry errors without `pilot_evidence` naming a recorded real pilot — no path carries them yet. The pre-3.12.0 `proven` path labels and `production` platform labels in `patterns/recomp-ecosystem.json` were retired for exactly that reason: catalogued upstream work is not a Portify pilot. Ranking follows integration depth, not the maturity label.
+
 ### 1. `static-recomp` (Ahead-of-Time Binary Recompilation)
 - **When to use:** Console binary (N64, PSP, PS2, Xbox 360) with an active static recompiler (`N64Recomp`, `PS2Recomp`, `XenonRecomp`, `Yakumo`).
 - **Architecture:**
@@ -96,21 +98,21 @@ Load this playbook during **Stage 1 (`doctor`)** and **Stage 2 (`port-plan.json`
 
 Registry: `patterns/path-registry.json` — **13 path families + 1 modifier**. Regenerate with `node scripts/generate-path-docs.mjs`; do not edit this table by hand.
 
-| Path | Kind | Maturity | Execution | Services | Provenance |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| `static-recomp` | family | proven | aot-translate | hle-reimplemented | binary-only |
-| `decomp-reimpl` | family | proven | source-rebuild | native-new | decomp-available |
-| `engine-runtime-swap` | family | proven | same-engine-runtime | stub-shim | binary-only |
-| `engine-rebuild` | family | proven | source-rebuild | native-new | source-available |
-| `embedded-emulator` | family | proven | interpreted-emulated | lle-emulated-core | binary-only |
-| `lazy-jit-hybrid` | family | experimental | lazy-jit | api-translation | binary-only |
-| `direct-isa-shim` | family | experimental | native-same-isa | stub-shim | binary-only |
-| `hybrid-recomp-emu` | family | experimental | aot-translate | lle-emulated-core | binary-only |
-| `compat-layer` | family | experimental | dynarec-translate | api-translation | binary-only |
-| `managed-vm-relocation` | family | experimental | managed-vm | stub-shim | binary-only |
-| `oracle-guided-reimpl` | family | experimental | behavioral-reimplementation | native-new | clean-room |
-| `guest-os-virtualization` | family | frontier | guest-os-vm | host-provided | binary-only |
-| `remote-stream` | family | proven | remote-host | host-provided | binary-only |
-| `pivot-delta` | modifier | proven | source-rebuild | native-new | source-available |
+| Path | Kind | Maturity | Integration | Execution | Services | Provenance |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `static-recomp` | family | experimental | runnable | aot-translate | hle-reimplemented | binary-only |
+| `decomp-reimpl` | family | experimental | preflight | source-rebuild | native-new | decomp-available |
+| `engine-runtime-swap` | family | experimental | integrated | same-engine-runtime | stub-shim | binary-only |
+| `engine-rebuild` | family | experimental | preflight | source-rebuild | native-new | source-available |
+| `embedded-emulator` | family | experimental | catalogued | interpreted-emulated | lle-emulated-core | binary-only |
+| `lazy-jit-hybrid` | family | experimental | catalogued | lazy-jit | api-translation | binary-only |
+| `direct-isa-shim` | family | experimental | catalogued | native-same-isa | stub-shim | binary-only |
+| `hybrid-recomp-emu` | family | experimental | catalogued | aot-translate | lle-emulated-core | binary-only |
+| `compat-layer` | family | experimental | preflight | dynarec-translate | api-translation | binary-only |
+| `managed-vm-relocation` | family | experimental | preflight | managed-vm | stub-shim | binary-only |
+| `oracle-guided-reimpl` | family | experimental | integrated | behavioral-reimplementation | native-new | clean-room |
+| `guest-os-virtualization` | family | frontier | catalogued | guest-os-vm | host-provided | binary-only |
+| `remote-stream` | family | experimental | catalogued | remote-host | host-provided | binary-only |
+| `pivot-delta` | modifier | experimental | integrated | source-rebuild | native-new | source-available |
 
 <!-- END GENERATED: path-registry -->

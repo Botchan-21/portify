@@ -237,7 +237,11 @@
             {
               "type": "object",
               "additionalProperties": false,
-              "required": ["profile_id", "valid", "errors"],
+              "required": [
+                "profile_id",
+                "valid",
+                "errors"
+              ],
               "properties": {
                 "profile_id": {
                   "type": "string",
@@ -393,6 +397,12 @@
         "signed_at": {
           "type": "string"
         }
+      }
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "type": "string"
       }
     }
   }

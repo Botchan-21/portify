@@ -128,12 +128,15 @@ Ghidra is an analyzer/disassembler/decompiler, not a universal source
 decompiler or recompiler. The PS2Recomp GUI CSV handoff now has a versioned
 Portify import contract for function ranges and provenance; it records the
 ELF supplied during import but cannot prove which ELF the GUI session loaded.
-A standalone Ghidra adapter still requires a pinned Ghidra/Java runtime,
-audited headless script, and export covering functions, symbols, references,
-relocations, unresolved imports, and confidence/limitations. Pseudocode must
-never be classified as matching source. Human review and the target-specific
-oracle remain required; keep the standalone descriptor planned until its
-headless script/export contract and fixtures pass.
+The standalone headless adapter (3.12.0) covers the function-export slice of
+that contract: pinned descriptor, JDK probe, audited embedded script,
+throwaway deleted project, completeness sentinel, and validated
+`Name,Start,End,Size` CSV with limitations recorded. Symbols, references,
+relocations, and unresolved-import exports remain explicitly deferred — the
+descriptor claims function export only, and maturity stays experimental
+until a real-Ghidra pilot and those exports exist. Pseudocode must never be
+classified as matching source. Human review and the target-specific oracle
+remain required.
 
 ### Recompiler-specific contract
 
@@ -166,7 +169,7 @@ evidence gates stay in force.
 | 0. Route/maturity audit | Reconcile every path, platform, engine, tool, documentation claim, and release metric. | No `stable`/`proven` label without matching target evidence; unknowns are explicit. |
 | 1. Contracts | Version tool-run, platform profile, output artifact, and route-evidence schemas. | Synthetic fixtures cover valid, malformed, mixed-mode, missing-input, stale-hash, and unsupported-output cases. |
 | 2. N64 vertical slice | Validate N64Recomp's actual ELF vs symbols+ROM modes, config-relative references, input hashes, empty output directory, and generated C output hashes. | Real local tool run is user-installed and tied to config/input/executable/output hashes; codegen, host build, runtime, boot, parity, and PERF each remain separate. |
-| 3. Additional console adapters | PS2Recomp has experimental codegen and heuristic-analyzer adapters with separate output contracts; its manual Ghidra CSV import has a versioned schema. DolRecomp has experimental standalone GameCube/Wii DOL codegen with separate CPU-profile commands; REL/RPX/disc/LLVM modes remain excluded. Standalone headless Ghidra and Xbox 360 remain separate candidates after their own tool/license/runtime audits. Other consoles get emulator-first, planned, experimental, or frontier treatment. | N64, PS2, and DolRecomp still need real user-installed tool/build/runtime pilots; each other adapter must pass its own input/output fixtures and lawful pilot before maturity increases. |
+| 3. Additional console adapters | PS2Recomp codegen/analyzer, DolRecomp DOL+REL+RPX, XenonAnalyse/XenonRecomp, and Ghidra headless export are experimental adapters with separate output contracts verified from upstream source at their pins; disc extraction and LLVM modes remain excluded. Other consoles get emulator-first, planned, experimental, or frontier treatment. | DolRecomp synthetic real-tool pilot measured; N64/PS2/Xenon/Ghidra still need real-tool pilots, and every adapter needs a lawful title/homebrew pilot before maturity increases. |
 | 4. Engine profiles | Add version/backend discovery and source-vs-packaged routing per engine, with official manual setup URLs. | Exact target build requirements are known; no editor download is represented as a retail-PC port. |
 | 5. Localization | Make `yes/no/later` behavior and non-TTY contract explicit. | Prompt, flags, `not_applicable`, and `INCOMPLETE` semantics are covered by tests. |
 | 6. System verification | Update playbooks, CLI catalogs, tutorials, selftests, replay corpus, and CI. | `npm test`, `selftest`, replay, structure check, and legal homebrew/manual smoke all pass; no proprietary game assets enter CI. |
@@ -177,21 +180,27 @@ paths, same-ELF identity, and safe empty output destination; a separate
 versioned Ghidra CSV import contract checks function records and binds the
 supplied ELF/map hashes at import time. These remain bounded checks, not a
 full TOML implementation, proof of Ghidra input identity, or runtime evidence.
-DolRecomp's standalone DOL path checks GameCube/Wii input sections and
-entrypoint, selects the distinct upstream CPU modes, and recursively inventories
-generated C/header artifacts without following symlinks. REL batch, Wii U RPX,
-disc extraction, LLVM-native profiles, and Xbox 360 remain unwired. Real-tool
-pilots and binary-to-commit attestations remain open. Standalone Ghidra and
-other console tools stay planned until their own export/command contracts and
-fixtures are verified. Phases 2-4 can progress independently once the common
+DolRecomp checks DOL sections/entrypoint, REL module headers (duplicate IDs
+refused), and RPX ET_RPL ELF identity, selects the distinct upstream CPU
+modes, and recursively inventories generated C/header artifacts without
+following symlinks; Wii runs must produce the `<TITLEID>_generated` layout or
+fail as title-database fallback. XenonAnalyse/XenonRecomp and Ghidra headless
+export are wired with the same output-validation discipline (upstream exit-0
+usage traps, config-relative paths, required register addresses, throwaway
+Ghidra project, JDK probe). Disc extraction and LLVM-native profiles remain
+unwired. A synthetic DolRecomp real-tool pilot (built from pin) is recorded
+in `metrics/pilot-3.12.0.json`; other real-tool pilots and binary-to-commit
+attestations remain open. Phases 2-4 can progress independently once the common
 provenance contract is stable.
 Localization is independent of tool integration. Broad stable claims wait for
 phase 6 evidence; tools without completed adapters remain visibly non-runnable.
 
-The current synthetic verification state is `npm test` 126/126,
+The current verification state is `npm test` 133/133,
 `npm run selftest` 60/60, `npm run replay` 25/25, and structure/syntax/whitespace
-checks passing. Real-tool/build/runtime gates are explicitly still open: this
-environment has no CMake or audited recompiler/Ghidra executables in `PATH`,
-and this worktree has no supplied, rights-cleared DOL/ELF/ISO pilot input. Do
-not mark the plan complete or raise maturity until those external prerequisites
-and target-specific evidence exist.
+checks passing (counts re-verified at release time). The DolRecomp synthetic
+real-tool pilot is measured (GC DOL/REL + RPX codegen, generated C
+host-compiles; Wii layout UNMEASURED). Remaining gates are explicitly open:
+no homebrew/real-title input for any adapter, no N64/PS2/Xenon/Ghidra
+real-tool pilot (no JDK in the verification VM), and no runtime/boot/parity/
+PERF evidence. Do not raise maturity until those external prerequisites and
+target-specific evidence exist.

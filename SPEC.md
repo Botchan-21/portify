@@ -1,4 +1,4 @@
-# portify Technical Specification (v3.11.1)
+# portify Technical Specification (v3.12.0)
 
 `portify` is designed as a **gated porting pipeline**: verify feasibility first, establish one Virtual File System (VFS) and one Platform Abstraction Layer (PAL), cook heavy assets on PC, and prove every engineering claim with deterministic tests and receipts.
 
@@ -293,9 +293,16 @@ does not claim a compiled runtime or playable port. MCP evidence discovery is
 read-only. PS2Recomp also has experimental codegen and heuristic-analyzer
 adapters. Analyzer output must pass bounded TOML path and same-ELF checks;
 the upstream Ghidra exporter remains a manual GUI step with a versioned CSV
-import contract, function-range checks, and recorded ELF/map hashes. This
-does not prove which ELF Ghidra analyzed. Review heuristic configs; generated
-C++ is not a runtime or playable-port claim. DolRecomp also has experimental
-GameCube/Wii standalone DOL codegen with separate CPU-profile capabilities and
-recursive output inventories; REL/RPX/LLVM paths remain unwired. See
+import contract, function-range checks, and recorded ELF/map hashes (that
+route does not prove which ELF Ghidra analyzed), while the headless Ghidra
+adapter exports the same CSV shape from a throwaway project with the input
+hash bound in its receipt and a completeness sentinel. Review heuristic
+configs; generated C++ is not a runtime or playable-port claim. DolRecomp
+also has experimental GameCube/Wii DOL, REL single/batch, and Wii U RPX
+codegen with separate CPU-profile capabilities and recursive output
+inventories; disc extraction and LLVM paths remain unwired. XenonAnalyse/
+XenonRecomp (Xbox 360) are wired with output validation against upstream
+exit-0 usage traps. Adapter trust is capped at T1 and that ceiling is
+enforced downstream: a T1 or failed run cannot be promoted to T2 through an
+evidence bundle, and the generic tool runner is T1-capped. See
 `references/auditable-tools.md` and `references/evidence-trust.md`.

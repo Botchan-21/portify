@@ -21,8 +21,10 @@
       "behavioral-reimplementation"
     ],
     "maturity": [
-      "proven",
+      "planned",
       "experimental",
+      "beta",
+      "stable",
       "frontier"
     ],
     "provenance": [
@@ -38,9 +40,16 @@
       "stub-shim",
       "native-new",
       "host-provided"
+    ],
+    "integration": [
+      "catalogued",
+      "preflight",
+      "runnable",
+      "integrated",
+      "pilot-verified"
     ]
   },
-  "description": "Single source of truth for portify porting path families, modifiers, axes, and maturity. Docs, schema enums, and CLI path validation must agree with this registry; portify selftest fails on drift. Each path also carries code_origin_compat verdicts (pass/warn/fail per profile code_origin); doctor derives its code-origin check from this registry, never from a hand-kept list.",
+  "description": "Single source of truth for portify porting path families, modifiers, axes, and maturity. Docs, schema enums, and CLI path validation must agree with this registry; portify selftest fails on drift. Each path also carries code_origin_compat verdicts (pass/warn/fail per profile code_origin); doctor derives its code-origin check from this registry, never from a hand-kept list. Maturity (planned|experimental|beta|stable|frontier) describes Portify's own evidence, never upstream popularity; integration (catalogued|preflight|runnable|integrated|pilot-verified) describes how far Portify wiring goes. beta/stable require a recorded real pilot (pilot_evidence); no path carries either in 3.12.0.",
   "paths": [
     {
       "axes": {
@@ -66,7 +75,9 @@
         "self-modifying-code",
         "encrypted-executable"
       ],
-      "maturity": "proven",
+      "maturity": "experimental",
+      "integration": "runnable",
+      "maturity_basis": "N64/PS2/GameCube-Wii codegen adapters run against synthetic fixtures; no real-tool pilot, runtime, boot, parity, or PERF evidence yet",
       "oracle_requirements": [
         "BOOT",
         "VISUAL",
@@ -113,7 +124,9 @@
         "undocumented-formats",
         "missing-subsystem-knowledge"
       ],
-      "maturity": "proven",
+      "maturity": "experimental",
+      "integration": "preflight",
+      "maturity_basis": "Doctor/code-origin routing and playbooks only; no matching-build or clean-room provenance pilot recorded in-repo",
       "oracle_requirements": [
         "BOOT",
         "VISUAL",
@@ -162,7 +175,9 @@
         "il2cpp-native-code",
         "dxbc-only-shaders"
       ],
-      "maturity": "proven",
+      "maturity": "experimental",
+      "integration": "integrated",
+      "maturity_basis": "Runtime registry, shells/templates, and doctor matching are wired; template conformance on AVD/physical device is UNMEASURED, so not pilot-verified",
       "oracle_requirements": [
         "BOOT",
         "VISUAL",
@@ -207,7 +222,9 @@
         "obsolete-toolchain",
         "missing-source-modules"
       ],
-      "maturity": "proven",
+      "maturity": "experimental",
+      "integration": "preflight",
+      "maturity_basis": "Engine detection plus official setup guides (source vs packaged); Portify does not run editor builds or accept licenses",
       "oracle_requirements": [
         "BOOT",
         "VISUAL",
@@ -251,7 +268,9 @@
         "performance-tier",
         "shader-cache-stutter"
       ],
-      "maturity": "proven",
+      "maturity": "experimental",
+      "integration": "catalogued",
+      "maturity_basis": "Emulator/core treatment is catalogued; the embedded-emulator tool descriptor is planned and non-runnable",
       "oracle_requirements": [
         "BOOT",
         "VISUAL",
@@ -299,6 +318,8 @@
         "drm-present"
       ],
       "maturity": "experimental",
+      "integration": "catalogued",
+      "maturity_basis": "Catalogued route only; no Portify JIT adapter, cache-invalidation, or fallback pilot",
       "oracle_requirements": [
         "BOOT",
         "VISUAL",
@@ -342,6 +363,8 @@
         "undocumented-syscalls"
       ],
       "maturity": "experimental",
+      "integration": "catalogued",
+      "maturity_basis": "Catalogued route only; loader/syscall/GPU compatibility is per-title and unproven in-repo",
       "oracle_requirements": [
         "BOOT",
         "VISUAL",
@@ -388,6 +411,8 @@
         "dma-coherency"
       ],
       "maturity": "experimental",
+      "integration": "catalogued",
+      "maturity_basis": "NDS/3DS descriptors are planned and non-runnable; subsystem split is documented, not wired",
       "oracle_requirements": [
         "BOOT",
         "VISUAL",
@@ -437,6 +462,8 @@
         "license-or-source-availability-unverified"
       ],
       "maturity": "experimental",
+      "integration": "preflight",
+      "maturity_basis": "PE import probe, Win32 compat profile, and Bifrost device reports inform doctor; no Wine/Box64/VKD3D pilot receipt in-repo",
       "oracle_requirements": [
         "BOOT",
         "VISUAL",
@@ -485,6 +512,8 @@
         "runtime-version-mismatch"
       ],
       "maturity": "experimental",
+      "integration": "preflight",
+      "maturity_basis": "REA managed inventory plus runtime profiles; native-binding/ABI relocation is not pilot-verified",
       "oracle_requirements": [
         "BOOT",
         "VISUAL",
@@ -531,6 +560,8 @@
         "nondeterministic-reference"
       ],
       "maturity": "experimental",
+      "integration": "integrated",
+      "maturity_basis": "Oracle add/lock/run tooling with hash-locked definitions is wired and fixture-tested; no real-title reimplementation pilot",
       "oracle_requirements": [
         "PARITY",
         "VISUAL",
@@ -573,6 +604,8 @@
         "device-support-fragmentation"
       ],
       "maturity": "frontier",
+      "integration": "catalogued",
+      "maturity_basis": "Frontier: device VM/GPU acceleration, input, storage, and performance are unproven",
       "oracle_requirements": [
         "BOOT",
         "VISUAL"
@@ -613,7 +646,9 @@
         "network-latency",
         "host-unavailable"
       ],
-      "maturity": "proven",
+      "maturity": "experimental",
+      "integration": "catalogued",
+      "maturity_basis": "Streaming is a client/latency route and oracle reference; it cannot satisfy local boot or playability gates",
       "oracle_requirements": [
         "VISUAL",
         "INPUT"
@@ -656,7 +691,9 @@
       "known_blockers": [
         "stale-profile-evidence"
       ],
-      "maturity": "proven",
+      "maturity": "experimental",
+      "integration": "integrated",
+      "maturity_basis": "Pivot command and receipt/evidence invalidation tooling are wired; cross-port field pilot is UNMEASURED",
       "oracle_requirements": [
         "BOOT",
         "VISUAL",

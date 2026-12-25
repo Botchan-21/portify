@@ -81,6 +81,8 @@
           "summary",
           "axes",
           "maturity",
+          "integration",
+          "maturity_basis",
           "preconditions",
           "required_evidence",
           "known_blockers",
@@ -149,10 +151,34 @@
           "maturity": {
             "type": "string",
             "enum": [
-              "proven",
+              "planned",
               "experimental",
+              "beta",
+              "stable",
               "frontier"
-            ]
+            ],
+            "description": "Portify evidence maturity (v3.12.0), never upstream popularity. beta/stable require pilot_evidence naming a recorded real pilot."
+          },
+          "integration": {
+            "type": "string",
+            "enum": [
+              "catalogued",
+              "preflight",
+              "runnable",
+              "integrated",
+              "pilot-verified"
+            ],
+            "description": "How far Portify wiring goes for this path, independent of maturity."
+          },
+          "maturity_basis": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Why this maturity/integration pair is honest: what evidence exists and what remains UNMEASURED."
+          },
+          "pilot_evidence": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Recorded real-pilot receipt/metrics reference; required before maturity beta or stable."
           },
           "preconditions": {
             "type": "array",

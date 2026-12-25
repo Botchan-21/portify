@@ -185,12 +185,12 @@ that point. The CSV itself contains no ELF identity, so this is not proof that
 Ghidra analyzed that exact ELF. Neither route validates GS/VU/IOP coverage or
 a playable runtime.
 
-### DolRecomp standalone DOL adapter
+### DolRecomp DOL/REL/RPX adapters
 
 The pinned DolRecomp build supports GameCube/Wii DOL inputs plus separate REL,
-Wii U RPX, disc-extraction, and LLVM-native workflows. Portify currently wires
-only standalone DOL code generation, with explicit GameCube versus Wii CPU
-selection:
+Wii U RPX, disc-extraction, and LLVM-native workflows. Portify wires DOL,
+REL single/batch, and RPX code generation, with explicit GameCube versus Wii
+CPU selection; disc extraction and LLVM-native modes remain unwired:
 
 ```sh
 portify tools run --tool dolrecomp \
@@ -209,19 +209,38 @@ Portify checks DOL section offsets/sizes against the file, text alignment,
 entry-point membership, and 32-bit address bounds before execution. The output
 root must not already exist; the pinned tool creates its tree there. Output
 inventory is recursive, hashes regular files, refuses symlinks/non-regular
-entries, and requires generated C and header files. REL batches, Wii U RPX,
-disc extraction, optional LLVM/ModernGekko native modules, host compilation,
-runtime integration, and Dolphin parity remain separate gates. Trust is
-capped at T1 because the local executable is not attested to the pinned source
-commit.
+entries, and requires generated C and header files. REL single/batch and
+Wii U RPX (espresso, ET_RPL) are separate capabilities with their own input
+contracts; disc extraction, optional LLVM/ModernGekko native modules, host
+compilation, runtime integration, and Dolphin parity remain separate gates.
+Wii capabilities pass `--cpu broadway` and require the `<TITLEID>_generated`
+output layout: upstream silently falls back to GameCube/titleless mode when
+its local titles database is missing (observed in the 2026-12-25 synthetic
+pilot, where the fallback run is now rejected), and the adapter never runs
+`--setup` (network download + installer offer). Trust is capped at T1
+because the local executable is not attested to the pinned source commit
+unless the user built it from that pin, as in the recorded synthetic pilot.
+
+XenonRecomp/XenonAnalyse (Xbox 360) and Ghidra headless export are wired
+with contracts verified from upstream source at their pins. Both Xenon
+binaries print usage and exit 0 on missing arguments, so outputs are
+validated, never the exit code alone; Xenon config paths must be
+config-dir-relative, all eight rest/save register addresses are
+preflight-required (upstream continues with 0), and `patched_file_path` is
+refused because a stale patched XEX silently replaces the declared input.
+The Ghidra adapter runs `analyzeHeadless` with Portify's embedded export
+script on a throwaway project deleted in-session, probes the JDK pairing
+(12.1 needs JDK 21, 12.2+/pin needs JDK 25), and validates the
+`Name,Start,End,Size` CSV; `End = Start + body size` is a contract
+convention, not proof of a contiguous body.
 
 | Tool | Pin observed | License/status | 3.9.0 treatment |
 | --- | --- | --- | --- |
 | N64Recomp | `598ce2080004a5672d604dceadbda436045307b7` | MIT. Pinned upstream accepts either ELF input or a symbols-file-plus-ROM mode; the TOML entrypoint is optional, `output_func_path` is required, and RSP overlay support is incomplete. Code output requires a separate runtime. | Core experimental codegen adapter with mode-specific preflight and hashed output inventory; generated C is not a host build, runtime, or playable claim. Binary-to-commit attestation and a real pilot remain outstanding. |
-| Ghidra | `c5dfd33d93f7368e8a8b569c18a5d33af834e4f8` | Apache-2.0. A reverse-engineering suite with disassembly and decompiler views; output still needs an explicit, versioned export contract before it can feed a recompiler adapter. | Extended, planned descriptor only; no headless invocation or decompiler-output claim is wired. |
-| PS2Recomp | `d21b8ac6cdb50e76e9f5417619cc07d5b4b4dac9` | GPL-3.0. Pinned upstream provides separate `ps2_analyzer` and `ps2_recomp` binaries plus a Ghidra exporter. Generated code alone does not prove PS2 device emulation or target-runtime completeness. | Experimental `ps2_recomp` codegen and `ps2_analyzer` fallback adapters validate PS2 inputs and hash outputs. Analyzer is heuristic; no host build/runtime/playable claim or binary-to-commit attestation. |
-| DolRecomp | `02e27aca1c408cfcb2a4079a3a5b5ab3ae39d340` | GPL-3.0-or-later. GameCube/Wii CPU recompiler; graphics/audio/input/runtime remain the host's responsibility. Wii U support is early/WIP; LLVM backend requires LLVM 19/20 development files. | Experimental standalone GameCube/Wii DOL codegen adapter; REL/RPX/disc/LLVM workflows and real pilot remain out of scope. |
-| XenonRecomp | `ddd128bcca99fe8bfbb99bea583c972351fa6ace` | MIT. Converts Xbox 360 executables to C++; explicitly provides no runtime. | Extended; descriptor research only in 3.9.0. |
+| Ghidra | `c5dfd33d93f7368e8a8b569c18a5d33af834e4f8` | Apache-2.0 headline with per-module third-party licenses and GPL-3 standalone programs under `GPL/`; pin is a development commit, not a release; JDK 25 at pin. | Extended experimental headless function-export adapter (embedded script, throwaway deleted project, validated CSV); analysis evidence only, no decompiler-output or matching-source claim. No real-Ghidra pilot yet (no JDK in the verification VM). |
+| PS2Recomp | `d21b8ac6cdb50e76e9f5417619cc07d5b4b4dac9` | License unverified beyond bare GPLv3 text at pin (no grant/SPDX/README section; only-vs-or-later unknown — audited 2026-12-25, downgraded from a claimed verified GPL-3.0-only). Separate `ps2_analyzer`/`ps2_recomp` binaries plus a Ghidra exporter; config paths are CWD-relative verbatim. | Experimental `ps2_recomp` codegen and `ps2_analyzer` fallback adapters validate PS2 inputs and hash outputs. Analyzer is heuristic; no host build/runtime/playable claim or binary-to-commit attestation. |
+| DolRecomp | `02e27aca1c408cfcb2a4079a3a5b5ab3ae39d340` | GPL-3.0-or-later evidenced by SPDX headers in some sources, zero GPL-only hits, but bare GPLv3 `LICENSE` and many headerless files (per-file coverage unproven). Wii U support early/WIP; LLVM backend needs LLVM 19/20. | Experimental DOL + REL single/batch + RPX codegen adapters; synthetic real-tool pilot measured 2026-12-25 (GC DOL/REL, RPX ok; Wii layout UNMEASURED, fallback rejected). Disc/LLVM/runtime remain out of scope. |
+| XenonRecomp | `ddd128bcca99fe8bfbb99bea583c972351fa6ace` | MIT. Converts Xbox 360 executables to C++; explicitly provides no runtime, exceptions unsupported, MMIO unimplemented. | Extended experimental XenonAnalyse jump-table + XenonRecomp codegen adapters, fixture-tested against upstream exit-0/config traps; no real-tool pilot. |
 | ndsrecomp | `84228e8a2ac280147243ad2b2356f9e46bdd4021`, v0.6.11 | Very early pre-alpha developer snapshot. Licensing is mixed by component/artifact, including PolyForm Noncommercial, MIT, and GPL-3.0-or-later runner obligations through melonDS. | Experimental only; no default recommendation and no single-license descriptor. |
 | 3dsrecomp | `d143f2c51834bd89f32c0ac79465f1855d7d6f8e` | README says WIP; unhandled code falls back to the Zakuro interpreter. The audited repository root had no `LICENSE` file and GitHub showed no repository license, despite downstream projects describing it as MIT. | Experimental only; provenance gate must block a license claim until the pinned upstream license is verified. |
 
@@ -295,11 +314,21 @@ simplified.
 `portify runtime setup --engine <name>` displays official vendor download,
 license, version, and target requirements from `patterns/runtime-registry.json`.
 It is manual guidance only: it never downloads, installs, or accepts terms.
+`portify runtime profile --engine <unity-mono|unity-il2cpp|unreal-4|unreal-5|gamemaker-yyc|unknown-pc> --artifact source-project|packaged-pc [--engine-version <exact>] [--editor-path <path>]`
+resolves the route verdict from the registry `engine_profiles` (schema 1.1):
+packaged PC builds are `blocked` for engine-runtime-swap, a source project
+without its exact engine version is `incomplete` (latest is not a substitute),
+and editor discovery is a read-only existence check via `--editor-path` or the
+profile env vars — existence does not prove editor version or installed target
+modules. Exit codes: 0 conditional, 1 blocked, 3 incomplete. Note the exact
+version flag is `--engine-version`; bare `--version` prints the Portify CLI
+version.
 For Unity and Unreal, a packaged desktop build is not transformed into a
 mobile/ARM64 build by installing the editor; target builds require the matching
 project source and target modules, while binary-only packages need a separate
 proven path. The PS2Recomp Ghidra CSV import has a versioned, fixture-tested
-contract, but Ghidra itself remains a manual GUI handoff; a standalone
-headless Ghidra adapter still needs an audited script and export contract.
-PS2Recomp's CLI paths are experimental and fixture-backed, but do not imply
-a complete runtime or real-game pilot.
+contract, and the headless Ghidra export adapter produces that same CSV shape
+from a throwaway project; unlike the manual GUI handoff, the headless run
+binds the exact input binary hash in its tool-run receipt. PS2Recomp's CLI
+paths are experimental and fixture-backed, but do not imply a complete
+runtime or real-game pilot.

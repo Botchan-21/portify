@@ -25,7 +25,9 @@ test("init asks for optional localization only in interactive mode and records e
   assert.deepEqual(notApplicable, { mode: "not_applicable", reason: "Source game has no text to translate" });
 
   const deferred = await resolveLocalizationDeclaration({ localization: "later" });
-  assert.equal(deferred, undefined, "later must remain undeclared so the existing gate reports INCOMPLETE");
+  assert.deepEqual(deferred, { mode: "deferred" }, "later records an explicit deferred declaration (v3.12.0), distinct from undeclared");
+  const deferredPrompt = await resolveLocalizationDeclaration({}, { interactive: true, ask: async () => "later" });
+  assert.deepEqual(deferredPrompt, { mode: "deferred" }, "interactive later also records deferred");
 
   let asked = false;
   const nonInteractive = await resolveLocalizationDeclaration({}, {
@@ -34,6 +36,27 @@ test("init asks for optional localization only in interactive mode and records e
   });
   assert.equal(nonInteractive, undefined);
   assert.equal(asked, false, "automation must never block on a prompt");
+});
+
+test("v3.12.0: --localization later records deferred explicitly and validate stays INCOMPLETE", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-test-"));
+  const proj = path.join(root, "ports", "latergame");
+  try {
+    const rInit = runCli(["init", "--dir", proj, "--id", "latergame", "--from", "windows-x64", "--to", "android-arm64", "--path", "engine-runtime-swap", "--mode", "decoupled-shell", "--localization", "later"]);
+    assert.equal(rInit.status, 0, rInit.stderr);
+    const plan = JSON.parse(fs.readFileSync(path.join(proj, "port-plan.json"), "utf8"));
+    assert.deepEqual(plan.localization, { mode: "deferred" },
+      "later must be recorded in the plan, not silently undeclared");
+    const rVal = runCli(["validate", "--project", proj]);
+    assert.equal(rVal.status, 3, `deferred localization must be INCOMPLETE (exit 3), got ${rVal.status}\n${rVal.stdout}`);
+    const rec = JSON.parse(fs.readFileSync(path.join(proj, "receipts", "gate-validate.json"), "utf8"));
+    assert.equal(rec.result, "INCOMPLETE");
+    const decl = rec.checks.find((c) => c.id === "loc.declaration");
+    assert.equal(decl.status, "warn");
+    assert.match(decl.message, /explicitly deferred/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("v3.10.0 sabotage: translated declaration without localization.json fails validate/verify; no declaration is INCOMPLETE", () => {
@@ -500,7 +523,7 @@ test("v3.10.0 phase 8: version in summary, drift warning, utf8 no-BOM writers", 
     }
     let r = runCli(["validate", "--project", proj]);
     assert.equal(r.status, 0, r.stdout);
-    assert.match(r.stdout, /portify validate \(v3\.11.1\)/);
+    assert.match(r.stdout, /portify validate \(v3\.12.0\)/);
     // Simulate a previous receipt from another Portify version.
     const recFile = path.join(proj, "receipts", "gate-validate.json");
     const rec = JSON.parse(fs.readFileSync(recFile, "utf8"));
@@ -512,7 +535,7 @@ test("v3.10.0 phase 8: version in summary, drift warning, utf8 no-BOM writers", 
     const drift = rec2.checks.find((c) => c.id === "tool.version-drift");
     assert.ok(drift, "tool.version-drift check present");
     assert.equal(drift.status, "warn");
-    assert.match(drift.message, /v3\.9\.0.*v3\.11.1/);
+    assert.match(drift.message, /v3\.9\.0.*v3\.12.0/);
     assert.equal(rec2.result, "PASSED");
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

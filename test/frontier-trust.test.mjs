@@ -19,6 +19,39 @@ test("v3.1.0 phase 1: path registry is the single source of truth (13 families +
   }
 });
 
+test("v3.12.0 sabotage: maturity is Portify evidence; beta/stable/pilot-verified need a recorded pilot", async () => {
+  const { loadPathRegistry, validatePathRegistry } = await import("../lib/paths.mjs");
+  const root = path.resolve(__dirname, "..");
+  const registry = loadPathRegistry(root);
+  assert.deepEqual(validatePathRegistry(registry), []);
+  for (const entry of registry.paths) {
+    assert.ok(!["proven", "production", "beta", "stable"].includes(entry.maturity),
+      `${entry.id} maturity ${entry.maturity} claims evidence Portify does not have recorded`);
+    assert.ok(entry.integration && entry.maturity_basis, `${entry.id} carries integration + maturity_basis`);
+    assert.notEqual(entry.integration, "pilot-verified", `${entry.id} is not pilot-verified without pilot_evidence`);
+  }
+  const recomp = JSON.parse(fs.readFileSync(path.join(root, "patterns", "recomp-ecosystem.json"), "utf8"));
+  for (const platform of recomp.platforms) {
+    assert.ok(!["proven", "production", "beta", "stable"].includes(platform.maturity),
+      `${platform.id} maturity ${platform.maturity} claims evidence Portify does not have recorded`);
+    if (platform.integration === "runnable") {
+      assert.ok(["n64", "gc_wii", "wii_u", "ps2", "xbox360"].includes(platform.id), `${platform.id} runnable without a wired adapter`);
+    }
+  }
+  // Sabotage: raising a label without pilot evidence is a registry error.
+  const raised = structuredClone(registry);
+  raised.paths[0].maturity = "stable";
+  assert.ok(validatePathRegistry(raised).some((e) => e.includes("pilot_evidence")),
+    "stable without pilot_evidence must be rejected");
+  const legacy = structuredClone(registry);
+  legacy.paths[0].maturity = "proven";
+  assert.ok(validatePathRegistry(legacy).length > 0, "legacy proven label must be rejected");
+  const fakePilot = structuredClone(registry);
+  fakePilot.paths[0].integration = "pilot-verified";
+  assert.ok(validatePathRegistry(fakePilot).some((e) => e.includes("pilot_evidence")),
+    "pilot-verified without pilot_evidence must be rejected");
+});
+
 test("v3.1.0 phase 1: portify paths list and init accept new path families", () => {
   const list = runCli(["paths", "list"]);
   assert.equal(list.status, 0, list.stderr);

@@ -15,7 +15,7 @@ First digit: evolution / direction change / concept-changing decision. Middle di
 ## Movement
 
 1. Bump `package.json` version and `VERSION` in [`commands/_shared.mjs:13`](../../commands/_shared.mjs) together.
-2. Update version headers the selftest enforces: `README.md`, `SPEC.md`, `docs/TUTORIAL.md`, `bin/portify.mjs` must contain `v<VERSION>`; `CHANGELOG.md` must contain a `## <VERSION>` section (control at [`commands/selftest.mjs:540`](../../commands/selftest.mjs)). Also update the current-version assertions hardcoded in `test/portify.test.mjs` (package version, header check, summary/drift regexes) — historical sabotage test names keep their original version.
+2. Update version headers the selftest enforces: `README.md`, `SPEC.md`, `docs/TUTORIAL.md`, `bin/portify.mjs` must contain `v<VERSION>`; `CHANGELOG.md` must contain a `## <VERSION>` section (control at [`commands/selftest.mjs:540`](../../commands/selftest.mjs)). Also update the current-version assertions hardcoded in `test/perf-bifrost.test.mjs` (package version + header check; the old `test/portify.test.mjs` monolith was split in v3.11.1 Phase C) — historical sabotage test names keep their original version.
 3. Changelog entry states: what changed, which verdicts break deliberately, what remains `UNMEASURED` (mirrored in `metrics/pilot-<version>.json`), and template fixes that do not retro-apply to copied shells.
 4. Catalog sync in the same change: new playbooks/modules/commands/cards named in their catalogs and `llms.txt`; path-registry changes regenerate generated doc blocks.
 5. Full gate before asking for merge: `npm test`, `npm run selftest`, `npm run replay`, `npm run check:structure`. CI repeats these on Ubuntu/macOS/Windows × Node 20/22 plus the android-tools job.

@@ -97,7 +97,7 @@ Static-recomp parity must be validated against the canonical emulator for each s
 ## 9. Recompiler Ecosystem Notes (v3.0)
 
 - **ReXGlue SDK** is the emerging standard for Xbox 360 → Android/PC static recomp (successor pattern to `XenonRecomp`); prefer it for new 360 ports.
-- **`ps3recomp`** composites Cell PPU+SPU → C++ plus RSX → Vulkan/DX12; treat PS3 as `experimental` maturity in `patterns/recomp-ecosystem.json`.
+- **`ps3recomp`** composites Cell PPU+SPU → C++ plus RSX → Vulkan/DX12; treat PS3 as `planned`/`catalogued` in `patterns/recomp-ecosystem.json` (upstream work exists; Portify has no PS3 adapter).
 - **`DolRecomp` / `RecompCore`** formalize the GameCube/Wii AOT path (`.dol` / `.rel` executables) with Dolphin as the parity oracle.
 - **`PortableKit`** (SDL3 + Vulkan) is the modern PSP portable shell; pair with PPSSPP parity and PGO.
 - Never claim "100% recompiled" from an AI assertion — track deterministic coverage via `portify re progress` (`schemas/recomp-progress.schema.json`, `total_functions` / `recompiled_functions` / `verified_functions` / `fallback_functions` / `overlays[]`). A rising `fallback_functions` count between commits is a regression.
