@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "registry_version": "3.9.0",
+  "registry_version": "3.12.0",
   "tools": [
     {
       "id": "rea",
@@ -155,14 +155,14 @@
     {
       "id": "portify-probe",
       "name": "Portify deterministic probes",
-      "description": "Built-in M0 probes; no external executable.",
+      "description": "Built-in M0 probes; no external executable; internal doctor probe, not a tools-run capability.",
       "homepage": "https://github.com/Botchan-21/portify",
       "capabilities": [
         "deterministic-probe"
       ],
       "tier": "core",
       "maturity": "experimental",
-      "runnable": true,
+      "runnable": false,
       "license": {
         "spdx": "MIT",
         "status": "verified"
@@ -195,7 +195,6 @@
       "description": "Static N64 code generator; the local binary writes only to the empty output directory declared by its TOML config.",
       "homepage": "https://github.com/N64Recomp/N64Recomp",
       "capabilities": [
-        "n64-static-recomp-preflight",
         "n64-static-recomp-codegen"
       ],
       "tier": "core",
@@ -241,25 +240,24 @@
       "env_allowlist": [],
       "source": {
         "url": "https://github.com/N64Recomp/N64Recomp",
-        "checked_at": "2026-12-21"
+        "checked_at": "2026-12-25"
       }
     },
     {
       "id": "ghidra",
       "name": "Ghidra",
-      "description": "Reverse-engineering framework; planned static-analysis adapter, not a decompiler/recompiler pipeline.",
+      "description": "Reverse-engineering framework; headless function-export adapter (analyzeHeadless + Portify export script, throwaway project deleted in-session, Name,Start,End,Size CSV validated). Analysis evidence only, not matching-source decompilation. Pin is a development commit, not a release; JDK 25 required at pin (12.1 needs JDK 21).",
       "homepage": "https://github.com/NationalSecurityAgency/ghidra",
       "capabilities": [
-        "binary-analysis",
-        "disassembly",
-        "decompiler-analysis"
+        "ghidra-headless-function-export"
       ],
       "tier": "extended",
-      "maturity": "planned",
-      "runnable": false,
+      "maturity": "experimental",
+      "runnable": true,
       "license": {
         "spdx": "Apache-2.0",
-        "status": "verified"
+        "status": "verified",
+        "notes": "Audited 2026-12-25 at pin c5dfd33d (development commit, not a release tag): root LICENSE/NOTICE are Apache-2.0, with per-module third-party licenses and GPL-3 standalone support programs under GPL/. Headline SPDX does not cover the whole tree."
       },
       "pin": {
         "kind": "commit",
@@ -271,16 +269,51 @@
         "win32"
       ],
       "discovery": {
-        "executables": []
+        "executables": [
+          "analyzeHeadless",
+          "analyzeHeadless.bat"
+        ],
+        "env_var": "PORTIFY_GHIDRA_HEADLESS"
       },
-      "commands": {},
+      "commands": {
+        "ghidra-headless-function-export": {
+          "argv": [
+            "{provider}/project",
+            "PortifyExport",
+            "-import",
+            "{input}",
+            "-scriptPath",
+            "{provider}/scripts",
+            "-postScript",
+            "PortifyExportFunctions.java",
+            "{output}",
+            "{provider}/export.complete",
+            "-analysisTimeoutPerFile",
+            "{timeout}",
+            "-log",
+            "{provider}/headless.log",
+            "-scriptlog",
+            "{provider}/script.log",
+            "-deleteProject"
+          ],
+          "effects": [
+            "writes_declared_output"
+          ],
+          "timeout_ms": 900000,
+          "max_output_bytes": 8388608,
+          "input_kind": "binary"
+        }
+      },
       "effects": [
-        "read_only"
+        "read_only",
+        "writes_declared_output"
       ],
-      "env_allowlist": [],
+      "env_allowlist": [
+        "JAVA_HOME"
+      ],
       "source": {
         "url": "https://github.com/NationalSecurityAgency/ghidra",
-        "checked_at": "2026-12-21"
+        "checked_at": "2026-12-25"
       }
     },
     {
@@ -295,8 +328,9 @@
       "maturity": "experimental",
       "runnable": true,
       "license": {
-        "spdx": "GPL-3.0-only",
-        "status": "verified"
+        "spdx": "LicenseRef-GPL-3.0",
+        "status": "unverified",
+        "notes": "Audited 2026-12-25 at pin d21b8ac6: LICENSE is the bare GPLv3 text with no grant, SPDX headers, or README license section; GPL-3.0-only vs GPL-3.0-or-later is unverified. Do not redistribute generated output or binaries on a license assumption."
       },
       "pin": {
         "kind": "commit",
@@ -333,7 +367,7 @@
       "env_allowlist": [],
       "source": {
         "url": "https://github.com/ran-j/PS2Recomp",
-        "checked_at": "2026-12-21"
+        "checked_at": "2026-12-25"
       }
     },
     {
@@ -348,8 +382,9 @@
       "maturity": "experimental",
       "runnable": true,
       "license": {
-        "spdx": "GPL-3.0-only",
-        "status": "verified"
+        "spdx": "LicenseRef-GPL-3.0",
+        "status": "unverified",
+        "notes": "Audited 2026-12-25 at pin d21b8ac6: LICENSE is the bare GPLv3 text with no grant, SPDX headers, or README license section; GPL-3.0-only vs GPL-3.0-or-later is unverified. Do not redistribute generated output or binaries on a license assumption."
       },
       "pin": {
         "kind": "commit",
@@ -387,24 +422,28 @@
       "env_allowlist": [],
       "source": {
         "url": "https://github.com/ran-j/PS2Recomp",
-        "checked_at": "2026-12-21"
+        "checked_at": "2026-12-25"
       }
     },
     {
       "id": "dolrecomp",
       "name": "DolRecomp",
-      "description": "GameCube/Wii standalone DOL-to-C code generator; REL, Wii U, LLVM-native, and runtime paths are outside this adapter.",
+      "description": "GameCube/Wii standalone DOL, REL single/batch, and early Wii U RPX static-recompilation code generation. Generated C only; no runtime, boot, parity, or playable claim. Wii runs must produce the <TITLEID>_generated layout or the adapter fails them as title-database fallback.",
       "homepage": "https://github.com/ExpansionPak/DolRecomp",
       "capabilities": [
         "gamecube-static-recomp-codegen",
-        "wii-static-recomp-codegen"
+        "wii-static-recomp-codegen",
+        "gamecube-rel-codegen",
+        "wii-rel-codegen",
+        "wiiu-rpx-codegen"
       ],
       "tier": "extended",
       "maturity": "experimental",
       "runnable": true,
       "license": {
         "spdx": "GPL-3.0-or-later",
-        "status": "verified"
+        "status": "verified",
+        "notes": "Audited 2026-12-25 at pin 02e27aca: SPDX GPL-3.0-or-later headers present in some sources (e.g. src/backend/c_cfg.h), zero GPL-3.0-only hits, but LICENSE is bare GPLv3 text and many files carry no header; per-file coverage is not proven."
       },
       "pin": {
         "kind": "commit",
@@ -416,26 +455,88 @@
         "win32"
       ],
       "discovery": {
-        "executables": ["dolrecomp", "dolrecomp.exe"],
+        "executables": [
+          "dolrecomp",
+          "dolrecomp.exe"
+        ],
         "env_var": "PORTIFY_DOLRECOMP_EXECUTABLE"
       },
       "commands": {
         "gamecube-static-recomp-codegen": {
-          "argv": ["--gamecube", "{input}", "{output}"],
-          "effects": ["writes_declared_output"],
+          "argv": [
+            "--gamecube",
+            "{input}",
+            "{output}"
+          ],
+          "effects": [
+            "writes_declared_output"
+          ],
           "timeout_ms": 600000,
           "max_output_bytes": 8388608,
           "input_kind": "gamecube-dol"
         },
         "wii-static-recomp-codegen": {
-          "argv": ["{input}", "{provider}", "{output}"],
-          "effects": ["writes_declared_output"],
+          "argv": [
+            "--cpu",
+            "broadway",
+            "{input}",
+            "{provider}",
+            "{output}"
+          ],
+          "effects": [
+            "writes_declared_output"
+          ],
           "timeout_ms": 600000,
           "max_output_bytes": 8388608,
           "input_kind": "wii-dol"
+        },
+        "gamecube-rel-codegen": {
+          "argv": [
+            "--gamecube",
+            "{input}",
+            "{output}"
+          ],
+          "effects": [
+            "writes_declared_output"
+          ],
+          "timeout_ms": 600000,
+          "max_output_bytes": 8388608,
+          "input_kind": "gamecube-rel-or-folder"
+        },
+        "wii-rel-codegen": {
+          "argv": [
+            "--cpu",
+            "broadway",
+            "{input}",
+            "{provider}",
+            "{output}"
+          ],
+          "effects": [
+            "writes_declared_output"
+          ],
+          "timeout_ms": 600000,
+          "max_output_bytes": 8388608,
+          "input_kind": "wii-rel-or-folder"
+        },
+        "wiiu-rpx-codegen": {
+          "argv": [
+            "--cpu",
+            "espresso",
+            "{input}",
+            "{output}"
+          ],
+          "effects": [
+            "writes_declared_output"
+          ],
+          "timeout_ms": 600000,
+          "max_output_bytes": 8388608,
+          "input_kind": "wiiu-rpx"
         }
       },
-      "effects": ["read_only", "writes_declared_output"],
+      "effects": [
+        "read_only",
+        "writes_declared_output"
+      ],
       "env_allowlist": [],
       "source": {
         "url": "https://github.com/ExpansionPak/DolRecomp",
@@ -445,14 +546,15 @@
     {
       "id": "xenonrecomp",
       "name": "XenonRecomp",
-      "description": "Xbox 360 executable to C++ converter; provides no runtime.",
+      "description": "Xbox 360 XEX to C++ static recompilation (XenonRecomp) plus jump-table analysis (XenonAnalyse; supply that executable for the analyse capability). No runtime provided upstream; exceptions unsupported, MMIO unimplemented. Config paths are config-dir-relative; all eight rest/save addresses are preflight-required; patched_file_path is refused.",
       "homepage": "https://github.com/hedge-dev/XenonRecomp",
       "capabilities": [
-        "xbox360-static-recomp"
+        "xbox360-jump-table-analyse",
+        "xbox360-static-recomp-codegen"
       ],
       "tier": "extended",
-      "maturity": "planned",
-      "runnable": false,
+      "maturity": "experimental",
+      "runnable": true,
       "license": {
         "spdx": "MIT",
         "status": "verified"
@@ -467,16 +569,46 @@
         "win32"
       ],
       "discovery": {
-        "executables": []
+        "executables": [
+          "XenonRecomp",
+          "XenonAnalyse"
+        ],
+        "env_var": "PORTIFY_XENONRECOMP_EXECUTABLE"
       },
-      "commands": {},
+      "commands": {
+        "xbox360-jump-table-analyse": {
+          "argv": [
+            "{input}",
+            "{output}"
+          ],
+          "effects": [
+            "writes_declared_output"
+          ],
+          "timeout_ms": 600000,
+          "max_output_bytes": 8388608,
+          "input_kind": "xbox360-xex"
+        },
+        "xbox360-static-recomp-codegen": {
+          "argv": [
+            "{input}",
+            "{provider}"
+          ],
+          "effects": [
+            "writes_declared_output"
+          ],
+          "timeout_ms": 600000,
+          "max_output_bytes": 8388608,
+          "input_kind": "xenonrecomp-config"
+        }
+      },
       "effects": [
-        "read_only"
+        "read_only",
+        "writes_declared_output"
       ],
       "env_allowlist": [],
       "source": {
         "url": "https://github.com/hedge-dev/XenonRecomp",
-        "checked_at": "2026-12-21"
+        "checked_at": "2026-12-25"
       }
     },
     {

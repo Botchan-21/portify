@@ -13,7 +13,7 @@ import { inspectGameMakerArchive, detectPsPkg, isPsLicenseName } from "../lib/pr
 import { auditShaderDir } from "../lib/tooling.mjs";
 import { normalizeCrlfBuffer } from "../templates/cooker/cook-manifest.mjs";
 import { VERSION, PORTIFY_ROOT } from "./_shared.mjs";
-import { loadPathRegistry, validatePathRegistry, checkPathConsistency, familyIds, modifierIds, codeOriginVerdict } from "../lib/paths.mjs";
+import { loadPathRegistry, validatePathRegistry, validateMaturityClaims, checkPathConsistency, familyIds, modifierIds, codeOriginVerdict } from "../lib/paths.mjs";
 import { blockersFromChecks, validateBlockers, deriveFeasibility, rankPaths, normalizeFeasibility } from "../lib/frontier.mjs";
 import { defaultBudget, governExperiment, verifyLedger, entryHash } from "../lib/frontier-ledger.mjs";
 import { addOracle, lockOracle, runOracle, verifyOracleIntegrity, loadOracles, getOracle, confirmationGate } from "../lib/oracle.mjs";
@@ -1080,8 +1080,15 @@ export function cmdSelftest() {
         codeOriginVerdict(registry, "engine-rebuild", "binary_only").verdict === "fail" &&
         codeOriginVerdict(registry, "no-such-path", "binary_only").verdict === "fail" &&
         validatePathRegistry(registry).length === 0 &&
-        validatePathRegistry(drifted).length > 0,
-      detail: "compat-layer/binary_only passes, engine-rebuild/binary_only fails, unknown path fails closed, missing verdict is registry drift",
+        validatePathRegistry(drifted).length > 0 &&
+        // Maturity enforcement is registry-wide, not path-only: raising any
+        // platform/runtime/engine/tool entry to beta/stable/pilot-verified
+        // without pilot_evidence, or reviving proven/production, is drift.
+        validateMaturityClaims(JSON.parse(fs.readFileSync(path.join(PORTIFY_ROOT, "patterns", "recomp-ecosystem.json"), "utf8")).platforms, "platform").length === 0 &&
+        validateMaturityClaims([{ id: "sabotage", maturity: "stable" }], "platform").length > 0 &&
+        validateMaturityClaims([{ id: "sabotage", maturity: "proven" }], "runtime").length > 0 &&
+        validateMaturityClaims([{ id: "sabotage", integration: "pilot-verified" }], "tool").length > 0,
+      detail: "compat-layer/binary_only passes, engine-rebuild/binary_only fails, unknown path fails closed, missing verdict is registry drift, maturity claims enforced across registries",
     });
   }
 

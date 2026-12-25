@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "portify Recompilation Ecosystem Catalog",
-  "description": "Structured catalog of static recompilers, runtimes, binary formats, GPU backends, and reference emulators across 20+ platforms distilled from 135-repo research (v3.0.0).",
+  "description": "Structured catalog of static recompilers, runtimes, binary formats, GPU backends, and reference emulators across 20+ platforms distilled from 135-repo research (v3.0.0). Maturity describes Portify's evidence (planned|experimental|beta|stable|frontier), not upstream project popularity; integration describes Portify wiring (catalogued|preflight|runnable|integrated|pilot-verified). N64, GameCube/Wii (DOL+REL), Wii U (RPX), PS2, and Xbox 360 have runnable codegen adapters (DolRecomp synthetic real-tool pilot measured 2026-12-25; the rest fixture-tested); every other platform is catalogued and non-runnable through Portify.",
   "schema_version": "1.0",
   "platforms": [
     {
@@ -13,7 +13,9 @@
       "target_gpu_backend": ["vulkan", "gles3", "software"],
       "reference_emulator": "NESRecomp / MAME",
       "recompilers": ["NESRecomp", "dw4-recomp", "startropics-recomp"],
-      "maturity": "experimental"
+      "maturity": "planned",
+      "integration": "catalogued",
+      "maturity_basis": "Catalogued upstream treatment only; no Portify adapter, so non-runnable regardless of upstream project maturity"
     },
     {
       "id": "sms",
@@ -24,7 +26,9 @@
       "target_gpu_backend": ["vulkan", "gles3", "software"],
       "reference_emulator": "MAME",
       "recompilers": ["master-of-darkness-recomp", "akmw40"],
-      "maturity": "experimental"
+      "maturity": "planned",
+      "integration": "catalogued",
+      "maturity_basis": "Catalogued upstream treatment only; no Portify adapter, so non-runnable regardless of upstream project maturity"
     },
     {
       "id": "gb_gbc",
@@ -35,7 +39,9 @@
       "target_gpu_backend": ["vulkan", "gles3", "software"],
       "reference_emulator": "MAME",
       "recompilers": ["SuperMarioLand2Recomp"],
-      "maturity": "experimental"
+      "maturity": "planned",
+      "integration": "catalogued",
+      "maturity_basis": "Catalogued upstream treatment only; no Portify adapter, so non-runnable regardless of upstream project maturity"
     },
     {
       "id": "snes",
@@ -46,7 +52,9 @@
       "target_gpu_backend": ["vulkan", "gles3", "software"],
       "reference_emulator": "bsnes / MAME",
       "recompilers": ["babel-recomp", "sunset-port"],
-      "maturity": "experimental"
+      "maturity": "planned",
+      "integration": "catalogued",
+      "maturity_basis": "Catalogued upstream treatment only; no Portify adapter, so non-runnable regardless of upstream project maturity"
     },
     {
       "id": "genesis",
@@ -57,7 +65,9 @@
       "target_gpu_backend": ["vulkan", "gles3", "software"],
       "reference_emulator": "MAME",
       "recompilers": ["segagenesisrecomp", "btechrecomp", "ar-recomp"],
-      "maturity": "experimental"
+      "maturity": "planned",
+      "integration": "catalogued",
+      "maturity_basis": "Catalogued upstream treatment only; no Portify adapter, so non-runnable regardless of upstream project maturity"
     },
     {
       "id": "gba",
@@ -68,7 +78,9 @@
       "target_gpu_backend": ["vulkan", "gles3"],
       "reference_emulator": "mGBA",
       "recompilers": ["gbarecomp", "GSRecomp", "ariaOfSorrow-recomp"],
-      "maturity": "experimental"
+      "maturity": "planned",
+      "integration": "catalogued",
+      "maturity_basis": "Catalogued upstream treatment only; no Portify adapter, so non-runnable regardless of upstream project maturity"
     },
     {
       "id": "nds",
@@ -79,7 +91,9 @@
       "target_gpu_backend": ["vulkan", "gles3"],
       "reference_emulator": "melonDS / Azahar",
       "recompilers": ["ndsrecomp", "DQ9Recompiled", "EmblemDS", "phantom-tracks"],
-      "maturity": "experimental"
+      "maturity": "planned",
+      "integration": "catalogued",
+      "maturity_basis": "Catalogued upstream treatment only; no Portify adapter, so non-runnable regardless of upstream project maturity"
     },
     {
       "id": "3ds",
@@ -90,7 +104,9 @@
       "target_gpu_backend": ["vulkan", "gles3"],
       "reference_emulator": "Citra / Azahar",
       "recompilers": ["Hexlith", "3comp", "PokemonX-RecompAndroid", "3dWorldRecomp"],
-      "maturity": "experimental"
+      "maturity": "planned",
+      "integration": "catalogued",
+      "maturity_basis": "Catalogued upstream treatment only; no Portify adapter, so non-runnable regardless of upstream project maturity"
     },
     {
       "id": "n64",
@@ -101,7 +117,9 @@
       "target_gpu_backend": ["vulkan", "gles3"],
       "reference_emulator": "N64Recomp + RT64 / MAME",
       "recompilers": ["N64Recomp", "BanjoRecomp-Android", "Tooie-Recompiled", "ZeldaWWHDRecomp"],
-      "maturity": "production"
+      "maturity": "experimental",
+      "integration": "runnable",
+      "maturity_basis": "Runnable codegen adapter, synthetic-fixture tested; real-tool/build/runtime pilot UNMEASURED"
     },
     {
       "id": "gc_wii",
@@ -112,7 +130,9 @@
       "target_gpu_backend": ["vulkan", "gles3"],
       "reference_emulator": "DolRecomp / RecompCore / Dolphin",
       "recompilers": ["DolRecomp", "RecompCore", "WiiCompiled", "BrawlRecompiled-Android", "3dWorldRecomp"],
-      "maturity": "production"
+      "maturity": "experimental",
+      "integration": "runnable",
+      "maturity_basis": "Runnable DOL + REL single/batch codegen adapter; real tool built from pin and synthetic GC DOL/REL codegen measured 2026-12-25, Wii layout UNMEASURED (title-database fallback rejected); no homebrew/title, runtime, boot, parity, or PERF evidence"
     },
     {
       "id": "wii_u",
@@ -123,7 +143,9 @@
       "target_gpu_backend": ["vulkan"],
       "reference_emulator": "Cemu",
       "recompilers": ["CafeOS+GX2→Vulkan"],
-      "maturity": "experimental"
+      "maturity": "experimental",
+      "integration": "runnable",
+      "maturity_basis": "Runnable early RPX codegen adapter (espresso CPU, ET_RPL validation); synthetic RPX codegen with real tool built from pin measured 2026-12-25; upstream calls Wii U support early/WIP, no CafeOS/GX2 runtime, boot, parity, or PERF evidence"
     },
     {
       "id": "switch",
@@ -134,7 +156,9 @@
       "target_gpu_backend": ["vulkan"],
       "reference_emulator": "Ryujinx / Suyu / Azahar",
       "recompilers": ["peanuts-native", "AnkaNative", "p3r-android", "elden-native"],
-      "maturity": "production",
+      "maturity": "planned",
+      "integration": "catalogued",
+      "maturity_basis": "Catalogued upstream treatment only; no Portify adapter, so non-runnable regardless of upstream project maturity",
       "note": "Same-ISA ARM64→ARM64 direct shim candidate for android-arm64."
     },
     {
@@ -146,7 +170,9 @@
       "target_gpu_backend": ["vulkan", "gles3"],
       "reference_emulator": "PSXRecomp / duckstation",
       "recompilers": ["PSXRecomp", "PsyZ", "digimon-world-android"],
-      "maturity": "production"
+      "maturity": "planned",
+      "integration": "catalogued",
+      "maturity_basis": "Catalogued upstream treatment only; no Portify adapter, so non-runnable regardless of upstream project maturity"
     },
     {
       "id": "saturn",
@@ -157,7 +183,9 @@
       "target_gpu_backend": ["vulkan", "gles3"],
       "reference_emulator": "saturn-recomp / QilinRecomp",
       "recompilers": ["saturn-recomp", "QilinRecomp", "fighters-megamix-recomp", "rush2049-recomp"],
-      "maturity": "experimental"
+      "maturity": "planned",
+      "integration": "catalogued",
+      "maturity_basis": "Catalogued upstream treatment only; no Portify adapter, so non-runnable regardless of upstream project maturity"
     },
     {
       "id": "dreamcast",
@@ -168,7 +196,9 @@
       "target_gpu_backend": ["vulkan", "gles3"],
       "reference_emulator": "QilinRecomp",
       "recompilers": ["QilinRecomp", "MetropolisStreetRacer--QilinRecomp"],
-      "maturity": "experimental"
+      "maturity": "planned",
+      "integration": "catalogued",
+      "maturity_basis": "Catalogued upstream treatment only; no Portify adapter, so non-runnable regardless of upstream project maturity"
     },
     {
       "id": "ps2",
@@ -179,7 +209,9 @@
       "target_gpu_backend": ["vulkan", "gles3"],
       "reference_emulator": "PS2Recomp / PCSX2",
       "recompilers": ["PS2Recomp", "parasite-eve-pc", "fighters-megamix-recomp"],
-      "maturity": "production"
+      "maturity": "experimental",
+      "integration": "runnable",
+      "maturity_basis": "Runnable codegen adapter, synthetic-fixture tested; real-tool/build/runtime pilot UNMEASURED"
     },
     {
       "id": "psp",
@@ -190,7 +222,9 @@
       "target_gpu_backend": ["vulkan", "gles3"],
       "reference_emulator": "PPSSPP",
       "recompilers": ["PortableKit", "re_digitize_recomp", "the-3rd-birthday-recomp-android", "gravity-rush-recomp"],
-      "maturity": "production"
+      "maturity": "planned",
+      "integration": "catalogued",
+      "maturity_basis": "Catalogued upstream treatment only; no Portify adapter, so non-runnable regardless of upstream project maturity"
     },
     {
       "id": "ps_vita",
@@ -201,7 +235,9 @@
       "target_gpu_backend": ["vulkan", "gles3"],
       "reference_emulator": "Vita3K",
       "recompilers": ["Vita ARM32→ARM64 static recomp + PGO"],
-      "maturity": "experimental",
+      "maturity": "planned",
+      "integration": "catalogued",
+      "maturity_basis": "Catalogued upstream treatment only; no Portify adapter, so non-runnable regardless of upstream project maturity",
       "note": "ARM32→ARM64 revival path for Snapdragon 8 Elite (no hardware ARM32)."
     },
     {
@@ -213,7 +249,9 @@
       "target_gpu_backend": ["vulkan", "dx12"],
       "reference_emulator": "ps3recomp / RPCS3",
       "recompilers": ["ps3recomp", "RACiT", "demons-souls-recomp", "Bloodborne-Android"],
-      "maturity": "experimental"
+      "maturity": "planned",
+      "integration": "catalogued",
+      "maturity_basis": "Catalogued upstream treatment only; no Portify adapter, so non-runnable regardless of upstream project maturity"
     },
     {
       "id": "ps4",
@@ -224,7 +262,9 @@
       "target_gpu_backend": ["vulkan", "dx12"],
       "reference_emulator": "orbital",
       "recompilers": ["PS4 x86-64→ARM64 + GNM→Vulkan", "lego-marvel-ps3-android-obb", "new-marais-recomp-android"],
-      "maturity": "experimental"
+      "maturity": "frontier",
+      "integration": "catalogued",
+      "maturity_basis": "Frontier treatment only; no verified compiler/runtime/target-device route in Portify"
     },
     {
       "id": "xbox",
@@ -235,7 +275,9 @@
       "target_gpu_backend": ["vulkan", "gles3"],
       "reference_emulator": "XboxXBE-Recomp / CXBX-Reloaded",
       "recompilers": ["XboxXBE-Recomp", "hulk-ultimate-destruction", "BMX-XXX-Recomp-Android"],
-      "maturity": "experimental"
+      "maturity": "planned",
+      "integration": "catalogued",
+      "maturity_basis": "Catalogued upstream treatment only; no Portify adapter, so non-runnable regardless of upstream project maturity"
     },
     {
       "id": "xbox360",
@@ -246,7 +288,9 @@
       "target_gpu_backend": ["vulkan", "dx12"],
       "reference_emulator": "Xenia",
       "recompilers": ["XenonRecomp", "ReXGlue SDK", "borderlands-2-android-recomp", "cod4-recomp"],
-      "maturity": "production"
+      "maturity": "experimental",
+      "integration": "runnable",
+      "maturity_basis": "Runnable XenonAnalyse jump-table + XenonRecomp codegen adapters, fixture-tested against upstream exit-0/config traps; no real-tool pilot, no runtime upstream (exceptions unsupported, MMIO unimplemented), boot/parity/PERF UNMEASURED"
     },
     {
       "id": "dos_arcade",
@@ -257,7 +301,9 @@
       "target_gpu_backend": ["vulkan", "gles3", "software"],
       "reference_emulator": "DOSBox-X / MAME",
       "recompilers": ["megarocket", "DBZ-Super-Saiya-Densetsu-Rust", "issd-native"],
-      "maturity": "experimental"
+      "maturity": "planned",
+      "integration": "catalogued",
+      "maturity_basis": "Catalogued upstream treatment only; no Portify adapter, so non-runnable regardless of upstream project maturity"
     },
     {
       "id": "arm32_to_arm64",
@@ -268,7 +314,9 @@
       "target_gpu_backend": ["vulkan", "gles3", "metal"],
       "reference_emulator": "Box64 / static recomp ARM32→ARM64",
       "recompilers": ["METAL-GEAR-SOLID-2-Android", "ModernCombat3Revived", "Castlevania-GoS-Android", "SpiderManUnlimitedRevived"],
-      "maturity": "production",
+      "maturity": "planned",
+      "integration": "catalogued",
+      "maturity_basis": "Catalogued upstream treatment only; no Portify adapter, so non-runnable regardless of upstream project maturity",
       "note": "Modern flagship SoCs (Snapdragon 8 Elite) drop hardware ARM32; static recomp ARM32→ARM64 is the clean path."
     },
     {
@@ -280,7 +328,9 @@
       "target_gpu_backend": ["vulkan"],
       "reference_emulator": "Box64 / FEX / Lazy JIT (Cranelift)",
       "recompilers": ["UltraStreetFighterIVPCRecomp", "assassins-creed-android", "resident-evil-2-android", "far-cry-3-android"],
-      "maturity": "experimental",
+      "maturity": "planned",
+      "integration": "catalogued",
+      "maturity_basis": "Catalogued upstream treatment only; no Portify adapter, so non-runnable regardless of upstream project maturity",
       "note": "No source code → lazy-jit-hybrid (on-device JIT + persistent code cache) or direct-isa-shim (same-ISA x86-64 hosts)."
     }
   ]

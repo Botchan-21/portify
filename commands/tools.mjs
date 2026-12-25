@@ -7,6 +7,8 @@ import { runReaCapability } from "../lib/adapters/rea.mjs";
 import { runN64Recomp } from "../lib/adapters/n64recomp.mjs";
 import { runPs2Analyzer, runPs2Recomp } from "../lib/adapters/ps2recomp.mjs";
 import { runDolRecomp } from "../lib/adapters/dolrecomp.mjs";
+import { runXenonAnalyse, runXenonRecomp } from "../lib/adapters/xenonrecomp.mjs";
+import { runGhidraHeadlessExport } from "../lib/adapters/ghidra.mjs";
 
 function emit(args, payload, human) {
   if (args.json) console.log(JSON.stringify(payload, null, 2));
@@ -30,10 +32,18 @@ function maybeReceipt(args, action, checks, required, summary) {
   }).receipt;
 }
 
+const TOOLS_FLAGS = new Set(["_", "json", "tool", "capability", "input", "output", "title-id", "context", "executable", "project", "provider", "require-signed"]);
+
 export function cmdTools(args) {
   const action = args._[1];
+  const unknownFlags = Object.keys(args).filter((key) => !TOOLS_FLAGS.has(key));
+  if (unknownFlags.length) {
+    console.error(`portify tools: unknown flag(s) ${unknownFlags.map((f) => `--${f}`).join(", ")} (refusing to silently ignore a possible typo)`);
+    process.exitCode = 2;
+    return;
+  }
   if (!["list", "show", "resolve", "preflight", "run"].includes(action)) {
-    console.error("Usage: portify tools <list|show|resolve|preflight|run> [--tool <id>] [--capability <id>] [--input <path>] [--output <path>] [--title-id <id>] [--executable <path>] [--project <dir>] [--json]");
+    console.error("Usage: portify tools <list|show|resolve|preflight|run> [--tool <id>] [--capability <id>] [--input <path>] [--output <path>] [--title-id <id>] [--context <ppc_context.h>] [--executable <path>] [--project <dir>] [--json]");
     process.exitCode = 2;
     return;
   }
@@ -85,6 +95,9 @@ export function cmdTools(args) {
       const capability = String(args.capability || "");
       if (!capability) throw new Error("tools run requires --capability <id>");
       const resolved = resolveToolCapability(registry, capability, { toolId: tool.id });
+      if (tool.id === "rea" && !args.input) {
+        throw new Error("rea capabilities require --input <artifact>; the generic runner must not award T2 without the REA adapter and its catalog checks");
+      }
       if (!preflight.ok) throw new Error(preflight.reasons.join("; "));
       const projectDir = args.project ? path.resolve(String(args.project)) : null;
       if (tool.id === "rea" && args.input) {
@@ -197,6 +210,41 @@ export function cmdTools(args) {
         process.exitCode = recomp.ok ? 0 : 1;
         return;
       }
+      if (tool.id === "xenonrecomp" || tool.id === "ghidra") {
+        const common = {
+          executable: preflight.executable,
+          projectDir,
+          requireSigned: Boolean(args["require-signed"]),
+        };
+        const result = tool.id === "ghidra"
+          ? runGhidraHeadlessExport({
+              inputPath: args.input && args.input !== true ? String(args.input) : null,
+              outputPath: args.output && args.output !== true ? String(args.output) : null,
+              ...common,
+            })
+          : capability === "xbox360-jump-table-analyse"
+            ? runXenonAnalyse({
+                inputPath: args.input && args.input !== true ? String(args.input) : null,
+                outputPath: args.output && args.output !== true ? String(args.output) : null,
+                ...common,
+              })
+            : runXenonRecomp({
+                configPath: args.input && args.input !== true ? String(args.input) : null,
+                contextHeaderPath: args.context && args.context !== true ? String(args.context) : null,
+                ...common,
+              });
+        const checks = [
+          { id: "tools.health", status: result.ok ? "pass" : "fail", message: result.ok ? `${tool.id} ${capability} completed and output validated` : (result.reasons || []).join("; ") },
+          { id: "tools.provenance", status: result.trust_level === "T2" ? "pass" : "warn", message: `${tool.id} run trust ${result.trust_level}${result.run_id ? `; run ${result.run_id}` : ""}` },
+        ];
+        maybeReceipt(args, "run", checks, ["tools.health", "tools.provenance"], {
+          tool_id: tool.id, capability, run_id: result.run_id || null,
+          trust_level: result.trust_level, output_inventory: result.output_inventory || null,
+        });
+        emit(args, result, `${tool.id} ${capability}: ${result.ok ? "ok" : (result.reasons || []).join("; ")} (${result.trust_level}${result.run_id ? `, run ${result.run_id}` : ""})`);
+        process.exitCode = result.ok ? 0 : 1;
+        return;
+      }
       const run = runAuditableTool({
         descriptor: resolved.tool,
         capability,
@@ -206,6 +254,10 @@ export function cmdTools(args) {
         projectDir,
         requireSigned: Boolean(args["require-signed"]),
         expectJson: resolved.command.argv.includes("--json"),
+        // No adapter branch = no output contract = T1 ceiling. A tool that
+        // gains a capability without a dispatch branch must not silently
+        // inherit T2 from the generic runner.
+        trustCeiling: "T1",
       });
       const checks = [
         { id: "tools.health", status: run.ok ? "pass" : "fail", message: run.ok ? `${tool.id} ${capability} completed` : run.failure.message },

@@ -1,5 +1,140 @@
 # Changelog
 
+## 3.12.0 — Toolchain adapters & maturity honesty
+
+Large update (middle digit): Portify becomes an evidence-backed router across
+its porting methods, console recompilers, and PC engine profiles. The adapter
+work landed on `main` first (`913fb00`, authored with a GitHub coding agent);
+this release packages it with the maturity correction, the explicit
+localization-deferred declaration, engine route profiles, the remaining
+console adapters (XenonRecomp, Ghidra headless, DolRecomp REL/RPX), an
+upstream pin/license audit, a synthetic DolRecomp real-tool pilot, and the
+version sync it was missing. Merge/publish remain separate owner decisions.
+
+### Added
+
+- **N64Recomp codegen adapter** (`n64-static-recomp-codegen`, experimental,
+  runnable): exactly one of ELF mode or symbols+ROM mode, config-relative path
+  resolution, input/config/output hashing, empty declared output directory,
+  generated-C inventory. Exit 0 without generated C fails the output contract.
+  Generated C is not compiled, linked to a runtime, or treated as playable.
+- **DolRecomp adapters** (experimental, runnable): standalone DOL
+  (`gamecube-`/`wii-static-recomp-codegen`), REL single/batch
+  (`gamecube-`/`wii-rel-codegen`, duplicate module IDs refused), and early
+  Wii U RPX (`wiiu-rpx-codegen`, espresso CPU, ET_RPL ELF validation).
+  Distinct GC/Wii CPU profiles (`--cpu broadway` explicit for Wii), Wii
+  requires a six-character `--title-id` **and** the `<TITLEID>_generated`
+  output layout — upstream silently falls back to GameCube/titleless mode
+  without its titles database, and that fallback now fails instead of
+  passing as Wii codegen. New output root, recursive C/header inventory
+  without following symlinks. Disc extraction and LLVM modes remain excluded.
+- **XenonRecomp adapters** (`xbox360-jump-table-analyse`,
+  `xbox360-static-recomp-codegen`, experimental, runnable): XEX2 validation,
+  config-dir-relative paths, all eight rest/save register addresses
+  preflight-required, `patched_file_path` refused (stale patched XEX trap),
+  and output-file validation because both upstream binaries exit 0 on usage
+  errors. No runtime upstream; exceptions unsupported, MMIO unimplemented.
+- **Ghidra headless function export** (`ghidra-headless-function-export`,
+  experimental, runnable): `analyzeHeadless` with Portify's embedded export
+  script on a throwaway project deleted in-session, JDK pairing probed
+  (12.1 = JDK 21, 12.2+/pin = JDK 25), `Name,Start,End,Size` CSV validated.
+  Analysis evidence only, not matching-source decompilation.
+- **PS2Recomp + analyzer adapters** (`ps2-static-recomp-codegen`,
+  `ps2-elf-analyzer-fallback`, experimental, runnable) and a versioned Ghidra
+  CSV function-map import contract (`Name,Start,End,Size`; range, duplicate,
+  and overlap checks; receipt binds CSV hash to the ELF supplied to Portify,
+  which does not prove which ELF the GUI session loaded). The headless
+  Ghidra adapter below produces the same CSV shape with the input binary hash
+  bound in its tool-run receipt.
+- **Engine setup guides + route profiles** in the runtime registry
+  (schema 1.1): setup guides (Unity, Unreal, Godot, GameMaker, RPG Maker
+  MV/MZ + RGSS, Ren'Py, FNA/MonoGame, LÖVE) with official manual setup URLs,
+  plus `engine_profiles` for `unity-mono`, `unity-il2cpp`, `unreal-4`,
+  `unreal-5`, `gamemaker-yyc`, and `unknown-pc`. New
+  `portify runtime profile --engine <id> --artifact source-project|packaged-pc
+  [--engine-version <exact>] [--editor-path <path>]` resolves the route
+  verdict (exit 0 conditional, 1 blocked, 3 incomplete): packaged PC builds
+  are blocked for runtime-swap, a source project without its exact engine
+  version is incomplete, and editor discovery is a read-only existence check
+  that explicitly does not prove version/modules. (The exact-version flag is
+  `--engine-version`; `runtime setup --version` was previously shadowed by
+  the global CLI `--version` flag and never reached the command.) Portify
+  never downloads tools, runs installers, or accepts licenses.
+- **Localization opt-in**: interactive TTY `init` asks yes/no/later (yes needs
+  source+target language, no needs a reason); non-TTY never prompts.
+  `--localization later` records an explicit `{"mode":"deferred"}` declaration.
+- `docs/PORTING-INTEGRATION-PLAN.md`: the toolchain/platform integration plan
+  with per-method, per-console, and per-engine treatment and honest gates.
+
+### Changed (breaking claims, deliberate)
+
+- **Maturity is now evidence, split from integration.** Path maturity
+  `proven` (7 of 14) and platform maturity `production` (8 of 25) are retired.
+  `maturity` is `planned|experimental|beta|stable|frontier` (Portify's own
+  evidence, never upstream popularity); `integration` is
+  `catalogued|preflight|runnable|integrated|pilot-verified` (wiring depth).
+  Every path/platform entry carries a `maturity_basis`. N64, GameCube/Wii
+  (DOL+REL), Wii U (RPX), PS2, and Xbox 360 are `experimental`/`runnable`;
+  other platforms are `planned`/`catalogued` (PS4 `frontier`) and
+  non-runnable through
+  Portify regardless of upstream project maturity. `beta`, `stable`, and
+  `pilot-verified` are registry errors without `pilot_evidence` naming a
+  recorded real pilot. Path ranking now follows integration depth, not the
+  maturity label, so ranked scores/reasons change.
+- **Localization `deferred` is recorded, not implicit.** Previously `later`
+  left the plan undeclared; now the plan carries `mode: "deferred"`, validate/
+  verify report it distinctly, and it stays INCOMPLETE until resolved to
+  `translated` or `not_applicable`. Undeclared (non-TTY, no flag) is unchanged
+  and also INCOMPLETE. Older CLIs will reject the `deferred` mode.
+- Tool-run receipts bind additional inputs, output inventory, limitations, and
+  output-contract results; a local executable hash does not attest that the
+  binary was built from the pinned source commit.
+
+### Verification
+
+- `npm test` 133/133, `npm run selftest` 60/60, `npm run replay` 25/25,
+  `npm run check:structure` PASS (counts re-verified at release time; see
+  `metrics/pilot-3.12.0.json`).
+- Independent pre-push audit found and this release fixes false-PASS paths
+  the first cut missed: T1/failed runs could be promoted to T2 through an
+  evidence bundle, the generic tool runner awarded T2 without an adapter,
+  XenonAnalyse could execute the XenonRecomp binary and pass garbage switch
+  tables, empty generated C passed DolRecomp/N64/PS2 inventories, and
+  maturity enforcement covered only the path registry. All are closed with
+  regression tests (`audit regressions`); receipts now carry limitations.
+- New sabotage coverage: maturity label raising without `pilot_evidence`,
+  legacy `proven` rejection, deferred localization recorded + INCOMPLETE,
+  engine-profile packaged-blocked/exact-version/editor-discovery verdicts,
+  Wii title-database fallback rejection, Xenon exit-0 usage traps and config
+  refusals, Ghidra CSV/JDK/stale-output refusals.
+- **DolRecomp real-tool pilot (synthetic):** tool built from pinned commit
+  `02e27aca` in the verification VM (upstream ctest 20/20, executable hash
+  recorded); GC DOL, GC REL batch, and Wii U RPX codegen on synthetic inputs
+  constructed for the pilot all passed through the adapter, and generated C
+  host-compiles with the upstream source include path. The Wii run fell back
+  to GameCube mode (titles database missing) and is recorded as rejected,
+  not as Wii evidence.
+
+### Honest limits
+
+- **Pilot scope is synthetic.** Only DolRecomp has a real-tool pilot, and
+  only on synthetic DOL/REL/RPX inputs — no homebrew or real-title input for
+  any adapter, Wii output layout UNMEASURED, and no N64/PS2/Xenon/Ghidra
+  real-tool pilot (no JDK in the verification VM). Runtime, boot, parity,
+  PERF, and playability remain separate, unproven claims
+  (`metrics/pilot-3.12.0.json`).
+- **Pin/license audit (2026-12-25, at the pinned commits):** all five pins
+  exist upstream. PS2Recomp's claimed verified `GPL-3.0-only` was
+  unsupported — bare GPLv3 text, no grant — and is downgraded to
+  `LicenseRef-GPL-3.0` / unverified. DolRecomp `GPL-3.0-or-later` is
+  evidenced by SPDX headers in some sources with per-file coverage unproven.
+  Ghidra's Apache-2.0 headline carries third-party/GPL carve-outs and its
+  pin is a development commit, not a release. Submodule/third-party licenses
+  remain unaudited.
+- Engine profiles resolve route verdicts and editor existence only; Portify
+  does not run editor builds, and no Unity/Unreal/GameMaker target-build
+  pilot is recorded.
+
 ## 3.11.1 — ICM catalog & system map (patch, no behavior change)
 
 Repository structure only; no CLI behavior, gate, schema, or verdict changes. Method adapted from ICM (Interpretable Context Methodology) system-map form: the catalog layer was added around the existing layout because runtime paths are stable API for installed skills, existing port projects, and public links — no folder was renamed or renumbered.

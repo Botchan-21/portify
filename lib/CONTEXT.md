@@ -91,6 +91,8 @@ Adapters (optional external tools, never core dependencies):
 - `adapters/rea.mjs` — REA capability mapping into evidence bundles; unsupported runtime is an honest refusal.
 - `adapters/n64recomp.mjs` — mode-specific N64Recomp TOML/ELF/symbols+ROM preflight and CLI codegen adapter; generated output is hash-inventoried.
 - `adapters/ps2recomp.mjs` — PS2 ELF/config/Ghidra CSV contracts, semantic `ps2_analyzer` config validation, and experimental analyzer/codegen adapters; generated outputs are hash-inventoried.
-- `adapters/dolrecomp.mjs` — standalone GameCube/Wii DOL validation, distinct CPU-profile commands, and bounded recursive C/header output inventory.
+- `adapters/dolrecomp.mjs` — GameCube/Wii DOL + REL single/batch + Wii U RPX validation, distinct CPU-profile commands, Wii title-layout gate against title-database fallback, and bounded recursive C/header output inventory.
+- `adapters/xenonrecomp.mjs` — XenonAnalyse jump-table and XenonRecomp codegen contracts: XEX magic, config-dir-relative paths, eight required rest/save addresses, patched-XEX refusal, output-file validation against upstream exit-0 usage traps.
+- `adapters/ghidra.mjs` — Ghidra headless function export: embedded export script, throwaway deleted project, JDK probe, Name,Start,End,Size CSV validation.
 - `adapters/recomp-output.mjs` — bounded, top-level source/output hash inventory shared by the platform-specific recompiler adapters.
 - `adapters/toml-values.mjs` — TOML comment and basic string lexical helpers; platform adapters still own their own config contracts.

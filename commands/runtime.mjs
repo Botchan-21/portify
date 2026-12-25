@@ -2,7 +2,7 @@
 import path from "node:path";
 import { readJsonSafe } from "../lib/schema.mjs";
 import { scanSourceGameDir } from "../lib/probes.mjs";
-import { loadRuntimeRegistry, matchEngineSetupGuide, matchRuntimeForDetection } from "../lib/runtime.mjs";
+import { loadRuntimeRegistry, matchEngineSetupGuide, matchRuntimeForDetection, resolveEngineProfile } from "../lib/runtime.mjs";
 import { PORTIFY_ROOT, VERSION, overall, exitCodeForResult, writeReceipt, printSummary } from "./_shared.mjs";
 
 /**
@@ -14,7 +14,7 @@ export function cmdRuntime(args) {
   if (sub === "setup") {
     const engine = String(args.engine || "").trim();
     if (!engine) {
-      console.error("Usage: portify runtime setup --engine <name> [--version <exact-version>] [--to <target>] [--artifact source-project|packaged-pc]");
+      console.error("Usage: portify runtime setup --engine <name> [--engine-version <exact-version>] [--to <target>] [--artifact source-project|packaged-pc]");
       process.exit(2);
     }
     const guide = matchEngineSetupGuide(PORTIFY_ROOT, engine);
@@ -33,7 +33,9 @@ export function cmdRuntime(args) {
     console.log(`Official download: ${guide.official_download_url}`);
     if (guide.version_archive_url) console.log(`Version/archive page: ${guide.version_archive_url}`);
     if (guide.license_url) console.log(`License/terms: ${guide.license_url}`);
-    if (args.version) console.log(`Requested version: ${String(args.version)}`);
+    const requestedVersion = args["engine-version"] && args["engine-version"] !== true ? String(args["engine-version"])
+      : typeof args.version === "string" ? args.version : null;
+    if (requestedVersion) console.log(`Requested version: ${requestedVersion}`);
     else console.log(`Version policy: ${guide.version_policy}`);
     const requirements = guide.target_requirements?.[selectedTarget];
     if (requirements) {
@@ -67,7 +69,12 @@ export function cmdRuntime(args) {
       console.log("\nOfficial manual engine setup guides (not runtime-support claims):");
       for (const guide of setupGuides) console.log(`  - ${guide.id}`);
     }
-    console.log("Use 'portify runtime setup --engine <name>' for vendor URLs and target-specific requirements.");
+    const profiles = reg.engine_profiles || [];
+    if (profiles.length) {
+      console.log("\nEngine route profiles (source-vs-packaged verdicts, not runtime-support claims):");
+      for (const profile of profiles) console.log(`  - ${profile.id} [${profile.maturity}/${profile.integration}]`);
+    }
+    console.log("Use 'portify runtime setup --engine <name>' for vendor URLs, or 'portify runtime profile --engine <id> --artifact source-project|packaged-pc' for a route verdict.");
     console.log("");
     return;
   }
@@ -122,6 +129,38 @@ export function cmdRuntime(args) {
     return;
   }
 
-  console.error(`Unknown runtime subcommand '${sub}'. Use 'list', 'match', or 'setup'.`);
+  if (sub === "profile") {
+    const engine = String(args.engine || "").trim();
+    if (!engine) {
+      console.error("Usage: portify runtime profile --engine <unity-mono|unity-il2cpp|unreal-4|unreal-5|gamemaker-yyc|unknown-pc> --artifact source-project|packaged-pc [--engine-version <exact-version>] [--to <target>] [--editor-path <path>] [--json]");
+      process.exit(2);
+    }
+    const resolved = resolveEngineProfile(PORTIFY_ROOT, {
+      engine,
+      version: args["engine-version"] && args["engine-version"] !== true ? String(args["engine-version"])
+        : typeof args.version === "string" ? args.version : null,
+      artifact: args.artifact && args.artifact !== true ? String(args.artifact) : null,
+      targetPlatform: args.to || "android-arm64",
+      editorPath: args["editor-path"] && args["editor-path"] !== true ? String(args["editor-path"]) : null,
+    });
+    if (args.json) {
+      console.log(JSON.stringify(resolved, null, 2));
+    } else if (!resolved.profile_id) {
+      console.error(resolved.reasons.join("; "));
+    } else {
+      console.log(`\n=== engine profile ${resolved.profile_id} (${resolved.artifact || "artifact unspecified"} -> ${resolved.target_platform}) ===`);
+      console.log(`Route: ${resolved.route || "undecided"}  Verdict: ${resolved.verdict.toUpperCase()}  Maturity: ${resolved.maturity}/${resolved.integration}`);
+      for (const reason of resolved.reasons) console.log(`  - ${reason}`);
+      for (const item of resolved.missing) console.log(`  MISSING: ${item}`);
+      console.log(`Editor discovery: ${resolved.editor_discovery.status} — ${resolved.editor_discovery.detail}`);
+      if (resolved.official_setup_url) console.log(`Official setup: ${resolved.official_setup_url} (manual install only; Portify does not download or accept licenses)`);
+      console.log(`Basis: ${resolved.maturity_basis}\n`);
+    }
+    process.exitCode = resolved.verdict === "conditional" ? 0
+      : resolved.verdict === "blocked" || !resolved.profile_id ? 1 : 3;
+    return;
+  }
+
+  console.error(`Unknown runtime subcommand '${sub}'. Use 'list', 'match', 'setup', or 'profile'.`);
   process.exit(2);
 }

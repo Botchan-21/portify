@@ -385,3 +385,58 @@ test("runtime setup guidance is official/manual and packaged Unity is not scored
   assert.match(res.stdout, /does not convert a packaged PC player/i);
   assert.match(res.stdout, /will not download, install/i);
 });
+
+test("v3.12.0 engine profiles: source-vs-packaged verdicts, exact version, editor discovery", async () => {
+  const { resolveEngineProfile } = await import("../lib/runtime.mjs");
+  const root = path.resolve(__dirname, "..");
+
+  // Packaged PC builds are blocked for runtime-swap, never routed to an editor download.
+  for (const engine of ["unity-mono", "unity-il2cpp", "unreal-4", "unreal-5", "gamemaker-yyc"]) {
+    const packaged = resolveEngineProfile(root, { engine, artifact: "packaged-pc" });
+    assert.equal(packaged.verdict, "blocked", `${engine} packaged-pc must be blocked`);
+    assert.equal(packaged.route, "engine-runtime-swap");
+  }
+  assert.match(
+    resolveEngineProfile(root, { engine: "unity-il2cpp", artifact: "packaged-pc" }).reasons.join(" "),
+    /CIL\/dnlib patching does not apply/
+  );
+
+  // Source project without exact version is INCOMPLETE, not "use latest".
+  const noVersion = resolveEngineProfile(root, { engine: "unity-mono", artifact: "source-project" });
+  assert.equal(noVersion.verdict, "incomplete");
+  assert.ok(noVersion.missing.some((m) => /exact Unity version/.test(m)));
+
+  // Exact version + existing editor path = conditional rebuild, with the
+  // explicit unknown that existence does not prove version/modules.
+  const ready = resolveEngineProfile(root, {
+    engine: "unreal-5", artifact: "source-project", version: "5.4.4", editorPath: process.execPath,
+  });
+  assert.equal(ready.verdict, "conditional");
+  assert.equal(ready.route, "engine-rebuild");
+  assert.equal(ready.editor_discovery.status, "found");
+  assert.match(ready.editor_discovery.detail, /NOT proven by existence/);
+
+  // Nonexistent editor path drops conditional back to incomplete.
+  const missingEditor = resolveEngineProfile(root, {
+    engine: "unreal-5", artifact: "source-project", version: "5.4.4",
+    editorPath: path.join(root, "no-such-editor-binary"),
+  });
+  assert.equal(missingEditor.verdict, "incomplete");
+  assert.equal(missingEditor.editor_discovery.status, "not_found");
+
+  // Unknown engine is refused, unknown-pc stays frontier/incomplete.
+  assert.equal(resolveEngineProfile(root, { engine: "cryengine", artifact: "packaged-pc" }).verdict, "unknown_engine");
+  const unknown = resolveEngineProfile(root, { engine: "unknown-pc", artifact: "packaged-pc" });
+  assert.equal(unknown.verdict, "incomplete");
+  assert.equal(unknown.maturity, "frontier");
+
+  // CLI exit codes: 1 blocked, 3 incomplete, 0 conditional. Bare --version
+  // still prints the CLI version; --engine-version reaches the profile.
+  assert.equal(runCli(["runtime", "profile", "--engine", "unity-il2cpp", "--artifact", "packaged-pc"]).status, 1);
+  assert.equal(runCli(["runtime", "profile", "--engine", "unity-mono", "--artifact", "source-project"]).status, 3);
+  const cliReady = runCli(["runtime", "profile", "--engine", "unreal-5", "--artifact", "source-project",
+    "--engine-version", "5.4.4", "--editor-path", process.execPath, "--json"]);
+  assert.equal(cliReady.status, 0, cliReady.stdout + cliReady.stderr);
+  assert.equal(JSON.parse(cliReady.stdout).verdict, "conditional");
+  assert.match(runCli(["--version"]).stdout, /^3\.12\.0/);
+});

@@ -367,9 +367,9 @@ test("v3.6.0 phase 5: smooth claims need a PASSED verify receipt; 3.6.0 docs in 
 
   const repoRoot = path.resolve(__dirname, "..");
   const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"));
-  assert.equal(pkg.version, "3.11.1"); // v3.11.1 ICM catalog & system map
+  assert.equal(pkg.version, "3.12.0"); // v3.12.0 toolchain adapters & maturity honesty
   for (const rel of ["README.md", "SPEC.md", "docs/TUTORIAL.md", "bin/portify.mjs"]) {
-    assert.ok(fs.readFileSync(path.join(repoRoot, rel), "utf8").includes("v3.11.1"), `${rel} header is v3.11.1`);
+    assert.ok(fs.readFileSync(path.join(repoRoot, rel), "utf8").includes("v3.12.0"), `${rel} header is v3.12.0`);
   }
   const changelog = fs.readFileSync(path.join(repoRoot, "CHANGELOG.md"), "utf8");
   assert.match(changelog, /## 3\.6\.0/);

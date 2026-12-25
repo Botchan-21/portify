@@ -1,6 +1,6 @@
 {
-  "schema_version": "1.0",
-  "description": "PortMaster-inspired version-pinned engine runtime & starter-shell compatibility matrix for deterministic engine-runtime-swap matching (v2.0.0).",
+  "schema_version": "1.1",
+  "description": "Version-pinned engine runtime, setup-guide, and engine-profile registry (schema 1.1, v3.12.0). runtimes are target runtime/shell matches; setup_guides are official manual-install guidance; engine_profiles are source-vs-packaged route verdicts. None of these is a playable-port claim: maturity is Portify evidence, integration is wiring depth.",
   "runtimes": [
     {
       "id": "godot-3.x",
@@ -17,7 +17,10 @@
           "runtime_name": "frt_3.5.3.aarch64.squashfs / frt_3.6.aarch64.squashfs",
           "notes": "Match PCK minor version (3.1..3.6) to the exact PortMaster FRT squashfs runtime."
         }
-      }
+      },
+      "maturity": "experimental",
+      "integration": "integrated",
+      "maturity_basis": "Runtime/shell matching and doctor detection are wired and fixture-tested; template conformance on AVD/physical device is UNMEASURED"
     },
     {
       "id": "godot-4.x-gdscript",
@@ -34,7 +37,10 @@
           "runtime_name": "godot_4.<minor>.aarch64.squashfs + weston_pkg_0.2.aarch64.squashfs",
           "notes": "Mount exact Godot 4.<minor> squashfs runtime under Westonpack."
         }
-      }
+      },
+      "maturity": "experimental",
+      "integration": "integrated",
+      "maturity_basis": "Runtime/shell matching and doctor detection are wired and fixture-tested; template conformance on AVD/physical device is UNMEASURED"
     },
     {
       "id": "godot-4.x-mono",
@@ -51,7 +57,10 @@
           "runtime_name": "godot_4.<minor>.mono.aarch64.squashfs + dotnet-8.0.12.aarch64.squashfs",
           "notes": "Requires both the .mono Godot squashfs and matching .NET runtime."
         }
-      }
+      },
+      "maturity": "experimental",
+      "integration": "integrated",
+      "maturity_basis": "Runtime/shell matching and doctor detection are wired and fixture-tested; template conformance on AVD/physical device is UNMEASURED"
     },
     {
       "id": "gamemaker-vm",
@@ -68,7 +77,10 @@
           "runtime_name": "gmloader-next.aarch64 + gmtoolkit.aarch64.squashfs",
           "notes": "Uses JohnnyonFlame/gmloader-next Android-ELF-to-Linux thunking with gmloader.json shader_dir overrides."
         }
-      }
+      },
+      "maturity": "experimental",
+      "integration": "integrated",
+      "maturity_basis": "Runtime/shell matching and doctor detection are wired and fixture-tested; template conformance on AVD/physical device is UNMEASURED"
     },
     {
       "id": "fna-monogame",
@@ -85,7 +97,10 @@
           "runtime_name": "mono-6.12.0.122-aarch64.squashfs or dotnet-8.0.12.aarch64.squashfs + FNA3D/FAudio",
           "notes": "Swap Windows XNA DLLs with FNA.dll + arm64 FNA3D/FAudio native libs; downscale 4K atlases on 1-2 GB handhelds."
         }
-      }
+      },
+      "maturity": "experimental",
+      "integration": "integrated",
+      "maturity_basis": "Runtime/shell matching and doctor detection are wired and fixture-tested; template conformance on AVD/physical device is UNMEASURED"
     },
     {
       "id": "love2d",
@@ -102,7 +117,10 @@
           "runtime_name": "love_11.5.aarch64",
           "notes": "Highest-feasibility engine; runs unmodified .love archives natively on low-spec handhelds."
         }
-      }
+      },
+      "maturity": "experimental",
+      "integration": "integrated",
+      "maturity_basis": "Runtime/shell matching and doctor detection are wired and fixture-tested; template conformance on AVD/physical device is UNMEASURED"
     },
     {
       "id": "renpy",
@@ -119,7 +137,10 @@
           "runtime_name": "renpy_8.3.4.aarch64.squashfs",
           "notes": "Match Ren'Py 8.x runtime; downscale high-res movie cutscenes for 1-2 GB RAM handhelds."
         }
-      }
+      },
+      "maturity": "experimental",
+      "integration": "integrated",
+      "maturity_basis": "Runtime/shell matching and doctor detection are wired and fixture-tested; template conformance on AVD/physical device is UNMEASURED"
     },
     {
       "id": "rpgmaker-mv-mz",
@@ -136,7 +157,10 @@
           "runtime_name": "pmjs_v1.aarch64.squashfs / NW.js arm64",
           "notes": "Mount pmjs_v1 runtime and normalize Windows paths / CRLF configs."
         }
-      }
+      },
+      "maturity": "experimental",
+      "integration": "integrated",
+      "maturity_basis": "Runtime/shell matching and doctor detection are wired and fixture-tested; template conformance on AVD/physical device is UNMEASURED"
     },
     {
       "id": "rpgmaker-rgss",
@@ -153,20 +177,34 @@
           "runtime_name": "mkxp-z.aarch64 + win32_wrap.rb",
           "notes": "Use bind_directories for Save*.rvdata2 on exFAT SD cards."
         }
-      }
+      },
+      "maturity": "experimental",
+      "integration": "integrated",
+      "maturity_basis": "Runtime/shell matching and doctor detection are wired and fixture-tested; template conformance on AVD/physical device is UNMEASURED"
     }
   ],
   "setup_guides": [
     {
       "id": "unity",
-      "aliases": ["unity mono", "unity il2cpp"],
+      "aliases": [
+        "unity mono",
+        "unity il2cpp"
+      ],
       "official_download_url": "https://unity.com/download",
       "version_archive_url": "https://unity.com/releases/editor/archive",
       "license_url": "https://unity.com/legal/editor-terms-of-service",
       "version_policy": "Use the exact editor version recorded by the game/project; do not substitute latest.",
       "target_requirements": {
-        "android-arm64": ["Exact Unity Editor version", "Android Build Support", "Android SDK & NDK Tools", "OpenJDK"],
-        "linux-arm64": ["Exact Unity Editor version", "Linux build support for the project"]
+        "android-arm64": [
+          "Exact Unity Editor version",
+          "Android Build Support",
+          "Android SDK & NDK Tools",
+          "OpenJDK"
+        ],
+        "linux-arm64": [
+          "Exact Unity Editor version",
+          "Linux build support for the project"
+        ]
       },
       "artifact_routes": {
         "source-project": "A target build requires the matching editor, target modules, project source, and rights to build.",
@@ -176,14 +214,28 @@
     },
     {
       "id": "unreal",
-      "aliases": ["unreal engine", "unreal 4", "unreal 5"],
+      "aliases": [
+        "unreal engine",
+        "unreal 4",
+        "unreal 5"
+      ],
       "official_download_url": "https://www.unrealengine.com/en-US/download",
       "version_archive_url": "https://www.unrealengine.com/en-US/download",
       "license_url": "https://www.unrealengine.com/en-US/eula/unreal",
       "version_policy": "Match the exact engine version and project plugin set; source builds may require the corresponding Epic source checkout.",
       "target_requirements": {
-        "android-arm64": ["Matching Unreal Engine version", "Android platform toolchain", "Project source", "Target-compatible RHI and native plugins"],
-        "linux-arm64": ["Matching Unreal Engine version", "Linux target toolchain", "Project source", "Target-compatible RHI and native plugins"]
+        "android-arm64": [
+          "Matching Unreal Engine version",
+          "Android platform toolchain",
+          "Project source",
+          "Target-compatible RHI and native plugins"
+        ],
+        "linux-arm64": [
+          "Matching Unreal Engine version",
+          "Linux target toolchain",
+          "Project source",
+          "Target-compatible RHI and native plugins"
+        ]
       },
       "artifact_routes": {
         "source-project": "Build the project for the target with the matching engine/toolchain and validate every native plugin.",
@@ -193,14 +245,25 @@
     },
     {
       "id": "godot",
-      "aliases": ["godot 3", "godot 4", "godot gdscript", "godot mono"],
+      "aliases": [
+        "godot 3",
+        "godot 4",
+        "godot gdscript",
+        "godot mono"
+      ],
       "official_download_url": "https://godotengine.org/download/",
       "version_archive_url": "https://godotengine.org/download/archive/",
       "license_url": "https://godotengine.org/license/",
       "version_policy": "Match the exact major/minor version, GDScript/.NET ABI, and export template.",
       "target_requirements": {
-        "android-arm64": ["Matching Godot editor", "Matching Android export template", "Matching .NET export template for C# projects"],
-        "linux-arm64": ["Matching Godot Linux export/runtime and native extension ABI"]
+        "android-arm64": [
+          "Matching Godot editor",
+          "Matching Android export template",
+          "Matching .NET export template for C# projects"
+        ],
+        "linux-arm64": [
+          "Matching Godot Linux export/runtime and native extension ABI"
+        ]
       },
       "artifact_routes": {
         "source-project": "Use the matching editor/export template and build the target from the project.",
@@ -210,14 +273,21 @@
     },
     {
       "id": "gamemaker",
-      "aliases": ["gamemaker vm", "gamemaker yyc"],
+      "aliases": [
+        "gamemaker vm",
+        "gamemaker yyc"
+      ],
       "official_download_url": "https://gamemaker.io/en/download",
       "version_archive_url": "https://gamemaker.io/en/download",
       "license_url": "https://gamemaker.io/en/legal",
       "version_policy": "Match the runner/runtime generation and distinguish VM bytecode from YYC native output.",
       "target_requirements": {
-        "android-arm64": ["Matching Android runner/runtime; VM bytecode only for VM shell profiles"],
-        "linux-arm64": ["Matching Linux runtime/runner and native extension ABI"]
+        "android-arm64": [
+          "Matching Android runner/runtime; VM bytecode only for VM shell profiles"
+        ],
+        "linux-arm64": [
+          "Matching Linux runtime/runner and native extension ABI"
+        ]
       },
       "artifact_routes": {
         "source-project": "Build with the licensed target export module when the source project is available.",
@@ -227,14 +297,22 @@
     },
     {
       "id": "rpgmaker-mv-mz",
-      "aliases": ["rpg maker mv", "rpg maker mz"],
+      "aliases": [
+        "rpg maker mv",
+        "rpg maker mz"
+      ],
       "official_download_url": "https://www.rpgmakerweb.com/",
       "version_archive_url": "https://www.rpgmakerweb.com/",
       "license_url": "https://www.rpgmakerweb.com/eula",
       "version_policy": "Identify MV vs MZ and the exact NW.js/WebView/plugin requirements before selecting a shell.",
       "target_requirements": {
-        "android-arm64": ["User-owned project/export files", "WebView shell and local VFS compatibility"],
-        "linux-arm64": ["Matching NW.js/PMJS runtime and Linux ARM64 native plugins"]
+        "android-arm64": [
+          "User-owned project/export files",
+          "WebView shell and local VFS compatibility"
+        ],
+        "linux-arm64": [
+          "Matching NW.js/PMJS runtime and Linux ARM64 native plugins"
+        ]
       },
       "artifact_routes": {
         "source-project": "Use the engine's project/export workflow and preserve plugin dependencies.",
@@ -244,14 +322,22 @@
     },
     {
       "id": "rpgmaker-rgss",
-      "aliases": ["rpg maker vx ace", "rgss3", "rgss"],
+      "aliases": [
+        "rpg maker vx ace",
+        "rgss3",
+        "rgss"
+      ],
       "official_download_url": "https://www.rpgmakerweb.com/",
       "version_archive_url": "https://www.rpgmakerweb.com/",
       "license_url": "https://www.rpgmakerweb.com/eula",
       "version_policy": "Identify the RGSS generation and Ruby/native extension ABI; do not use the MV/MZ route.",
       "target_requirements": {
-        "android-arm64": ["mkxp-z ARM64 runtime compatible with the game scripts and RGSS generation"],
-        "linux-arm64": ["mkxp-z Linux ARM64 runtime and compatible native extensions"]
+        "android-arm64": [
+          "mkxp-z ARM64 runtime compatible with the game scripts and RGSS generation"
+        ],
+        "linux-arm64": [
+          "mkxp-z Linux ARM64 runtime and compatible native extensions"
+        ]
       },
       "artifact_routes": {
         "source-project": "Rebuild with an authorized target workflow where available.",
@@ -261,14 +347,20 @@
     },
     {
       "id": "renpy",
-      "aliases": ["renpy"],
+      "aliases": [
+        "renpy"
+      ],
       "official_download_url": "https://www.renpy.org/latest.html",
       "version_archive_url": "https://www.renpy.org/latest.html",
       "license_url": "https://www.renpy.org/doc/html/license.html",
       "version_policy": "Match the Ren'Py/Python ABI and audit native Python wheels.",
       "target_requirements": {
-        "android-arm64": ["Matching Ren'Py Android SDK/runtime and ARM64 native extensions"],
-        "linux-arm64": ["Matching Ren'Py Linux ARM64 runtime and Python ABI"]
+        "android-arm64": [
+          "Matching Ren'Py Android SDK/runtime and ARM64 native extensions"
+        ],
+        "linux-arm64": [
+          "Matching Ren'Py Linux ARM64 runtime and Python ABI"
+        ]
       },
       "artifact_routes": {
         "source-project": "Build/package with the matching Ren'Py release and target SDK.",
@@ -278,14 +370,26 @@
     },
     {
       "id": "fna-monogame",
-      "aliases": ["fna", "monogame", "xna"],
+      "aliases": [
+        "fna",
+        "monogame",
+        "xna"
+      ],
       "official_download_url": "https://monogame.net/downloads/",
       "version_archive_url": "https://github.com/FNA-XNA/FNA/releases",
       "license_url": "https://github.com/FNA-XNA/FNA/blob/master/LICENSE",
       "version_policy": "Pin the framework/runtime version and audit every P/Invoke/native graphics/audio dependency.",
       "target_requirements": {
-        "android-arm64": ["Matching .NET/Mono runtime", "FNA3D/FAudio or matching MonoGame target backend", "ARM64 native libraries"],
-        "linux-arm64": ["Matching .NET/Mono runtime", "FNA3D/FAudio or matching MonoGame target backend", "ARM64 native libraries"]
+        "android-arm64": [
+          "Matching .NET/Mono runtime",
+          "FNA3D/FAudio or matching MonoGame target backend",
+          "ARM64 native libraries"
+        ],
+        "linux-arm64": [
+          "Matching .NET/Mono runtime",
+          "FNA3D/FAudio or matching MonoGame target backend",
+          "ARM64 native libraries"
+        ]
       },
       "artifact_routes": {
         "source-project": "Build the project and content pipeline for the selected target.",
@@ -295,20 +399,259 @@
     },
     {
       "id": "love2d",
-      "aliases": ["love", "löve", "love2d"],
+      "aliases": [
+        "love",
+        "löve",
+        "love2d"
+      ],
       "official_download_url": "https://love2d.org/",
       "version_archive_url": "https://love2d.org/",
       "license_url": "https://love2d.org/wiki/License",
       "version_policy": "Match the LÖVE release, graphics backend, and Lua/native module ABI.",
       "target_requirements": {
-        "android-arm64": ["Matching love-android runtime and ARM64 native modules"],
-        "linux-arm64": ["Matching LÖVE Linux ARM64 runtime and native modules"]
+        "android-arm64": [
+          "Matching love-android runtime and ARM64 native modules"
+        ],
+        "linux-arm64": [
+          "Matching LÖVE Linux ARM64 runtime and native modules"
+        ]
       },
       "artifact_routes": {
         "source-project": "Package the project using the matching target runtime.",
         "packaged-pc": "A .love archive is portable only when its native modules and graphics assumptions are supported."
       },
       "manual_install_only": true
+    }
+  ],
+  "engine_profiles": [
+    {
+      "id": "unity-mono",
+      "aliases": [
+        "unity mono",
+        "unity-mono"
+      ],
+      "engine": "Unity",
+      "backend": "Mono",
+      "detection": "Managed/Assembly-CSharp.dll + *_Data layout, Unity version string in globalgamemanagers/data.unity3d; absence of GameAssembly.dll/global-metadata.dat",
+      "routes": {
+        "source-project": {
+          "route": "engine-rebuild",
+          "verdict": "conditional",
+          "requires": [
+            "exact Unity Editor version matching the project",
+            "Android Build Support + SDK/NDK/OpenJDK modules for android-arm64",
+            "rights-cleared project source",
+            "native plugins with arm64 builds or replacements",
+            "shader subprograms for the target graphics API"
+          ]
+        },
+        "packaged-pc": {
+          "route": "engine-runtime-swap",
+          "verdict": "blocked",
+          "requires": [
+            "rights-cleared project source or a separately proven compat route"
+          ],
+          "reason": "A packaged PC Mono player is not an Android/Linux player; downloading the editor does not retarget it, and managed assemblies alone do not supply the target player, plugins, or shaders."
+        }
+      },
+      "version_policy": "exact",
+      "editor_env": [
+        "PORTIFY_UNITY_EDITOR",
+        "UNITY_EDITOR_PATH"
+      ],
+      "official_setup_url": "https://unity.com/releases/editor/archive",
+      "maturity": "experimental",
+      "integration": "preflight",
+      "maturity_basis": "Doctor detection (Mono vs IL2CPP, version, shaders, native plugins) plus route verdict; Portify does not run editor builds and no Unity pilot is recorded"
+    },
+    {
+      "id": "unity-il2cpp",
+      "aliases": [
+        "unity il2cpp",
+        "unity-il2cpp"
+      ],
+      "engine": "Unity",
+      "backend": "IL2CPP",
+      "detection": "GameAssembly.dll/.so + global-metadata.dat (magic 0xfab11baf; non-standard magic means encrypted/obfuscated metadata)",
+      "routes": {
+        "source-project": {
+          "route": "engine-rebuild",
+          "verdict": "conditional",
+          "requires": [
+            "exact Unity Editor version matching the project",
+            "Android Build Support + SDK/NDK/OpenJDK modules for android-arm64",
+            "rights-cleared project source",
+            "IL2CPP target build from source, not CIL patching"
+          ]
+        },
+        "packaged-pc": {
+          "route": "engine-runtime-swap",
+          "verdict": "blocked",
+          "requires": [
+            "rights-cleared project source or a separately proven native/compat route"
+          ],
+          "reason": "IL2CPP game code is AOT native code; CIL/dnlib patching does not apply and an editor download does not convert a packaged PC player."
+        }
+      },
+      "version_policy": "exact",
+      "editor_env": [
+        "PORTIFY_UNITY_EDITOR",
+        "UNITY_EDITOR_PATH"
+      ],
+      "official_setup_url": "https://unity.com/releases/editor/archive",
+      "maturity": "experimental",
+      "integration": "preflight",
+      "maturity_basis": "Doctor detection including encrypted-metadata refusal plus route verdict; no IL2CPP pilot recorded"
+    },
+    {
+      "id": "unreal-4",
+      "aliases": [
+        "unreal 4",
+        "ue4",
+        "unreal-engine-4"
+      ],
+      "engine": "Unreal Engine",
+      "backend": "UE4",
+      "detection": "Content/Paks/*.pak (footer magic 0x5A6F12E1) or UE4Game executable; project source has .uproject + Source/",
+      "routes": {
+        "source-project": {
+          "route": "engine-rebuild",
+          "verdict": "conditional",
+          "requires": [
+            "matching UE4 engine version",
+            "Android toolchain/RHI for the target",
+            "target-compatible native plugins",
+            "Epic account/license accepted by the user"
+          ]
+        },
+        "packaged-pc": {
+          "route": "engine-runtime-swap",
+          "verdict": "blocked",
+          "requires": [
+            "project C++/Blueprint source or a separately proven compat route"
+          ],
+          "reason": "A packaged PC .pak/IoStore build plus an editor download does not provide a target build."
+        }
+      },
+      "version_policy": "exact",
+      "editor_env": [
+        "PORTIFY_UNREAL_EDITOR",
+        "UE4_EDITOR_PATH"
+      ],
+      "official_setup_url": "https://www.unrealengine.com/en-US/download",
+      "maturity": "experimental",
+      "integration": "preflight",
+      "maturity_basis": "Doctor packaged-build detection plus route verdict; Portify does not run Unreal builds and no UE pilot is recorded"
+    },
+    {
+      "id": "unreal-5",
+      "aliases": [
+        "unreal 5",
+        "ue5",
+        "unreal-engine-5"
+      ],
+      "engine": "Unreal Engine",
+      "backend": "UE5",
+      "detection": "Content/Paks/*.pak/*.utoc/*.ucas IoStore containers; project source has .uproject + Source/",
+      "routes": {
+        "source-project": {
+          "route": "engine-rebuild",
+          "verdict": "conditional",
+          "requires": [
+            "matching UE5 engine version",
+            "Android toolchain/RHI for the target",
+            "target-compatible native plugins",
+            "Epic account/license accepted by the user"
+          ]
+        },
+        "packaged-pc": {
+          "route": "engine-runtime-swap",
+          "verdict": "blocked",
+          "requires": [
+            "project C++/Blueprint source or a separately proven compat route"
+          ],
+          "reason": "A packaged PC IoStore build plus an editor download does not provide a target build; shader/RHI and native plugin ABIs are target-specific."
+        }
+      },
+      "version_policy": "exact",
+      "editor_env": [
+        "PORTIFY_UNREAL_EDITOR",
+        "UE5_EDITOR_PATH"
+      ],
+      "official_setup_url": "https://www.unrealengine.com/en-US/download",
+      "maturity": "experimental",
+      "integration": "preflight",
+      "maturity_basis": "Doctor packaged-build detection plus route verdict; Portify does not run Unreal builds and no UE pilot is recorded"
+    },
+    {
+      "id": "gamemaker-yyc",
+      "aliases": [
+        "gamemaker yyc",
+        "yyc"
+      ],
+      "engine": "GameMaker",
+      "backend": "YYC native",
+      "detection": "data.win/game.unx FORM archive with empty CODE chunk (native AOT, not VM bytecode)",
+      "routes": {
+        "source-project": {
+          "route": "engine-rebuild",
+          "verdict": "conditional",
+          "requires": [
+            "GameMaker IDE with licensed target export module",
+            "project source",
+            "native extensions with target builds"
+          ]
+        },
+        "packaged-pc": {
+          "route": "engine-runtime-swap",
+          "verdict": "blocked",
+          "requires": [
+            "project source target export or a separately proven compat-layer route"
+          ],
+          "reason": "YYC output is native code, not VM content; VM runners (gmloader-next/libyoyo VM swap) cannot execute it."
+        }
+      },
+      "version_policy": "exact",
+      "editor_env": [
+        "PORTIFY_GAMEMAKER_IDE"
+      ],
+      "official_setup_url": "https://gamemaker.io/en/download",
+      "maturity": "experimental",
+      "integration": "preflight",
+      "maturity_basis": "Doctor FORM/CODE-chunk detection distinguishes VM from YYC; no YYC target-export pilot recorded"
+    },
+    {
+      "id": "unknown-pc",
+      "aliases": [
+        "unknown",
+        "unknown-pc-executable"
+      ],
+      "engine": "Unknown PC executable",
+      "backend": null,
+      "detection": "Executable format/architecture/imports/graphics API/DRM inventory first (PE probe); never infer an engine from the file extension",
+      "routes": {
+        "source-project": {
+          "route": "frontier",
+          "verdict": "incomplete",
+          "requires": [
+            "identify the engine/toolchain from source before selecting a route"
+          ]
+        },
+        "packaged-pc": {
+          "route": "frontier",
+          "verdict": "incomplete",
+          "requires": [
+            "executable format, architecture, runtime, graphics API, native DLL, and DRM inventory",
+            "then a specific compat-layer, managed-VM, emulator, or frontier profile"
+          ]
+        }
+      },
+      "version_policy": "identify-first",
+      "editor_env": [],
+      "official_setup_url": null,
+      "maturity": "frontier",
+      "integration": "preflight",
+      "maturity_basis": "PE import probe and doctor classification only; an unknown binary has no proven route until profiled"
     }
   ]
 }

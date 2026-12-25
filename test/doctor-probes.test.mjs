@@ -694,7 +694,7 @@ test("v3.0.0: Zed MCP server speaks line-delimited JSON-RPC, lists portify tools
 
     const call = replies.find((r) => r.id === 3);
     assert.equal(call.result.isError, false);
-    assert.match(call.result.content[0].text, /=== portify doctor \(v3\.11.1\) ===/);
+    assert.match(call.result.content[0].text, /=== portify doctor \(v3\.12.0\) ===/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

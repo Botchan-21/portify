@@ -113,8 +113,9 @@ test("v3.9.0 phase 1: registry resolver refuses loose pins, missing licenses, sh
   const dolRecomp = registry.tools.find((t) => t.id === "dolrecomp");
   assert.equal(rea.pin.version, "7.2.0");
   assert.match(rea.pin.integrity, /^sha512-/);
-  assert.equal(ghidra.maturity, "planned");
-  assert.equal(ghidra.runnable, false, "Ghidra is not represented as an executable adapter before its export contract exists");
+  assert.equal(ghidra.maturity, "experimental");
+  assert.equal(ghidra.runnable, true, "Ghidra headless export is runnable as analysis evidence only, not decompilation");
+  assert.equal(ps2recomp.license.status, "unverified", "PS2 GPL only-vs-or-later is unverified at the pin; bare GPLv3 text is not a verified grant");
   assert.equal(ps2recomp.maturity, "experimental");
   assert.equal(ps2recomp.runnable, true, "PS2 codegen is runnable without claiming a complete target runtime");
   assert.equal(ps2Analyzer.maturity, "experimental");
@@ -383,7 +384,7 @@ test("v3.9.0 phase 1: Electron, .NET, and N64 class profiles report unknowns hon
     fs.mkdirSync(emptyOutput);
     const emptyInventory = n64Adapter.inspectN64RecompOutput(emptyOutput);
     assert.equal(emptyInventory.valid, false);
-    assert.ok(emptyInventory.errors.some((error) => /no generated C source/i.test(error)));
+    assert.ok(emptyInventory.errors.some((error) => /no non-empty generated C source/i.test(error)));
 
     const mixedOutput = path.join(root, "mixed-out");
     fs.mkdirSync(mixedOutput);
@@ -470,7 +471,7 @@ test("N64Recomp CLI runs codegen with mode-specific hashes and rejects invalid o
     const invalidResult = JSON.parse(res.stdout);
     assert.equal(invalidResult.ok, false);
     assert.equal(invalidResult.run.trust_level, "T0");
-    assert.match(invalidResult.run.failure.message, /no generated C source/i);
+    assert.match(invalidResult.run.failure.message, /no non-empty generated C source/i);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -508,12 +509,26 @@ test("DolRecomp CLI validates standalone DOL and inventories GameCube/Wii codege
       import path from "node:path";
       const args = process.argv.slice(2);
       const output = args[args.length - 1];
-      fs.mkdirSync(path.join(output, "generated", "chunks"), { recursive: true });
-      fs.writeFileSync(path.join(output, "generated", "generated.c"), "void guest_entry(void) {}\\n");
-      fs.writeFileSync(path.join(output, "generated", "generated.h"), "#pragma once\\n");
-      fs.writeFileSync(path.join(output, "generated", "chunks", "chunk_0.c"), "void chunk_0(void) {}\\n");
+      const title = args.find((a) => /^[A-Z0-9]{6}$/.test(a));
+      const stem = title ? path.join(output, title + "_generated", title) : path.join(output, "generated", "generated");
+      fs.mkdirSync(path.join(path.dirname(stem), "chunks"), { recursive: true });
+      fs.writeFileSync(stem + ".c", "void guest_entry(void) {}\\n");
+      fs.writeFileSync(stem + ".h", "#pragma once\\n");
+      fs.writeFileSync(path.join(path.dirname(stem), "chunks", "chunk_0.c"), "void chunk_0(void) {}\\n");
       console.log(JSON.stringify(args));
     `);
+    // Symlinked parent (macOS /var -> /private/var tmpdirs) canonicalizes
+    // instead of refusing; CI macos proved the refusal broke every run.
+    if (process.platform !== "win32") {
+      const linkParent = path.join(root, "link-parent");
+      fs.symlinkSync(project, linkParent, "dir");
+      const viaLink = adapter.runDolRecomp({
+        capability: "gamecube-static-recomp-codegen", inputPath: dolPath,
+        outputPath: path.join(linkParent, "gc-output-via-link"),
+        executable: fake, projectDir: project,
+      });
+      assert.equal(viaLink.ok, true, (viaLink.reasons || []).join("; "));
+    }
     const outputRoot = path.join(project, "gc-output");
     let res = runCli([
       "tools", "run", "--tool", "dolrecomp", "--capability", "gamecube-static-recomp-codegen",
@@ -827,3 +842,353 @@ test("v3.9.0 phase 1: migration recognizes evidence and refuses newer schemas un
 // tree (see references/field-enforcement.md) and turns green in the phase
 // that closes its gap. They are never weakened to reach green.
 // ---------------------------------------------------------------------------
+
+test("v3.12.0 DolRecomp REL batch, RPX, and Wii title-database fallback gate", async () => {
+  const adapter = await import("../lib/adapters/dolrecomp.mjs");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-dol-rel-"));
+  try {
+    const project = path.join(root, "project");
+    fs.mkdirSync(project);
+    const makeRel = (file, id) => {
+      const hdr = Buffer.alloc(0x40);
+      hdr.writeUInt32BE(id, 0x00);
+      hdr.writeUInt32BE(2, 0x0c);
+      hdr.writeUInt32BE(0x40, 0x10);
+      hdr.writeUInt32BE(2, 0x1c);
+      hdr.writeUInt32BE(0x100, 0x20);
+      const sec = Buffer.alloc(16);
+      sec.writeUInt32BE(0x51, 8);
+      sec.writeUInt32BE(0x10, 12);
+      const code = Buffer.alloc(16);
+      code.writeUInt32BE(0x4e800020, 0);
+      fs.writeFileSync(file, Buffer.concat([hdr, sec, code]));
+    };
+    const relDir = path.join(root, "rels");
+    fs.mkdirSync(relDir);
+    makeRel(path.join(relDir, "module_a.rel"), 1);
+    makeRel(path.join(relDir, "module_b.rel"), 2);
+    assert.equal(adapter.inspectRelInput(relDir).valid, true);
+    makeRel(path.join(relDir, "module_dup.rel"), 1);
+    assert.match(adapter.inspectRelInput(relDir).errors.join("; "), /duplicate REL module id 1/);
+    fs.rmSync(path.join(relDir, "module_dup.rel"));
+
+    // RPX must be ET_RPL big-endian ELF32 PowerPC; plain ET_EXEC is refused.
+    const rpx = Buffer.alloc(52);
+    rpx.set([0x7f, 0x45, 0x4c, 0x46, 1, 2, 1], 0);
+    rpx.writeUInt16BE(2, 16);
+    rpx.writeUInt16BE(20, 18);
+    const rpxPath = path.join(root, "main.rpx");
+    fs.writeFileSync(rpxPath, rpx);
+    assert.match(adapter.inspectRpxFile(rpxPath).errors.join("; "), /ET_RPL/);
+    rpx.writeUInt16BE(0xfe01, 16);
+    fs.writeFileSync(rpxPath, rpx);
+    assert.equal(adapter.inspectRpxFile(rpxPath).valid, true);
+
+    const fake = installFakeTool(path.join(root, "bin"), "dolrecomp", `
+      import fs from "node:fs";
+      import path from "node:path";
+      const args = process.argv.slice(2);
+      const output = args[args.length - 1];
+      const title = args.find((a) => /^[A-Z0-9]{6}$/.test(a));
+      if (process.env.FAKE_DOL_FALLBACK === "1" || !title) {
+        // GameCube/titleless layout (also the title-database fallback shape)
+        const rels = args.some((a) => a.endsWith("rels"));
+        if (rels) {
+          for (const stem of ["module_a_1", "module_b_2"]) {
+            const dir = path.join(output, "generated", "rels", stem);
+            fs.mkdirSync(path.join(dir, "chunks"), { recursive: true });
+            fs.writeFileSync(path.join(dir, "generated.c"), "void m(void) {}\\\\n");
+            fs.writeFileSync(path.join(dir, "generated.h"), "#pragma once\\\\n");
+          }
+        } else {
+          fs.mkdirSync(path.join(output, "generated", "chunks"), { recursive: true });
+          fs.writeFileSync(path.join(output, "generated", "generated.c"), "void guest_entry(void) {}\\\\n");
+          fs.writeFileSync(path.join(output, "generated", "generated.h"), "#pragma once\\\\n");
+        }
+      } else {
+        const dir = path.join(output, title + "_generated", "rels", "module_a_1");
+        fs.mkdirSync(path.join(dir, "chunks"), { recursive: true });
+        fs.writeFileSync(path.join(dir, "generated.c"), "void m(void) {}\\\\n");
+        fs.writeFileSync(path.join(dir, "generated.h"), "#pragma once\\\\n");
+      }
+      console.log(JSON.stringify(args));
+    `);
+
+    let res = runCli(["tools", "run", "--tool", "dolrecomp", "--capability", "gamecube-rel-codegen",
+      "--input", relDir, "--output", path.join(project, "rel-gc"), "--executable", fake, "--project", project, "--json"]);
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    assert.equal(JSON.parse(res.stdout).ok, true);
+
+    res = runCli(["tools", "run", "--tool", "dolrecomp", "--capability", "wiiu-rpx-codegen",
+      "--input", rpxPath, "--output", path.join(project, "rpx-out"), "--executable", fake, "--project", project, "--json"]);
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    assert.ok(JSON.parse(res.stdout).run.argv.includes("espresso"));
+
+    // Sabotage: Wii run that silently fell back to GameCube layout must fail,
+    // even though the tool exited 0 and produced valid C.
+    const fallbackFake = installFakeTool(path.join(root, "bin-fallback"), "dolrecomp", `
+      import fs from "node:fs";
+      import path from "node:path";
+      const args = process.argv.slice(2);
+      const output = args[args.length - 1];
+      for (const stem of ["module_a_1", "module_b_2"]) {
+        const dir = path.join(output, "generated", "rels", stem);
+        fs.mkdirSync(path.join(dir, "chunks"), { recursive: true });
+        fs.writeFileSync(path.join(dir, "generated.c"), "void m(void) {}\\n");
+        fs.writeFileSync(path.join(dir, "generated.h"), "#pragma once\\n");
+      }
+      console.error("database/titles.txt is missing; using GameCube mode.");
+    `);
+    const fallback = adapter.runDolRecomp({
+      capability: "wii-rel-codegen", inputPath: relDir,
+      outputPath: path.join(project, "rel-wii-fallback"), titleId: "SYNTH1",
+      executable: fallbackFake, projectDir: project,
+    });
+    assert.equal(fallback.ok, false);
+    assert.match(fallback.reasons.join("; "), /SYNTH1_generated.*not found|fell back/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v3.12.0 XenonRecomp analyse/codegen contracts close upstream exit-0 traps", async () => {
+  const adapter = await import("../lib/adapters/xenonrecomp.mjs");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-xenon-"));
+  try {
+    const project = path.join(root, "project");
+    fs.mkdirSync(project);
+    const xexPath = path.join(root, "game.xex");
+    const xex = Buffer.alloc(64);
+    xex.write("XEX2", 0, "ascii");
+    fs.writeFileSync(xexPath, xex);
+    assert.equal(adapter.inspectXexFile(xexPath).valid, true);
+    fs.writeFileSync(path.join(root, "bad.xex"), Buffer.alloc(64));
+    assert.match(adapter.inspectXexFile(path.join(root, "bad.xex")).errors.join("; "), /XEX2/);
+
+    const fakeAnalyse = installFakeTool(path.join(root, "bin"), "XenonAnalyse", `
+      import fs from "node:fs";
+      const args = process.argv.slice(2);
+      if (process.env.FAKE_XENON_USAGE === "1") { console.log("Usage: XenonAnalyse <input> <output>"); process.exit(0); }
+      fs.writeFileSync(args[1], "# Generated by XenonAnalyse\\n[[switch]]\\nbase = 0x82001000\\nr = 11\\ndefault = 0x82001040\\nlabels = [\\n    0x82001000,\\n    0x82001010,\\n]\\n");
+    `);
+    let res = runCli(["tools", "run", "--tool", "xenonrecomp", "--capability", "xbox360-jump-table-analyse",
+      "--input", xexPath, "--output", path.join(project, "switch.toml"), "--executable", fakeAnalyse, "--project", project, "--json"]);
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    assert.equal(JSON.parse(res.stdout).output_inventory.table_count, 1);
+
+    // Sabotage: usage text + exit 0 with no output file must fail.
+    const usageFake = installFakeTool(path.join(root, "bin-usage"), "XenonAnalyse", `
+      console.log("Usage: XenonAnalyse <input> <output>");
+      process.exit(0);
+    `);
+    const usage = adapter.runXenonAnalyse({
+      inputPath: xexPath, outputPath: path.join(project, "switch-usage.toml"),
+      executable: usageFake, projectDir: project,
+    });
+    assert.equal(usage.ok, false);
+    assert.match(usage.reasons.join("; "), /does not exist/);
+
+    // Codegen config: relative paths, eight addresses, empty out dir.
+    const work = path.join(root, "work");
+    fs.mkdirSync(path.join(work, "out"), { recursive: true });
+    fs.copyFileSync(xexPath, path.join(work, "game.xex"));
+    const addresses = adapter.XENON_REQUIRED_ADDRESSES
+      .map((key, i) => `${key} = 0x8200${(0x1000 + i * 0x10).toString(16)}`).join("\n");
+    const configPath = path.join(work, "config.toml");
+    fs.writeFileSync(configPath, `[main]\nfile_path = "game.xex"\nout_directory_path = "out"\n${addresses}\n`);
+    assert.equal(adapter.inspectXenonConfig(configPath).valid, true);
+
+    const missingAddr = path.join(work, "missing.toml");
+    fs.writeFileSync(missingAddr, `[main]\nfile_path = "game.xex"\nout_directory_path = "out"\n`);
+    assert.match(adapter.inspectXenonConfig(missingAddr).errors.join("; "), /restgprlr_14_address/);
+
+    const absolute = path.join(work, "absolute.toml");
+    fs.writeFileSync(absolute, `[main]\nfile_path = ${JSON.stringify(path.join(work, "game.xex"))}\nout_directory_path = "out"\n${addresses}\n`);
+    assert.match(adapter.inspectXenonConfig(absolute).errors.join("; "), /must be relative/);
+
+    const patched = path.join(work, "patched.toml");
+    fs.writeFileSync(patched, `[main]\nfile_path = "game.xex"\npatched_file_path = "patched.xex"\nout_directory_path = "out"\n${addresses}\n`);
+    assert.match(adapter.inspectXenonConfig(patched).errors.join("; "), /patched_file_path is refused/);
+
+    const contextPath = path.join(root, "ppc_context.h");
+    fs.writeFileSync(contextPath, "#pragma once\nstruct PPCContext {};\n");
+    const fakeRecomp = installFakeTool(path.join(root, "bin2"), "XenonRecomp", `
+      import fs from "node:fs";
+      import path from "node:path";
+      const out = path.join(path.dirname(process.argv[2]), "out");
+      for (const name of ["ppc_config.h", "ppc_context.h", "ppc_recomp_shared.h", "ppc_func_mapping.cpp", "ppc_recomp.0.cpp"]) {
+        fs.writeFileSync(path.join(out, name), "// generated\\\\n");
+      }
+    `);
+    res = runCli(["tools", "run", "--tool", "xenonrecomp", "--capability", "xbox360-static-recomp-codegen",
+      "--input", configPath, "--context", contextPath, "--executable", fakeRecomp, "--project", project, "--json"]);
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    const recomp = JSON.parse(res.stdout);
+    assert.equal(recomp.ok, true);
+    assert.equal(recomp.output_inventory.recomp_unit_count, 1);
+    assert.ok(recomp.run.additional_inputs.some((i) => i.role === "xex"));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v3.12.0 Ghidra headless export validates CSV, JDK probe, and stale-output refusal", async () => {
+  const adapter = await import("../lib/adapters/ghidra.mjs");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-ghidra-"));
+  try {
+    const project = path.join(root, "project");
+    fs.mkdirSync(project);
+    const binaryPath = path.join(root, "game.bin");
+    fs.writeFileSync(binaryPath, Buffer.alloc(256, 0x60));
+
+    // CSV contract: exact header, End-Start=Size, overlap, empty analysis.
+    const csvPath = path.join(root, "functions.csv");
+    fs.writeFileSync(csvPath, "Name,Start,End,Size\nFUN_80003000,0x80003000,0x80003040,64\nFUN_80003040,0x80003040,0x80003050,16\n");
+    assert.equal(adapter.inspectGhidraExportCsv(csvPath).valid, true);
+    fs.writeFileSync(csvPath, "Name,Start,End,Size\nFUN_a,0x1000,0x1040,32\n");
+    assert.match(adapter.inspectGhidraExportCsv(csvPath).errors.join("; "), /Size must equal/);
+    fs.writeFileSync(csvPath, "Name,Start,End,Size\n");
+    assert.match(adapter.inspectGhidraExportCsv(csvPath).errors.join("; "), /at least one function/);
+    assert.match(adapter.GHIDRA_EXPORT_SCRIPT, /getFunctions\(true\)/);
+    assert.doesNotMatch(adapter.GHIDRA_EXPORT_SCRIPT, /ask(File|Choice|String)/);
+
+    const fakeJava = installFakeTool(path.join(root, "bin"), "java", `
+      console.error('openjdk version "25.0.1" 2026-01-01');
+    `);
+    const fakeHeadless = installFakeTool(path.join(root, "bin"), "analyzeHeadless", `
+      import fs from "node:fs";
+      const args = process.argv.slice(2);
+      const scriptIdx = args.indexOf("-postScript");
+      const output = args[scriptIdx + 2];
+      if (!args.includes("-deleteProject")) { console.error("missing -deleteProject"); process.exit(1); }
+      fs.writeFileSync(args[scriptIdx + 3], "portify-export-complete\\n");
+      fs.writeFileSync(output, "Name,Start,End,Size\\nFUN_80003000,0x80003000,0x80003040,64\\n");
+      console.log("headless done");
+    `);
+    // Probe honors the caller's PATH: fake java visible only when PATH says so.
+    const probeEnv = { PATH: path.join(root, "bin"), PATHEXT: process.env.PATHEXT || ".COM;.EXE;.BAT;.CMD", SystemRoot: process.env.SystemRoot };
+    assert.equal(adapter.probeJava(probeEnv).major, 25);
+    assert.equal(adapter.probeJava({ ...probeEnv, PATH: path.join(root, "empty-bin") }).found, false);
+    const env = { ...process.env, PORTIFY_JAVA_EXECUTABLE: fakeJava };
+    const result = adapter.runGhidraHeadlessExport({
+      inputPath: binaryPath, outputPath: path.join(project, "export.csv"),
+      executable: fakeHeadless, projectDir: project, env,
+    });
+    assert.equal(result.ok, true, (result.reasons || []).join("; "));
+    assert.equal(result.java.major, 25);
+    assert.equal(result.output_inventory.function_count, 1);
+    assert.ok(result.run.argv.includes("-deleteProject"));
+    assert.ok(result.run.additional_inputs.some((i) => i.role === "export-script"));
+
+    // Stale CSV refusal and missing-JDK refusal.
+    const stale = adapter.runGhidraHeadlessExport({
+      inputPath: binaryPath, outputPath: path.join(project, "export.csv"),
+      executable: fakeHeadless, projectDir: project, env,
+    });
+    assert.equal(stale.ok, false);
+    assert.match(stale.reasons.join("; "), /already exists/);
+    const noJava = adapter.runGhidraHeadlessExport({
+      inputPath: binaryPath, outputPath: path.join(project, "export2.csv"),
+      executable: fakeHeadless, projectDir: project,
+      env: { PATH: path.join(root, "empty-bin") },
+    });
+    assert.equal(noJava.ok, false);
+    assert.match(noJava.reasons.join("; "), /no Java runtime/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("v3.12.0 audit regressions: trust ceiling, false-PASS outputs, and maturity enforcement hold downstream", async () => {
+  const ev = await import("../lib/evidence.mjs");
+  const xenon = await import("../lib/adapters/xenonrecomp.mjs");
+  const dol = await import("../lib/adapters/dolrecomp.mjs");
+  const paths = await import("../lib/paths.mjs");
+  const runtime = await import("../lib/runtime.mjs");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "portify-audit-regressions-"));
+  try {
+    const project = path.join(root, "project");
+    fs.mkdirSync(project);
+
+    // B1: a T1-capped, output-contract-failed run cannot be promoted to T2
+    // by wrapping it in an evidence bundle.
+    const { artifact, bundle } = evidenceFixture(root);
+    const subjectSha = sha256Hex(fs.readFileSync(artifact));
+    const fakeRun = {
+      schema_version: "1.0", run_id: "a".repeat(64), tool_id: bundle.producer.tool_id,
+      tool_version: bundle.producer.tool_version, capability: "xbox360-static-recomp-codegen",
+      argv: [], executable: { name: "XenonRecomp", sha256: "b".repeat(64) },
+      input: { name: path.basename(artifact), kind: "file", sha256: subjectSha, size_bytes: fs.statSync(artifact).size, unchanged: true },
+      additional_inputs: [], output_artifacts: [],
+      output_inventory: { schema_version: "1.0", profile_id: "xenonrecomp-output", valid: false, file_count: 0, source_file_count: 0, header_file_count: 0, total_bytes: 0, inventory_sha256: "c".repeat(64), semantic_validation: null, errors: ["missing ppc_recomp.0.cpp"], limitations: [] },
+      limitations: [], exit_code: 0, signal: null,
+      stdout: { sha256: "d".repeat(64), bytes: 0, preview: "", truncated: false },
+      stderr: { sha256: "d".repeat(64), bytes: 0, preview: "", truncated: false },
+      started_at: new Date().toISOString(), duration_ms: 1, trust_level: "T1",
+      bundle_id: null, catalog_identity: null,
+      failure: { kind: "output_contract", message: "missing ppc_recomp.0.cpp" },
+      signature: { status: "unsigned" },
+    };
+    const assessed = ev.assessEvidenceBundle(
+      { ...bundle, tool_run_ref: fakeRun.run_id },
+      { artifactPath: artifact, projectDir: project, toolRun: fakeRun },
+    );
+    assert.notEqual(assessed.trust_level, "T2", "failed T1 run must not promote to T2");
+
+    // B2: REA without --input is a usage error, never generic-runner T2.
+    let res = runCli(["tools", "run", "--tool", "rea", "--capability", "artifact-inventory", "--json"]);
+    assert.equal(res.status, 1);
+    assert.match(res.stdout, /require --input/);
+    // Unknown flags are refused instead of silently ignored.
+    res = runCli(["tools", "list", "--require-signedd", "--json"]);
+    assert.equal(res.status, 2);
+    assert.match(res.stderr, /unknown flag/);
+
+    // B3: garbage switch table is not a zero-table result; header-only is.
+    const garbage = path.join(root, "garbage.toml");
+    fs.writeFileSync(garbage, "hello garbage\n");
+    assert.equal(xenon.inspectSwitchTable(garbage).valid, false);
+    fs.writeFileSync(garbage, "# Generated by XenonAnalyse\n");
+    assert.equal(xenon.inspectSwitchTable(garbage).valid, true);
+    // Quoted patched_file_path key cannot bypass the refusal.
+    const work = path.join(root, "xenon-work");
+    fs.mkdirSync(path.join(work, "out"), { recursive: true });
+    const xex = Buffer.alloc(64); xex.write("XEX2", 0, "ascii");
+    fs.writeFileSync(path.join(work, "game.xex"), xex);
+    const addresses = xenon.XENON_REQUIRED_ADDRESSES.map((k, i) => `${k} = 0x8200${(0x1000 + i * 0x10).toString(16)}`).join("\n");
+    const quoted = path.join(work, "quoted.toml");
+    fs.writeFileSync(quoted, `[main]\nfile_path = "game.xex"\n"patched_file_path" = "patched.xex"\nout_directory_path = "out"\n${addresses}\n`);
+    assert.match(xenon.inspectXenonConfig(quoted).errors.join("; "), /patched_file_path is refused/);
+
+    // B4: empty generated C/header fails; Wii prefix with only junk fails.
+    const emptyOut = path.join(root, "empty-out");
+    fs.mkdirSync(path.join(emptyOut, "SUKE01_generated"), { recursive: true });
+    fs.writeFileSync(path.join(emptyOut, "SUKE01_generated", "generated.c"), "");
+    fs.writeFileSync(path.join(emptyOut, "SUKE01_generated", "generated.h"), "");
+    assert.equal(dol.inspectDolRecompOutput(emptyOut).valid, false);
+
+    // B5: maturity enforcement applies to every registry shape.
+    assert.ok(paths.validateMaturityClaims([{ id: "x", maturity: "stable" }], "platform").length > 0);
+    assert.ok(paths.validateMaturityClaims([{ id: "x", maturity: "proven" }], "runtime").length > 0);
+    assert.ok(paths.validateMaturityClaims([{ id: "x", integration: "pilot-verified" }], "engine profile").length > 0);
+    assert.deepEqual(paths.validateMaturityClaims([{ id: "x", maturity: "experimental", integration: "runnable" }], "platform"), []);
+
+    // Engine profile: 'latest' is not an exact version; no editor = incomplete.
+    const repoRoot = path.resolve(__dirname, "..");
+    const latest = runtime.resolveEngineProfile(repoRoot, {
+      engine: "unreal-5", artifact: "source-project", version: "latest",
+      editorPath: process.execPath,
+    });
+    assert.equal(latest.verdict, "incomplete");
+    const noEditor = runtime.resolveEngineProfile(repoRoot, {
+      engine: "unreal-5", artifact: "source-project", version: "5.4.4", env: {},
+    });
+    assert.equal(noEditor.verdict, "incomplete");
+    const badTarget = runtime.resolveEngineProfile(repoRoot, {
+      engine: "unreal-5", artifact: "source-project", version: "5.4.4", targetPlatform: "banana",
+    });
+    assert.equal(badTarget.verdict, "invalid_target");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

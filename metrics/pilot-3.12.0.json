@@ -1,0 +1,119 @@
+{
+  "schema_version": "1.0",
+  "release": "3.12.0",
+  "baseline": {
+    "base_version": "3.11.1",
+    "base_commit": "8b8f147",
+    "adapter_commit_on_main": "913fb00",
+    "npm_test": {
+      "passed": 121,
+      "total": 121
+    },
+    "note": "3.11.1 suite before the adapter commit; adapter commit alone measured 126/126, selftest 60/60, replay 25/25, structure PASS"
+  },
+  "final": {
+    "npm_test": {
+      "passed": 133,
+      "total": 133
+    },
+    "selftest": {
+      "passed": 60,
+      "total": 60
+    },
+    "replay": {
+      "passed": 25,
+      "total": 25
+    },
+    "structure_gate": "PASS (27 playbooks, 41 command modules, 64 lib modules, 33 contracts/registries, 11 shells, 35 CLI commands, 9 test files)",
+    "scope": "N64/PS2/DolRecomp(DOL+REL+RPX)/XenonRecomp codegen adapters + Ghidra headless export + Ghidra CSV import + engine setup guides/route profiles + localization TTY/deferred + maturity/integration correction + upstream pin/license audit + DolRecomp synthetic real-tool pilot + version sync"
+  },
+  "limits": [
+    "DolRecomp real-tool pilot is synthetic-input only (GC DOL/REL + RPX codegen measured, Wii layout UNMEASURED after title-database fallback rejection); no homebrew/real-title input for any adapter",
+    "N64Recomp/PS2Recomp/XenonRecomp/Ghidra adapters are fixture/fake-executable tested only; no JDK in the verification VM for a real Ghidra run",
+    "Generated C/C++ does not prove runtime integration, boot, parity, PERF, SOAK, or playability; synthetic generated C host-compiling is the furthest measured step",
+    "Executable hash does not attest binary-to-source-commit provenance except for the DolRecomp pilot binary built from the pin in the VM",
+    "Pin/license audit 2026-12-25: PS2Recomp GPL only-vs-or-later unverified (downgraded), DolRecomp or-later per-file coverage unproven, Ghidra Apache-2.0 with third-party/GPL carve-outs and a development-commit pin; submodule licenses unaudited",
+    "Engine profiles resolve route verdicts and editor existence only; no editor build or target-build pilot recorded",
+    "CI execution on GitHub runners is UNMEASURED until the branch/PR runs there; local gates only in this record"
+  ],
+  "pilot_outcome_metrics": {
+    "dolrecomp_homebrew_dol_pilot": "UNMEASURED (synthetic DOL pilot done; no homebrew title run)",
+    "ps2recomp_elf_pilot": "UNMEASURED",
+    "n64recomp_codegen_pilot": "UNMEASURED",
+    "host_build_boot_parity_perf": "UNMEASURED",
+    "ci_github_runner": "UNMEASURED",
+    "dolrecomp_synthetic_dol_codegen": "MEASURED: real tool built from pin; GC DOL + GC REL batch + Wii U RPX synthetic codegen ok, generated C host-compiles; Wii layout UNMEASURED (title-database fallback rejected)",
+    "xenonrecomp_codegen_pilot": "UNMEASURED (fixture-tested adapter)",
+    "ghidra_headless_export_pilot": "UNMEASURED (fixture-tested adapter; no JDK in VM)",
+    "engine_profile_target_build_pilot": "UNMEASURED"
+  },
+  "real_tool_pilot": {
+    "tool": "dolrecomp",
+    "upstream": "https://github.com/ExpansionPak/DolRecomp",
+    "pinned_commit": "02e27aca1c408cfcb2a4079a3a5b5ab3ae39d340",
+    "submodule": "extern/tomlc17 @ 8d3766ddafa6515417f4885ae6878ef69fac401e",
+    "built_from_pin_in_vm": true,
+    "build": {
+      "cmake": "3.28.3",
+      "compiler": "gcc/g++ 13.3.0",
+      "type": "Release",
+      "result": "success",
+      "upstream_ctest": "20/20 passed",
+      "executable_sha256": "8f08b9852b41feeb395c71d2a9e69f7d8fdf063da091159d98eed5687371075b"
+    },
+    "input": {
+      "kind": "synthetic standalone DOL constructed for this pilot (no game assets, not a homebrew title)",
+      "size_bytes": 336,
+      "sha256": "28e0ba9bdbd5ac8b06d08d739b83e28245e757d628797e8fb66765266e2c75b2",
+      "text_section": "0x80003000, 16 instructions"
+    },
+    "runs": [
+      {
+        "capability": "gamecube-static-recomp-codegen",
+        "ok": true,
+        "trust_level": "T1",
+        "run_id": "795e39c0ca58cca74facd435e8ae17af0ddc2365fc8ddd328883195443af459c",
+        "output": "4 files (2 C, 1 header, 1 SMC text), 8238 bytes, inventory valid",
+        "inventory_sha256": "81e6d798a860931d9ba3f52111ced9807eefade110fb7852d2c8f025fec9c458"
+      },
+      {
+        "capability": "wii-static-recomp-codegen",
+        "title_id": "SYNTH1 (synthetic)",
+        "ok": false,
+        "finding": "upstream printed 'database/titles.txt is missing; using GameCube mode' and produced the GameCube generated/ layout; the pre-fix adapter passed it, the fixed adapter rejects it (run 366fd761...) because Wii codegen was not proven. Wii layout remains UNMEASURED in this environment (titles database not downloaded)."
+      },
+      {
+        "capability": "gamecube-rel-codegen",
+        "input": "synthetic 2-module REL folder (module ids 1,2)",
+        "ok": true,
+        "trust_level": "T1",
+        "run_id": "d3acd0f17626ed8e39b6525dedcf2a281f0aa0f798a6a1fbd2685f7dd0cbcdb7",
+        "output": "generated/rels/module_a_1 + module_b_2, each generated.c/.h + chunks"
+      },
+      {
+        "capability": "wiiu-rpx-codegen",
+        "input": "synthetic ET_RPL ELF32 BE PPC RPX, one .text section",
+        "ok": true,
+        "trust_level": "T1",
+        "run_id": "79448de1abe6d093864a832fe32f10f792f8a4df7ca3d9e650273bc81e91cd95",
+        "output": "generated/generated.c/.h + chunks; early upstream Wii U support, codegen only"
+      }
+    ],
+    "host_compile_generated_c": {
+      "result": "gcc -c succeeded with upstream src/ on the include path (generated.h requires cpu/cpu.h from the DolRecomp source tree); object 936 bytes",
+      "scope": "host compilation of synthetic generated C only"
+    },
+    "not_proven": [
+      "homebrew or real-title DOL/REL/RPX",
+      "Wii <TITLEID>_generated layout (titles database unavailable; fallback correctly rejected)",
+      "runtime integration",
+      "boot",
+      "parity",
+      "PERF",
+      "playability",
+      "LLVM backend",
+      "CafeOS/GX2 runtime"
+    ],
+    "date": "2026-12-25"
+  }
+}

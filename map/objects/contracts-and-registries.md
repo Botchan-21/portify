@@ -29,6 +29,8 @@ Every drift bug in this repo's history has the same root: a fact copied into a s
 - `schemas/ps2-analyzer-output.schema.json` — PS2 analyzer TOML inventory plus semantic input/output path validation.
 - `schemas/ps2-ghidra-map.schema.json` — versioned PS2Recomp Ghidra CSV import with function ranges and ELF/map hashes.
 - `schemas/dolrecomp-output.schema.json` — recursive, hash-only inventory for generated GameCube/Wii C output.
+- `schemas/xenonrecomp-output.schema.json` — hash-only inventory for generated Xbox 360 C++ output (fixed headers/mapping plus ppc_recomp units).
+- `schemas/ghidra-function-export.schema.json` — validated headless function-export inventory (Name,Start,End,Size CSV, completeness sentinel gated in the adapter).
 - `schemas/class-profiles.schema.json` — Electron/.NET/Win32 class profiles.
 - `schemas/scenario.schema.json` — verification scenario steps.
 - `schemas/localization.schema.json` — localization contract, chunks, coverage.

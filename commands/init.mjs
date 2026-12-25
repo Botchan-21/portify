@@ -17,7 +17,7 @@ export async function resolveLocalizationDeclaration(args, { interactive = false
         .trim()
         .toLowerCase();
     }
-    if (choice === "later" || choice === "l") return undefined;
+    if (choice === "later" || choice === "l") return { mode: "deferred" };
     if (choice === "yes" || choice === "y") {
       const sourceLanguage = String(await ask("Source language (for example, ja): ")).trim();
       const targetLanguage = String(await ask("Target language (for example, id): ")).trim();
@@ -31,7 +31,7 @@ export async function resolveLocalizationDeclaration(args, { interactive = false
   }
 
   const mode = String(args.localization).replace("-", "_");
-  if (mode === "later") return undefined;
+  if (mode === "later" || mode === "deferred") return { mode: "deferred" };
   if (mode === "translated") {
     if (!String(args["from-lang"] || "").trim() || !String(args["to-lang"] || "").trim()) {
       throw new Error("--localization translated requires --from-lang <lang> and --to-lang <lang>");
@@ -431,6 +431,8 @@ export async function cmdInit(args) {
 
   console.log(`[portify init] Initialized porting workspace at ${dir}`);
   if (!localizationDecl) {
-    console.log("[portify init] Localization decision deferred; validate/verify remain INCOMPLETE until --localization is set.");
+    console.log("[portify init] No localization declaration recorded (non-interactive, no --localization flag); validate/verify remain INCOMPLETE until one is declared.");
+  } else if (localizationDecl.mode === "deferred") {
+    console.log("[portify init] Localization decision explicitly deferred (recorded as mode \"deferred\"); validate/verify remain INCOMPLETE until it becomes translated or not_applicable.");
   }
 }

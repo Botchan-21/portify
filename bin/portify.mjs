@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * portify CLI (v3.11.1)
+ * portify CLI (v3.12.0)
  * Deterministic, schema-validated gated game porting pipeline:
  *   init | doctor | runtime | validate | verify | shader-audit | cook | recipe | export-controls | visual | diverge | matrix | loc | patch-check | selftest | trace | pivot | re | report | paths | frontier | oracle | sandbox | verifier
  *
@@ -63,7 +63,8 @@ Usage:
   portify init            --dir <ports/game-id> --id <game-id> [--from windows-x64] [--to android-arm64|android-armv7-legacy|windows-x64|linux-x64|linux-arm64|macos-arm64|web-wasm|ios-arm64] [--path static-recomp|decomp-reimpl|engine-runtime-swap|engine-rebuild|embedded-emulator|lazy-jit-hybrid|direct-isa-shim|hybrid-recomp-emu|compat-layer|managed-vm-relocation|oracle-guided-reimpl|guest-os-virtualization|remote-stream|pivot-delta] [--mode decoupled-shell|bundled-standalone] [--template rpgmv|godot4|godot3|mkxpz|gamemaker|fna|love2d|renpy|portmaster|recomp-byor] [--input-mode direct-touch|trackpad-cursor|hybrid|virtual-gamepad|gesture-only] [--localization translated|not-applicable|later] [--from-lang <lang> --to-lang <lang>] [--loc-reason "..."]
   portify doctor          --project <dir> [--source <game-dir-or-console-image>] [--bifrost-report <device-report.json>] [--tier tier-1gb-handheld|tier-2gb-entry|tier-4gb-mid|tier-8gb-flagship] [--bundle <file>]
   portify runtime         <list|match> [--project <dir>] [--source <game-dir>] [--to <target>] [--engine <name>]
-  portify runtime setup   --engine <name> [--version <exact-version>] [--to <target>] [--artifact source-project|packaged-pc] (official install guidance only; no download/install)
+  portify runtime setup   --engine <name> [--engine-version <exact-version>] [--to <target>] [--artifact source-project|packaged-pc] (official install guidance only; no download/install)
+  portify runtime profile --engine <unity-mono|unity-il2cpp|unreal-4|unreal-5|gamemaker-yyc|unknown-pc> --artifact source-project|packaged-pc [--engine-version <exact-version>] [--editor-path <path>] [--json] (route verdict; exit 0 conditional, 1 blocked, 3 incomplete)
   portify validate        --project <dir>
   portify publish-check   --project <dir> [--dir <staging-dir>]  (shell-only staging check; never pushes)
   portify verify          --project <dir> [--lane headless|adb|avd|pc|parity] [--scenario <scenario.json>] [--scenario-assets <dir>] [--scenario-sha256 <hex>] [--expects-video] [--no-video --expectation-reason "..."] [--shell-dir <dir>] [--so-dir <dir>] [--apk <file.apk>] [--bin <exe>] [--package <pkg>] [--serial <id>] [--launch] [--torture] [--force-device] [--wait <sec>] [--health-log <file>] [--shot <img.png>] [--ref-shot <ref.png>] [--port-shot <port.png>] [--auto-crop-bars] [--out-diff <diff.png>] [--bifrost-report <device-report.json>] [--expect-gpu <gpu-name-substring>]
@@ -99,7 +100,7 @@ Usage:
   portify bench           run [--json]
   portify migrate         --project <dir> [--check] [--json]
   portify evidence        <import|import-rea|verify|list|show> --project <dir> [--bundle <file>] [--artifact <path>] [--bundle-id <id>] [--require-signed] [--json]
-  portify tools           <list|show|resolve|preflight|run> [--tool <id>] [--capability <id>] [--input <path>] [--executable <path>] [--project <dir>] [--json]
+  portify tools           <list|show|resolve|preflight|run> [--tool <id>] [--capability <id>] [--input <path>] [--output <path>] [--title-id <id>] [--context <ppc_context.h>] [--executable <path>] [--project <dir>] [--json]
   portify sandbox         <policy|audit|doctor|escape-test> --project <dir> [--json]
   portify sandbox         run --project <dir> --level L0|L1|L2 --argv '["node","experiment.mjs"]'   (L3+ locked until the sandbox gate passes)
   portify verifier        <init|status|rotate> --project <dir> [--key-dir <dir-outside-workspace>]
@@ -115,11 +116,14 @@ Usage:
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === __filename;
 if (isMain) {
   const args = parseArgs(process.argv.slice(2));
-  if (args.version) {
+  const cmd = args._[0];
+  // Bare `portify --version` prints the CLI version; with a subcommand,
+  // --version belongs to that command (e.g. runtime setup/profile exact
+  // engine version) and must not short-circuit it.
+  if (args.version && !cmd) {
     console.log(VERSION);
     process.exit(0);
   }
-  const cmd = args._[0];
   if (args.help || !cmd) {
     printHelp();
     process.exit(0);
