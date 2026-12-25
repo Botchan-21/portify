@@ -1053,6 +1053,9 @@ test("v3.12.0 Ghidra headless export validates CSV, JDK probe, and stale-output 
       fs.writeFileSync(output, "Name,Start,End,Size\\nFUN_80003000,0x80003000,0x80003040,64\\n");
       console.log("headless done");
     `);
+    // Probe honors the caller's PATH: fake java visible only when PATH says so.
+    assert.equal(adapter.probeJava({ PATH: path.join(root, "bin") }).major, 25);
+    assert.equal(adapter.probeJava({ PATH: path.join(root, "empty-bin") }).found, false);
     const env = { ...process.env, PORTIFY_JAVA_EXECUTABLE: fakeJava };
     const result = adapter.runGhidraHeadlessExport({
       inputPath: binaryPath, outputPath: path.join(project, "export.csv"),
