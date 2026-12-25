@@ -187,7 +187,9 @@ test("v3.9.0 phase 1: auditable runner caps output, scrubs env, redacts secrets,
     assert.ok(spec.args.join(" ").includes("path with space"));
     assert.throws(() => runner.buildSpawnSpec("C:\\tools\\rea.cmd", ["x\" & calc"], { platform: "win32" }), /quote|unsafe|shim/i);
   } finally {
-    fs.rmSync(root, { recursive: true, force: true });
+    // Windows: the output-capped child can hold the project dir briefly
+    // after exit (EBUSY in CI); retry cleanup instead of failing the test.
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
 
