@@ -18,6 +18,24 @@ You are executing a **strict, artifact-first, gated game porting pipeline**. Do 
 
 ---
 
+## Applicability and First Route
+
+Use Portify for cross-platform game-port feasibility, planning, implementation, platform pivots, controls, and verification. Do not use this workflow for ordinary game development that does not involve a port; use the project's normal development guidance instead.
+
+Route the request before loading a playbook:
+
+| User's request | First action |
+| --- | --- |
+| Start a new port or assess feasibility | Inspect/init the project, then run `doctor` against the user's lawful source when available. Continue to typed planning only after reviewing its verdict. |
+| Pivot an existing port | Run `pivot` for the new target, then re-check feasibility and validate the resulting contracts. |
+| Choose a path or resolve a blocker | Read `references/paths.md`; on `FRONTIER`, read `references/frontier.md` and follow its bounded experiment and sandbox rules. |
+| Continue a known implementation task | Check the current plan and receipts first; load only the one playbook for the affected path, subsystem, or gate. |
+| Verify behavior or prepare publication | Follow Stage 4 and load the relevant testing, runtime-conformance, evidence, or publishing playbook. |
+
+If a prerequisite, source, tool, or permission is missing, explain the specific limitation and continue only with work that remains supported. Never infer feasibility or verification from missing evidence.
+
+---
+
 ## Core Invariants (Non-Negotiable)
 
 1. **Feasibility Gate First (`portify doctor`), Frontier Escalation & Explicit Constraint Relaxation:**
@@ -90,54 +108,28 @@ node <portify-dir>/bin/portify.mjs validate --project <project-dir>
 ```
 
 ### Stage 3 — Phased Implementation (Load Playbooks On Demand)
-Execute phases sequentially, loading only the relevant playbook from `references/`:
-- **Console Static Recompilation (PSP/N64/PS2, RenderDoc, PMF, Stub Debt, Parity):** read `references/console-static-recomp.md`
-- **Fixed-Budget Lazy Streaming (Textures, SPSC Audio Ring, Video, Android 14+):** read `references/lazy-streaming.md`
-- **3-Pass Localization Engine (`portify loc`, VWF/FreeType, Pixel Metrics):** read `references/localization-3pass.md`. Localization is a required gate (v3.10.0): declare it in `port-plan.json` at init (`--localization translated|not-applicable`), or validate/verify are INCOMPLETE; signoff, complete passes, and per-pass context evidence are required for PASSED. `portify loc extract --engine rpgmv|renpy|godot` builds entries/chunks from the user's own copy; coverage vs detected strings is a required gate (v3.10.1). Headless Android verify requires `--apk` and a passing `verify.container-index`; headless PASSED is labeled boot-untested until a smoke-boot receipt exists for the same APK sha.
-- **PAL, VFS & Android Lifecycle:** read `references/lifecycle-pal-vfs.md`
-- **Frame-Time Performance Gate (PERF):** read `references/performance.md`
-- **Bifrost Device Evidence (Mali/Vulkan):** read `references/bifrost-report.md`; `doctor/verify --bifrost-report <device-report.json>` consumes a Bifrost schema-v1 report as device evidence only — it never upgrades a verdict, and synthetic/stub-advertising/GPU-mismatched reports are refused in verify
-- **Asset Cooker, Textures (ASTC/ETC2/KTX2) & Shaders (SPIR-V):** read `references/asset-shader-pipeline.md`
-- **PC SDK Stubbing (Godot C11, Unity `dnlib`, RGSS3 Ruby, Mono I/O):** read `references/stubbing-kit.md`
-- **Logic-to-Control Hooks & Simulator:** read `references/logic-to-control.md`
-- **Multi-Lane Testing & 8-Point Torture Suite:** read `references/testing-lanes.md`. Intrusive ADB actions are foreground-guarded (v3.10.0): another app in front stops INCOMPLETE with no input sent; `--force-device` is recorded. On a daily-use phone, run one final batch.
-- **Runtime Conformance & Device Truth (v3.11.0):** read `references/runtime-conformance.md`. Prove runtime behavior with a hash-locked declarative scenario (`verify --scenario <json>`: import/input/save/video/asset transport), not alive/crash alone. Matrix 1.2 stamps per-gate device provenance; `playable_ok` requires BOOT+PERF passes from a physical device (AVD may prove other gates; legacy/unknown provenance lapses playable_ok). Video/audio expectations derive from plan/assets — subtracting one needs `--expectation-reason`, and watchdog/GATE_BYPASS log evidence fails VIDEO even if counters advanced. A 16 KB claim on a 4 KB AVD fails; dex-only APKs are labeled arm64-runtime-untested. Template claims need `[test:<id>]` or `UNVERIFIED` (`claims lint --templates`); template conformance headless pass is labeled runtime-untested and AVD/physical conformance is UNMEASURED until a digest-verified device receipt is imported — never fake-green it with mocks. Win32 compat-layer: doctor PE-probes imports (d3d12 on Mali-G5x = Frontier blocker at doctor time; Bifrost evidence never raises feasibility), PERF needs a declared gfxinfo/log-fps adapter or it is INCOMPLETE.
-- **Shell-Only Publication:** read `references/publishing.md`; run `portify publish-check` on the staging tree before any public push (check/report only, never pushes). Trap catalog: `portify paths traps --engine "RPG Maker MV"`.
+Execute phases sequentially. Load one playbook for the current implementation decision; use `references/CONTEXT.md` to locate it. Common routes:
+
+- Console recompilation or parity: `references/console-static-recomp.md`
+- Runtime, PAL/VFS, streaming, or asset/shader work: `references/lifecycle-pal-vfs.md`, `references/lazy-streaming.md`, or `references/asset-shader-pipeline.md` as applicable
+- Localization or SDK stubbing: `references/localization-3pass.md` or `references/stubbing-kit.md`
+- Controls and verified game-state hooks: `references/logic-to-control.md`
+- Performance, test lanes, or runtime/device proof: `references/performance.md`, `references/testing-lanes.md`, or `references/runtime-conformance.md`
+- External tools/evidence or public release staging: `references/evidence-trust.md` and `references/auditable-tools.md` when using external tools; `references/publishing.md` before publication
+
+Playbooks own detailed command options, version-specific behavior, and subsystem rules. Follow the selected playbook and current CLI help; do not treat this routing list as proof that a capability is available or a gate has passed.
 
 ### Stage 4 — Independent Verification (`portify verify`, `visual`, `diverge`, `matrix`, `trace`)
-Run deterministic verification lanes and update the 9-Gate Verification Matrix (`BOOT`, `VISUAL`, `INPUT`, `AUDIO`, `VIDEO`, `LIFECYCLE`, `PARITY`, `SOAK`, `PERF`). PERF is enforced by default (v3.6.0): Android lanes always evaluate health + frame-time, missing `frame_p99_ms` telemetry fails, and `--perf-mode warn` only yields an INCOMPLETE receipt:
+Run the verification lane that matches the evidence available, then inspect its receipt and the 9-Gate Verification Matrix (`BOOT`, `VISUAL`, `INPUT`, `AUDIO`, `VIDEO`, `LIFECYCLE`, `PARITY`, `SOAK`, `PERF`). Android PERF is enforced by default; missing required telemetry is not a pass. For lane requirements, device provenance, scenarios, and exact limits, read `references/testing-lanes.md`, `references/performance.md`, and `references/runtime-conformance.md` as applicable.
+
+Typical entry commands:
 ```bash
 node <portify-dir>/bin/portify.mjs verify --project <project-dir> --lane headless --shell-dir <shell-dir> --apk <path/to/app.apk>
-# When an Android device is attached (use --serial if multiple devices/emulators are connected):
 node <portify-dir>/bin/portify.mjs verify --project <project-dir> --lane adb --package <com.example.game> [--serial <device-id>] [--launch] [--capture]
-# Pure-Node Visual Sanity on a named checkpoint screenshot:
-node <portify-dir>/bin/portify.mjs visual --project <project-dir> --shot <shot.png> --checkpoint title
-# 16x9 Block-Grid SSIM Parity against reference emulator screenshot:
-node <portify-dir>/bin/portify.mjs verify --project <project-dir> --lane parity --ref-shot <ref.png> --port-shot <port.png> --out-diff <diff.png>
-# First-Divergence Finder across ordered checkpoint frames:
-node <portify-dir>/bin/portify.mjs diverge --project <project-dir> --ref-dir <ref_frames/> --port-dir <port_frames/>
-# Capture and verify structured src=game PortifyTrace transitions before flipping hook_verified: true:
-node <portify-dir>/bin/portify.mjs trace --project <project-dir> [--serial <device-id> | --log <trace.log>] [--approve]
-# Inspect the 9-Gate Matrix or record human playtest signoff:
 node <portify-dir>/bin/portify.mjs matrix --project <project-dir>
-# Match detected engine/ABI against version-pinned runtime registry:
-node <portify-dir>/bin/portify.mjs runtime match --project <project-dir> --source <game-dir>
-# Audit dumped/override mobile shaders (gmloader-next hot-override pattern):
-node <portify-dir>/bin/portify.mjs shader-audit --project <project-dir> --dir <shader_overrides>
-# Run atomic PC Asset Cooker with content-addressed manifest & lossless LF table normalization:
-node <portify-dir>/bin/portify.mjs cook --project <project-dir> --source <game-dir> --out <cooked-dir> --profile tier-4gb-mid
-# Generate source-aware recipegame.json for companion browser PWA (https://botchan-21.github.io/portify-pack/):
-node <portify-dir>/bin/portify.mjs recipe --project <project-dir> --source <game-dir>
-# Compile controls.json -> LF-only gptokeyb2 INI for linux-arm64 handheld pivots:
-node <portify-dir>/bin/portify.mjs export-controls --project <project-dir> --format gptokeyb2
-# Localization is declared at init and enforced by validate/verify/loc verify:
-node <portify-dir>/bin/portify.mjs init --dir <project-dir> --id <game-id> --localization translated --from-lang ja --to-lang id
-node <portify-dir>/bin/portify.mjs loc extract --engine rpgmv --source <game-dir> --project <project-dir>
-node <portify-dir>/bin/portify.mjs loc verify --project <project-dir>
-# Shell-only publication staging check before any public push (never pushes):
-node <portify-dir>/bin/portify.mjs publish-check --project <project-dir> --dir <staging-dir>
 ```
-When `--apk` is provided without `--so-dir`, `verify` automatically extracts `lib/arm64-v8a/*.so` from the APK to run `llvm-objdump` 16 KB checks and invokes `aapt2 dump badging` to verify the actual embedded `application-label` and `application-icon`.
+
+Use `visual`, `diverge`, `trace`, `loc`, `cook`, `runtime`, `shader-audit`, `recipe`, and `publish-check` only when the task needs them; consult the matching playbook or `portify --help` for their current contracts. A headless result does not establish device boot or physical-device behavior.
 
 ### Stage 5 — Interactive Dashboard & Controls Simulator (`portify report`)
 Generate the standalone single-file HTML report:
@@ -146,16 +138,13 @@ node <portify-dir>/bin/portify.mjs report --project <project-dir> --out <project
 ```
 Deliver the path to `portify-dashboard.html` so the user can inspect the Multi-Path Explorer, PAL/Pivot Delta Matrix, Interactive Controls Simulator, and Gate Receipts in any browser.
 
-### Input Paradigms & Pinch-to-Zoom (`--input-mode` & `templates/controls/`)
-Do **not** force a virtual gamepad overlay on touch-first or PC pointer games:
-- `portify init --input-mode <direct-touch|trackpad-cursor|hybrid|virtual-gamepad|gesture-only>` configures `controls.json` `input_paradigm`, `viewport_zoom` (`1.0x`–`3.0x` pinch-to-zoom + 2-finger pan + `inverse_coordinate_remap`), and `touch_gestures` (2-finger tap right-click, 2-finger drag scroll, virtual keyboard trigger).
-- Defaults automatically to `trackpad-cursor` for PC sources (`windows-x64`, `linux-x64`, `macos-arm64`) and `hybrid` for `rpgmv`/`renpy`.
-- Drop-in runtime helpers live in `templates/controls/TouchZoomOverlay.kt` (Android native/Unity/Godot/SDL3) and `templates/controls/portify-touch-zoom.js` (WebView/HTML5).
+### Input Paradigms
 
-### Direct Import by Default, Cooker On-Demand (`requires_cooker`)
-- `portify init` defaults to `packaging.requires_cooker: false` and does **not** force `recipegame.json` unless `--requires-cooker` or `--with-recipe` is passed.
-- `portify doctor --source <dir>` evaluates `requires_cooker` automatically (`false` for standard web/Electron/RPGMV/Ren'Py/ready ZIPs; `true` for `.dds` S3TC textures, `.rar`/`.7z`/`.iso`/raw disc images, 4K+ textures on low RAM tiers, or PC-only shaders).
-- Android shells should use `templates/shells/_shared/DirectZipImporter.kt` (`importFrom()`) for 64 KB streaming `ZipInputStream`, case-insensitive content-marker stripping (`www/`, `resources/app/dist/`, `gamedata/`), Zip Slip guard, `stagingDir` atomic swap, and optional `portify-pack-manifest.json` / `cooked-manifest.json` support.
+Do not force a virtual gamepad overlay on touch-first or PC pointer games. Choose the paradigm from observed game behavior, then use `references/logic-to-control.md` and `templates/controls/README.md` for supported modes and runtime helpers.
+
+### Import and Cooker Selection
+
+Prefer direct import unless the project or `doctor` evidence requires cooking. Use `references/cooker-recipes.md`, `references/container-index.md`, and the shell template documentation for current decision rules and importer behavior. Do not infer that a recipe or cooker is required for every port.
 
 ### Auditable evidence rule (3.9.0)
 

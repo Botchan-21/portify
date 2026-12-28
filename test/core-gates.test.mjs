@@ -3,6 +3,40 @@
 import test from "node:test";
 import { assert, fs, path, overall, verifyLocalization, sha256Text, createLocalizationScaffold, makeSolidPng, makeRichPng, runCli, installMockAdbShim, makeTempProject } from "./helpers.mjs";
 
+test("skill routing defines applicability and safe next actions", () => {
+  const skill = fs.readFileSync(path.resolve("SKILL.md"), "utf8");
+  const routing = skill.slice(skill.indexOf("## Applicability"), skill.indexOf("## Core Invariants"));
+  assert.match(routing, /Use Portify for cross-platform game-port feasibility/);
+  assert.match(routing, /ordinary game development that does not involve a port/);
+  assert.match(routing, /Route the request before loading a playbook/);
+  const scenarios = [
+    ["new port", /^\| Start a new port or assess feasibility \|.*doctor.*typed planning/m],
+    ["pivot", /^\| Pivot an existing port \|.*pivot.*feasibility.*contracts/m],
+    ["path or blocker", /^\| Choose a path or resolve a blocker \|.*references\/paths\.md.*FRONTIER.*references\/frontier\.md/m],
+    ["ongoing implementation", /^\| Continue a known implementation task \|.*plan and receipts.*one playbook/m],
+    ["verification or publication", /^\| Verify behavior or prepare publication \|.*Stage 4.*playbook/m],
+  ];
+  for (const [scenario, route] of scenarios) assert.match(routing, route, `${scenario} route is explicit`);
+  assert.match(skill, /references\/CONTEXT\.md/);
+  assert.match(skill, /Do not treat `skip` or `INCOMPLETE` as `PASSED`/);
+});
+
+test("tutorial orders initialization, feasibility, contracts, and optional recipe generation", () => {
+  const tutorial = fs.readFileSync(path.resolve("docs/TUTORIAL.md"), "utf8");
+  const headings = [
+    "### Step 1 — Initialize Your Port Workspace",
+    "### Step 2 — Run Deterministic Feasibility Audit",
+    "### Step 3 — Configure Original Branding & Validate",
+    "### Optional — Generate `recipegame.json` for `portify-pack`",
+  ];
+  let previous = -1;
+  for (const heading of headings) {
+    const position = tutorial.indexOf(heading);
+    assert.ok(position > previous, `tutorial should place "${heading}" after the prior step`);
+    previous = position;
+  }
+});
+
 test("P0-1: overall() treats skip/warn on required checks as INCOMPLETE, never PASSED", () => {
   assert.equal(overall(["a", "b"], [{ id: "a", status: "pass" }, { id: "b", status: "skip" }]), "INCOMPLETE");
   assert.equal(overall(["a"], [{ id: "a", status: "warn" }]), "INCOMPLETE");

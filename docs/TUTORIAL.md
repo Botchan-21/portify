@@ -106,16 +106,6 @@ portify init \
 - `--mode`: `decoupled-shell` (APK shell + user supplies own game files) | `bundled-standalone` (self-contained APK)
 - `--template` *(optional)*: `rpgmv`, `godot4`, `godot3`, `mkxpz`, `gamemaker`, `fna`, `love2d`, `renpy`, or `portmaster`.
 
-### Step 3b — Generate `recipegame.json` for `portify-pack` (End-User Browser Converter)
-For `decoupled-shell` releases, generate a source-aware `recipegame.json` so gamers can convert their legally owned copy directly on Android Chrome or Desktop at **`https://botchan-21.github.io/portify-pack/`**:
-
-```bash
-portify recipe --project ./my-game-port --source "D:\Games\MyGame"
-```
-
-Ship `<game>-shell.apk` + `recipegame.json` on GitHub Releases and share a 1-click converter link:
-`https://botchan-21.github.io/portify-pack/?recipe=<raw-recipegame.json-url>`
-
 ### Step 2 — Run Deterministic Feasibility Audit (`portify doctor --source`)
 Point `--source` at your legally acquired game folder so `doctor` scans the real files automatically:
 
@@ -143,6 +133,17 @@ Then validate contracts and generate your dashboard:
 portify validate --project ./my-game-port
 portify report   --project ./my-game-port
 ```
+
+### Optional — Generate `recipegame.json` for `portify-pack`
+
+After the port plan is configured, `decoupled-shell` releases can include a source-aware `recipegame.json` so users can convert their legally owned copy with the browser PWA at **`https://botchan-21.github.io/portify-pack/`**:
+
+```bash
+portify recipe --project ./my-game-port --source "D:\Games\MyGame"
+```
+
+Publish `<game>-shell.apk` with `recipegame.json` and share a converter link only after checking the staging tree with `portify publish-check`:
+`https://botchan-21.github.io/portify-pack/?recipe=<raw-recipegame.json-url>`
 
 ---
 

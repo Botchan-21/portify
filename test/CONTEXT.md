@@ -26,7 +26,7 @@ npm run check:structure
 ## Files
 
 - `helpers.mjs` — shared fixtures (temp projects, mock adb, PNG/ZIP/PKG/PE builders) and re-exported imports.
-- `core-gates.test.mjs` — gate honesty, verify lanes, trace, visual, localization basics.
+- `core-gates.test.mjs` — skill applicability/routing, onboarding order, gate honesty, verify lanes, trace, visual, localization basics.
 - `doctor-probes.test.mjs` — doctor probes, patch-check, dashboard, templates, ELF, runtime, cook/init/recipe, MCP, controls.
 - `frontier-trust.test.mjs` — path registry, frontier ledger/governor, oracle/sandbox/verifier, memory/promote/bench, dogfood.
 - `perf-bifrost.test.mjs` — PERF gate phases, claims/docs sync, encrypted PKG, exec shims, Bifrost reports.
