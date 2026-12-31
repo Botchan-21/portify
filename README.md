@@ -1,8 +1,8 @@
+# portify (v3.12.1)
+
 <p align="center">
   <img src="assets/logo.png" alt="Portify logo" width="160">
 </p>
-
-# portify (v3.12.1)
 
 **Gated, schema-validated AI Agent Skill and deterministic CLI pipeline for cross-platform game porting** — spanning Console → Android, Console → PC, PC → Android, and chained pivots (e.g., Console → PC → Android or Mobile → PC).
 
